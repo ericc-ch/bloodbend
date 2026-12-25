@@ -34,7 +34,8 @@ pub fn Response.to_json(response: Response) -> str {
         .Status(s) => std.json.encode(s)
         .Windows(w) => std.json.encode(w)
         .Screenshot(s) => std.json.encode(s)
-        .Changes(c) => std.json.encode(c)
+        .Read(r) | .WindowChanges(r) => std.json.encode(r)
+        .ScreenChanges(c) => std.json.encode(c)
         .Text(t) => std.json.encode(TextReply { text: t.clone() })
         .Done(d) => std.json.encode(d)
         .Failed(m) => std.json.encode(Failure { error: m.clone() })
@@ -63,8 +64,10 @@ pub fn Response.render(response: Response) -> str {
             }
             if out.is_empty() { "no windows\n" } else { out }
         }
-        .Screenshot(s) => "${s.path} ${s.w}x${s.h}\n"
-        .Changes(c) => render_changes(c)
+        .Read(r) => "id: ${r.id}\n${if r.text.is_empty() { "nothing matches\n" } else { r.text.clone() }}"
+        .WindowChanges(r) => "id: ${r.id}\n${if r.text.is_empty() { "nothing changed\n" } else { r.text.clone() }}"
+        .Screenshot(s) => "${if s.id is .Some(id) { "id: $id\n" } else { "" }}monitor: ${s.monitor}\n${s.path} ${s.w}x${s.h}\n"
+        .ScreenChanges(c) => "id: ${c.id}\n${render_changes(c.changes)}"
         .Text(t) => t.clone()
         .Done(d) => "${d.text}\n${if d.changes is .Some(c) { render_changes(c) } else { "" }}"
         .Failed(m) => "bloodbend: $m\n"

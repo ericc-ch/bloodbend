@@ -40,7 +40,7 @@ pub layer Gate.Live(stop_file: str): Gate needs { desktop.Human, desktop.Session
         if how is .Focus { return target }
         if !target.focused {
             let now = if all.find({ w => w.focused }) is .Some(f) { "window ${f.id} (${f.app_id})" } else { "no window" }
-            fail .Blocked("the focus is on $now, not $window; run `bloodbend focus $window` first")
+            fail .Blocked("the focus is on $now, not $window; run `bloodbend window focus --window $window` first")
         }
         target
     }
@@ -65,6 +65,7 @@ pub service Hands {
     fn press(window: u64, keys: str) fails { desktop.Error };
     fn press_control(window: u64, at: desktop.Handle) fails { desktop.Error };
     fn fill_control(window: u64, at: desktop.Handle, text: str) fails { desktop.Error };
+    fn focus_control(window: u64, at: desktop.Handle) fails { desktop.Error };
 }
 
 pub layer Hands.Guarded: Hands needs { Gate, desktop.Input, desktop.Tree, desktop.Windows, std.sys.Clock } {
@@ -79,7 +80,6 @@ pub layer Hands.Guarded: Hands needs { Gate, desktop.Input, desktop.Tree, deskto
     }
     fn close(window: u64) fails { desktop.Error } { let _ = Gate.admit(.Focus, window)?; desktop.Windows.close(window)? }
     fn launch(command: Vec<str>) fails { desktop.Error } {
-        if command.is_empty() { fail .Invalid("launch needs a command") }
         Gate.open()?
         desktop.Windows.launch(command)?
     }
@@ -97,6 +97,7 @@ pub layer Hands.Guarded: Hands needs { Gate, desktop.Input, desktop.Tree, deskto
         desktop.Input.drag(desktop.Windows.bounds()?, on_desk(from_at)?, on_desk(to_at)?)?
     }
     fn scroll(window: u64, at: desktop.Point, down: i32, right: i32) fails { desktop.Error } {
+        if down == 0 && right == 0 { fail .Invalid("say how far to scroll: down, right or both") }
         if down < -50 || down > 50 || right < -50 || right > 50 { fail .Invalid("scroll at most 50 notches at a time") }
         let _ = Gate.admit(.Input, window)?
         desktop.Input.scroll(desktop.Windows.bounds()?, on_desk(at)?, down, right)?
@@ -106,13 +107,11 @@ pub layer Hands.Guarded: Hands needs { Gate, desktop.Input, desktop.Tree, deskto
     fn press_control(window: u64, at: desktop.Handle) fails { desktop.Error } { let _ = Gate.admit(.Background, window)?; desktop.Tree.press(at)? }
     fn fill_control(window: u64, at: desktop.Handle, text: str) fails { desktop.Error } {
         let _ = Gate.admit(.Background, window)?
-        if desktop.Tree.fill(at, text)? { return }
-        // Chromium apps can't replace a field's text, so this does what a person would.
-        if text.contains("\n") { fail .Invalid("this field can only be filled by typing, and a line break would press Enter; use `type` if you mean that") }
+        if !desktop.Tree.fill(at, text)? { fail .Refused("this app doesn't let its fields be filled in the background, as Chromium and Electron apps don't; use `window focus`, `control focus`, `keyboard press --keys ctrl+a` and `keyboard type` instead") }
+    }
+    fn focus_control(window: u64, at: desktop.Handle) fails { desktop.Error } {
         let _ = Gate.admit(.Input, window)?
         desktop.Tree.grab(at)?
-        press_in(window, "ctrl+a")?
-        if text.is_empty() { press_in(window, "Delete")? } else { type_into(window, text)? }
     }
 }
 

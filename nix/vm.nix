@@ -79,27 +79,27 @@ testers.runNixOSTest {
 
     with subtest("a real key press holds the agent back"):
         alice("bloodbend launch -- zenity --entry --title=Ask --text=x")
-        ask = json.loads(alice("bloodbend windows --json"))[0]["id"]
-        alice(f"bloodbend wait {ask} --text Cancel")
-        alice(f"bloodbend focus {ask}")
+        ask = json.loads(alice("bloodbend window list --json"))[0]["id"]
+        alice(f"bloodbend window wait-for-text --window {ask} --text Cancel")
+        alice(f"bloodbend window focus --window {ask}")
         machine.send_key("b")
-        refused(f"bloodbend type a --window {ask}", "someone is using")
+        refused(f"bloodbend keyboard type --window {ask} --text a", "someone is using")
         machine.sleep(2)
-        alice(f"bloodbend type a --window {ask}")
-        out = alice(f"bloodbend snapshot {ask}")
+        alice(f"bloodbend keyboard type --window {ask} --text a")
+        out = alice(f"bloodbend window read --window {ask}")
         assert 'text="ba"' in out, out
 
     with subtest("a locked screen blocks everything until the password is typed"):
         alice("systemd-run --user -E WAYLAND_DISPLAY swaylock -c 000000")
         machine.wait_until_succeeds("loginctl show-session $(loginctl show-user alice -P Display) -P LockedHint | grep yes")
-        refused(f"bloodbend type c --window {ask}", "the screen is locked")
-        refused(f"bloodbend snapshot {ask}", "the screen is locked")
-        refused(f"bloodbend focus {ask}", "the screen is locked")
+        refused(f"bloodbend keyboard type --window {ask} --text c", "the screen is locked")
+        refused(f"bloodbend window read --window {ask}", "the screen is locked")
+        refused(f"bloodbend window focus --window {ask}", "the screen is locked")
         machine.send_chars("secret\n")
         machine.wait_until_succeeds("loginctl show-session $(loginctl show-user alice -P Display) -P LockedHint | grep no")
         machine.sleep(2)
-        alice(f"bloodbend type c --window {ask}")
-        out = alice(f"bloodbend snapshot {ask}")
+        alice(f"bloodbend keyboard type --window {ask} --text c")
+        out = alice(f"bloodbend window read --window {ask}")
         assert 'text="bac"' in out, out
 
     # With its usual renderer, cage never shows a frame without a GPU, and niri waits for one.

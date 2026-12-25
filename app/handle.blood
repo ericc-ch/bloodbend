@@ -2,12 +2,11 @@ namespace bloodbend
 
 /// What the daemon remembers between requests.
 pub struct State {
-    /// The last whole picture an agent got, which `--diff` compares with.
-    pub seen: Option<image.Image>
+    pub gallery: Gallery
     pub outlines: Outlines
 }
 
-pub fn State.new() -> State { State { seen: .None, outlines: Outlines.new() } }
+pub fn State.new() -> State { State { gallery: Gallery.new(), outlines: Outlines.new() } }
 
 /// Answers one request. Every failure becomes `Failed`, so it can't stop the daemon.
 pub fn handle(request: Request, paths: Paths, mut state: State) -> Response needs { desktop.Screen, desktop.Session, desktop.Tree, desktop.Windows, guard.Gate, guard.Hands, std.Log, std.sys.Clock, std.sys.Fs, std.sys.Process } {
@@ -20,21 +19,25 @@ pub fn handle(request: Request, paths: Paths, mut state: State) -> Response need
 
 priv fn answer_to(request: Request, paths: Paths, mut state: State) -> Response needs { desktop.Screen, desktop.Session, desktop.Tree, desktop.Windows, guard.Gate, guard.Hands, std.Log, std.sys.Clock, std.sys.Fs, std.sys.Process } fails { desktop.Error, image.Error, std.sys.IoError } {
     match request {
-        .Status => .Status(Status {
+        .Status {} => .Status(Status {
             pid: std.sys.Process.pid()
             compositor: desktop.Windows.version()?
             output: desktop.Windows.focused_output()?
             locked: desktop.Session.locked()?
             stopped: std.sys.Fs.exists(paths.stop_file())?
         })
-        .Windows => .Windows(desktop.Windows.list()?)
-        .Screenshot { path, area, diff } => screenshot(path, area, diff, paths, mut state)?
-        .Snapshot { window, filter } => .Text(snapshot(window, filter, mut state)?)
-        .Wait(condition) => .Text("${wait_for(condition)?}\n")
-        .Act { step, show_changes } => .Done(act(step, show_changes, paths, mut state)?)
-        .Handoff { message } => {
+        .ListWindows {} => .Windows(desktop.Windows.list()?)
+        .ReadWindow { window, containing, only_controls } => .Read(read_window(window, containing, only_controls, mut state)?)
+        .ReadWindowChanges { since } => .WindowChanges(read_window_changes(since, mut state)?)
+        .Screenshot { save_to, r#region } => .Screenshot(screenshot(save_to, r#region, paths, mut state)?)
+        .ReadScreenChanges { since } => .ScreenChanges(read_screen_changes(since, paths, mut state)?)
+        .WaitForText { window, text, timeout_ms } => .Text("${wait_for_text(window, text, true, timeout_ms)?}\n")
+        .WaitForTextGone { window, text, timeout_ms } => .Text("${wait_for_text(window, text, false, timeout_ms)?}\n")
+        .WaitUntilStill { timeout_ms } => .Text("${wait_until_still(timeout_ms)?}\n")
+        .Act { step, show_changes } => .Done(act(step, show_changes, paths, state)?)
+        .NotifyUser { message } => {
             desktop.Session.notify("Your agent needs you", message)?
-            std.Log.info("handed off", [])
+            std.Log.info("notified the user", [])
             .Text("notified the user; tell them in the chat too, and wait until they say they're done\n")
         }
     }

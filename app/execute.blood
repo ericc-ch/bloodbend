@@ -3,8 +3,36 @@
 /// It runs in the command and not in the daemon, so a program that hangs keeps nobody else waiting.
 namespace bloodbend
 
-priv fn tool_names() -> Vec<str> {
-    ["status", "windows", "snapshot", "screenshot", "wait", "launch", "focus", "close", "click", "hover", "fill", "type", "press", "scroll", "drag", "handoff"]
+/// `tools.<name>` sends `request`. The ones that act take `show_changes` too.
+priv struct Tool { name: str, request: str, acts: bool }
+
+priv fn find_tool(name: str) -> Option<Tool> {
+    let all: Vec<Tool> = [
+        Tool { name: "status", request: "status", acts: false }
+        Tool { name: "launch", request: "launch", acts: true }
+        Tool { name: "notify_user", request: "notify_user", acts: false }
+        Tool { name: "window.list", request: "list_windows", acts: false }
+        Tool { name: "window.read", request: "read_window", acts: false }
+        Tool { name: "window.read_changes", request: "read_window_changes", acts: false }
+        Tool { name: "window.wait_for_text", request: "wait_for_text", acts: false }
+        Tool { name: "window.wait_for_text_gone", request: "wait_for_text_gone", acts: false }
+        Tool { name: "window.focus", request: "focus_window", acts: true }
+        Tool { name: "window.close", request: "close_window", acts: true }
+        Tool { name: "control.click", request: "click_control", acts: true }
+        Tool { name: "control.fill", request: "fill_control", acts: true }
+        Tool { name: "control.focus", request: "focus_control", acts: true }
+        Tool { name: "mouse.click", request: "click_mouse", acts: true }
+        Tool { name: "mouse.move", request: "move_mouse", acts: true }
+        Tool { name: "mouse.scroll", request: "scroll_mouse", acts: true }
+        Tool { name: "mouse.drag", request: "drag_mouse", acts: true }
+        Tool { name: "keyboard.type", request: "type_text", acts: true }
+        Tool { name: "keyboard.press", request: "press_keys", acts: true }
+        Tool { name: "screen.screenshot", request: "screenshot", acts: false }
+        Tool { name: "screen.read_changes", request: "read_screen_changes", acts: false }
+        Tool { name: "screen.wait_until_still", request: "wait_until_still", acts: false }
+    ]
+    for t in all { if t.name == name { return .Some(t.clone()) } }
+    .None
 }
 
 /// JavaScript's largest exact whole number.
@@ -12,58 +40,26 @@ const MAX_SAFE: f64 = 9007199254740991.0
 /// The one function behind every tool. Programs don't need it.
 const CALL: str = "__call_tool"
 
-@derive(Copy, std.Json)
-@std.Json(deny_unknown_fields)
-priv struct NoInput {}
-@derive(std.Json)
-@std.Json(deny_unknown_fields)
-priv struct SnapshotInput { window: u64, find: Option<str>, interactive: bool = false, diff: bool = false }
-@derive(std.Json)
-@std.Json(deny_unknown_fields)
-priv struct ScreenshotInput { output: Option<str>, r#region: Option<desktop.Rect>, diff: bool = false }
-@derive(std.Json)
-@std.Json(deny_unknown_fields)
-priv struct HandoffInput { message: str }
-
-/// `click` takes a control's ref, or a position in a window.
-priv fn is_click_ref(input: str) -> bool fails { std.json.Bad } {
-    let value = std.json.decode<std.json.Value>(input)?
-    let _ = value.get("ref") catch { std.NotFound { .. } => return false }
-    true
-}
-
-/// Turns a tool call into a request. The names and inputs are the same as in a request's JSON.
-priv fn request_for(tool: str, input: str, show_changes: bool) -> Request needs { std.sys.Fs } fails { std.json.Bad, std.sys.IoError } {
-    match tool {
-        "status" => { let _ = std.json.decode<NoInput>(input)?; .Status }
-        "windows" => { let _ = std.json.decode<NoInput>(input)?; .Windows }
-        "snapshot" => {
-            let i = std.json.decode<SnapshotInput>(input)?
-            .Snapshot { window: i.window, filter: Filter { find: i.find, interactive: i.interactive, diff: i.diff } }
-        }
-        "screenshot" => {
-            let i = std.json.decode<ScreenshotInput>(input)?
-            .Screenshot { path: if i.output is .Some(p) { .Some(absolute(p)?) } else { .None }, area: i.r#region, diff: i.diff }
-        }
-        "wait" => .Wait(std.json.decode<Condition>(input)?)
-        "handoff" => .Handoff { message: std.json.decode<HandoffInput>(input)?.message }
-        _ => {
-            let is_ref = tool == "click" && is_click_ref(input)?
-            let step = if is_ref { "click_ref" } else { tool }
-            let rest = if input == "{}" { "}" } else { ",${input[1..input.len()]}" }
-            .Act { step: std.json.decode<Step>("{\"do\":\"$step\"$rest")?, show_changes }
-        }
+/// Turns a tool call into the request of the same shape.
+priv fn request_for(tool: Tool, input: str, show_changes: bool) -> Request needs { std.sys.Fs } fails { std.json.Bad, std.sys.IoError } {
+    let named = "{\"do\":\"${tool.request}\"${if input == "{}" { "}" } else { ",${input[1..input.len()]}" }}"
+    if tool.acts { return .Act { step: std.json.decode<Step>(named)?, show_changes } }
+    match std.json.decode<Request>(named)? {
+        .Screenshot { save_to: .Some(p), r#region } => .Screenshot { save_to: .Some(absolute(p)?), r#region }
+        other => other
     }
 }
 
 /// `socket_root` is the folder of the daemon's socket.
 priv layer Tools(socket_root: str): ps.Host needs { std.sys.Fs, std.sys.Net, std.sys.Unix, std.tasks.Tasks } {
     fn call(_name: str, args: Vec<ps.Value>) -> ps.Return {
-        let tool = if args.len() > 0 { args[0].text() ?? "" } else { "" }
-        let (show_changes, input) = if args.len() > 1 { split_input(args[1]) } else { (false, "{}") }
-        if !input.starts_with("{") { return refuse(bad_input(tool, input, "expected one object")) }
-        let request = request_for(tool, input, show_changes) catch {
-            std.json.Bad { field, expected, .. } => return refuse(bad_input(tool, input, "${if field is .Some(f) { "$f: " } else { "" }}expected $expected"))
+        let name = if args.len() > 0 { args[0].text() ?? "" } else { "" }
+        let tool = find_tool(name) ?? return refuse("there is no tools.$name")
+        let (show_changes, input) = if args.len() > 1 { split_input(args[1]) } else { (Option<bool>.None, "{}") }
+        if !input.starts_with("{") { return refuse(bad_input(name, input, "expected one object")) }
+        if show_changes.is_some() && !tool.acts { return refuse(bad_input(name, input, "it changes nothing, so it takes no show_changes")) }
+        let request = request_for(tool, input, show_changes ?? false) catch {
+            std.json.Bad { field, expected, .. } => return refuse(bad_input(name, input, "${if field is .Some(f) { "$f: " } else { "" }}expected $expected"))
             std.sys.IoError { path, kind } => return refuse("$path: $kind")
         }
         let response = ask(request, Paths { root: socket_root.clone() })
@@ -74,11 +70,12 @@ priv layer Tools(socket_root: str): ps.Host needs { std.sys.Fs, std.sys.Net, std
         }
     }
     fn resolve(_ns: str, path: Vec<str>) -> ps.Resolved {
-        if path.len() == 1 && tool_names().contains(path[0]) {
+        let name = std.text.join(path, ".")
+        if find_tool(name).is_some() {
             // Calls `CALL.call(undefined, name, input)`.
-            return .Bind { global: CALL.clone(), member: "call", leading: [.Undefined, ps.str(path[0])] }
+            return .Bind { global: CALL.clone(), member: "call", leading: [.Undefined, ps.str(name)] }
         }
-        .Missing { failure: ps.Failure { kind: "NotFound", message: "there is no tools.${std.text.join(path, ".")}; there are ${std.text.join(tool_names(), ", ")}", suggestions: [] } }
+        .Missing { failure: ps.Failure { kind: "NotFound", message: "there is no tools.$name; see `bloodbend execute --help`", suggestions: [] } }
     }
     fn module(name: str) -> ps.ModuleSource { .Missing { failure: ps.failure("ModuleNotFound", "programs can't import $name") } }
     fn fetch(_req: ps.FetchRequest) -> ps.FetchResponse { .Unhandled }
@@ -87,12 +84,12 @@ priv layer Tools(socket_root: str): ps.Host needs { std.sys.Fs, std.sys.Net, std
 }
 
 /// Every tool that acts takes `show_changes`, so it's read apart from the rest of the input.
-priv fn split_input(input: ps.Value) -> (bool, str) {
-    let .Object { keys, values } = input else { return (false, to_json(input)) }
+priv fn split_input(input: ps.Value) -> (Option<bool>, str) {
+    let .Object { keys, values } = input else { return (.None, to_json(input)) }
     let rest: (Vec<str>, Vec<ps.Value>) = ([], [])
-    let show = false
+    let show: Option<bool> = .None
     for i in 0..keys.len() {
-        if keys[i] == "show_changes" && values[i] is .Bool { value } { show = value } else { rest.0.push(keys[i].clone()); rest.1.push(values[i].clone()) }
+        if keys[i] == "show_changes" && values[i] is .Bool { value } { show = .Some(value) } else { rest.0.push(keys[i].clone()); rest.1.push(values[i].clone()) }
     }
     (show, to_json(.Object { keys: rest.0, values: rest.1 }))
 }

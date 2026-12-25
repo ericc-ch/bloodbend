@@ -268,7 +268,7 @@ priv fn look_at(conn: std.os.Fd, at: desktop.Handle) -> Option<(str, str)> needs
 priv fn press_at(conn: std.os.Fd, at: desktop.Handle) needs { std.sys.Net } fails { desktop.Error } {
     let bus = start(conn)?
     let actions = if ask_all(mut bus, [method(at, ACTION, "GetActions")])?[0] is .Some(v) { v.items() } else { [] }
-    if actions.is_empty() { fail .Refused("this control can't be pressed by ref; click its position instead") }
+    if actions.is_empty() { fail .Refused("this control can't be pressed by ref; use `mouse click` instead") }
     let index: i32 = 0
     for i in 0..actions.len() {
         let name = if actions[i].items().is_empty() { "" } else { actions[i].items()[0].as_str() ?? "" }
@@ -293,5 +293,5 @@ priv fn grab_at(conn: std.os.Fd, at: desktop.Handle) needs { std.sys.Clock, std.
         if !words.is_empty() && has(words[0].as_u32() ?? 0, FOCUSED) { return }
         std.sys.Clock.sleep(std.time.millis(FOCUS_WAIT_MS))
     }
-    fail .Refused("this field can't be filled by ref; click it, then use `type`")
+    fail .Refused("this control didn't take the keyboard; use `mouse click` on it instead")
 }

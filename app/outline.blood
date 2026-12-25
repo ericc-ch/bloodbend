@@ -2,23 +2,34 @@ namespace bloodbend
 
 /// Characters of a name or a text that the outline shows.
 const SHOWN_CHARS: u64 = 200
+const KEPT_READS: u64 = 50
 
-/// A control that a snapshot gave a ref to.
+/// A control that a read gave a ref to.
 pub struct Ref { pub id: str, pub window: u64, pub handle: desktop.Handle, pub role: str, pub name: str }
+
+/// One read of a window: all of it, and the lines that were asked for.
+pub struct Outline { pub id: str, pub window: u64, pub whole: str, pub picked: str }
 
 /// Refs keep their names for as long as their control exists, and are never given out twice.
 pub struct Outlines {
     priv given: u64 = 0
     priv refs: Vec<Ref> = []
-    /// The last whole outline of each window.
-    priv last: Map<u64, str> = std.Map.new()
+    priv reads: u64 = 0
+    /// The newest whole outlines, to compare a window with later.
+    priv kept: Vec<Outline> = []
 }
 
 pub fn Outlines.new() -> Outlines { Outlines {} }
 
 pub fn Outlines.find(o: Outlines, id: str) -> Ref fails { desktop.Error } {
     for r in o.refs { if r.id == id { return r.clone() } }
-    fail .Refused("there is no control $id; take a new snapshot")
+    fail .Refused("there is no control $id; read the window again")
+}
+
+/// The earlier read called `id`.
+pub fn Outlines.earlier(o: Outlines, id: str) -> Outline fails { desktop.Error } {
+    for r in o.kept { if r.id == id { return r.clone() } }
+    fail .Refused("there is no read $id to compare with; only the last $KEPT_READS are kept, so read the window again")
 }
 
 pub fn Outlines.describe(o: Outlines, id: str) -> str {
@@ -27,11 +38,11 @@ pub fn Outlines.describe(o: Outlines, id: str) -> str {
 }
 
 /// Writes the window's outline, and remembers its refs in place of the window's earlier ones.
-pub fn Outlines.write(mut o: Outlines, window: u64, nodes: Vec<desktop.Node>, filter: Filter) -> str {
+pub fn Outlines.write(mut o: Outlines, window: u64, nodes: Vec<desktop.Node>, containing: str, only_controls: bool) -> Outline {
     let whole = ""
     let picked = ""
     let kept: Vec<Ref> = []
-    let wanted = std.text.lower(filter.find ?? "")
+    let wanted = std.text.lower(containing)
     for i in 0..nodes.len() {
         let n = nodes[i]
         // A button's own label says nothing new.
@@ -43,14 +54,15 @@ pub fn Outlines.write(mut o: Outlines, window: u64, nodes: Vec<desktop.Node>, fi
         }
         let line = write_line(n, id)
         whole.push("$line\n")
-        if (!filter.interactive || n.control) && std.text.lower(line).contains(wanted) { picked.push("$line\n") }
+        if (!only_controls || n.control) && std.text.lower(line).contains(wanted) { picked.push("$line\n") }
     }
     for r in o.refs { if r.window != window { kept.push(r.clone()) } }
     o.refs = move kept
-    let before = o.last.lookup(window) ?? ""
-    o.last.insert(window, whole.clone())
-    if !filter.diff { return picked }
-    changed_lines(before, whole)
+    o.reads += 1
+    let read = Outline { id: "r${o.reads}", window, whole, picked }
+    if o.kept.len() == KEPT_READS { o.kept.drop_front(1) }
+    o.kept.push(read.clone())
+    read
 }
 
 priv fn Outlines.id_of(mut o: Outlines, window: u64, h: desktop.Handle) -> str {
@@ -90,5 +102,5 @@ pub fn changed_lines(before: str, after: str) -> str {
         for i in e.a_start..e.a_start + e.a_len { out.push("-${old[i]}\n") }
         for i in e.b_start..e.b_start + e.b_len { out.push("+${new[i]}\n") }
     }
-    if out.is_empty() { "nothing changed\n" } else { out }
+    out
 }

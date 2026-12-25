@@ -3,12 +3,12 @@
 Lets an agent see and use a Wayland desktop from the command line. Written in [Blood](https://blood-lang.org). niri is the first compositor it supports.
 
 ```sh
-bloodbend serve                      # the background daemon
-bloodbend launch -- gnome-calculator # opened window 12
-bloodbend type '6*7' --window 12
-bloodbend press Enter --window 12
-bloodbend snapshot 12                # the window as text, with refs
-bloodbend click e7
+bloodbend serve                                        # the background daemon
+bloodbend launch -- gnome-calculator                   # opened window 12
+bloodbend keyboard type --window 12 --text '6*7'
+bloodbend keyboard press --window 12 --keys Enter
+bloodbend window read --window 12                      # the window as text, with refs
+bloodbend control click --ref e7
 ```
 
 Or all of it in one call:
@@ -16,39 +16,33 @@ Or all of it in one call:
 ```sh
 bloodbend execute --file - <<'JS'
 const { window } = await tools.launch({ command: ["gnome-calculator"] });
-await tools.type({ window, text: "6*7" });
-await tools.press({ window, keys: "Enter" });
-return await tools.snapshot({ window });
+await tools.keyboard.type({ window, text: "6*7" });
+await tools.keyboard.press({ window, keys: "Enter" });
+return (await tools.window.read({ window })).text;
 JS
 ```
 
-## Look
+## Commands
 
-| Command | Prints |
-|---|---|
-| `status` | whether the daemon runs, the compositor, the focused output, and whether the screen is locked or the user pressed stop |
-| `windows` | each window's id, app, title and workspace |
-| `snapshot ID` | the window's controls, such as `- button "Save" [ref=e12]`. `--interactive`, `--find TEXT` and `--diff` make it shorter |
-| `screenshot` | the path of a PNG of the focused output. `--region X,Y,W,H` for a part, `--diff` for only what changed since the last one |
-| `wait ID` | nothing until `--text TEXT` shows up, `--gone TEXT` goes away, or the screen rests with `--settle` |
+Each does one thing, takes named values, and fails when it can't do what it was asked. `--help` on any of them explains it, with examples.
 
-A snapshot is the cheapest way to look. When an app doesn't describe itself, use a screenshot.
+| Group | Commands | Works |
+|---|---|---|
+| `window` | `list`, `read`, `read-changes`, `wait-for-text`, `wait-for-text-gone`, `focus`, `close` | in the background, apart from `focus` |
+| `control` | `click`, `fill`, `focus`, by the refs that `window read` prints | in the background, apart from `focus` |
+| `mouse` | `click`, `move`, `scroll`, `drag` | in the focused window, with your mouse |
+| `keyboard` | `type`, `press` | in the focused window, with your keyboard |
+| `screen` | `screenshot`, `read-changes`, `wait-until-still` | on the focused monitor |
+| | `launch`, `execute`, `notify-user`, `status` | |
+| for you | `stop`, `resume`, `serve` | |
 
-## Act
+`window read` is the cheapest way to look. When an app doesn't describe itself, use `screen screenshot`.
 
-| Command | Does |
-|---|---|
-| `click REF`, `fill REF TEXT` | presses a control or replaces a field's text, mostly without moving the mouse or the focus |
-| `focus ID`, `launch -- COMMAND`, `close ID` | manages windows |
-| `type TEXT`, `press KEYS` | uses the keyboard, in the focused window given by `--window` |
-| `click`, `hover`, `scroll`, `drag` with positions | uses the mouse, in pixels of a whole screenshot. `click --holding ctrl` is a ctrl+click |
-| `handoff MESSAGE` | notifies the user that they have to do something |
-
-`--show-changes` waits until the screen is still, then saves a picture of each part that looks different. Every command except `serve`, `stop` and `resume` takes `--json`.
+Commands that act take `--show-changes`, which waits until the screen is still, then saves a picture of each part that looks different. Every command except those for you takes `--json`.
 
 ## Execute
 
-`execute --code JS` or `--file PATH` runs a JavaScript program, in which every command above is a function: `tools.click({ ref: "e7" })`. A tool that fails throws. It prints what the program logs and returns, so an agent can loop, decide and filter without a round trip for each step. `bloodbend execute --help` has the type of each one.
+`execute --code JS` or `--file PATH` runs a JavaScript program, in which every command above is a function: `tools.control.click({ ref: "e7" })`. A tool that fails throws. It prints what the program logs and returns, so an agent can loop, decide and filter without a round trip for each step. `bloodbend execute --help` has the type of each one.
 
 The program runs in [Psychoscript](https://github.com/anomalyco/psychoscript), inside the command. It has no files, network or processes of its own, only `tools`.
 
@@ -74,7 +68,7 @@ binds {
 }
 ```
 
-Snapshots and refs need accessibility, which NixOS turns off by default:
+`window` and `control` need accessibility, which NixOS turns off by default:
 
 ```nix
 services.gnome.at-spi2-core.enable = true;
@@ -89,7 +83,7 @@ Log in again afterwards. The daemon tells apps to describe themselves. Chromium 
 ```sh
 nix run .#desktop &
 source $XDG_RUNTIME_DIR/bloodbend-desktop/env
-bloodbend windows
+bloodbend window list
 ```
 
 Apps there use your files and settings like any other. Only the screen, mouse, keyboard, clipboard and D-Bus are separate. A browser that is already open needs its own `--user-data-dir`. Without a GPU, set `WLR_RENDERER=pixman` first.
@@ -109,7 +103,7 @@ There are no unit tests. Every test runs the real command against real programs:
 
 | Test | Covers |
 |---|---|
-| `nix/e2e.sh` | GTK apps on a private desktop: snapshots, refs, mouse, keyboard, screenshots, programs, stopping |
+| `nix/e2e.sh` | GTK apps and Chromium on a private desktop: reading, refs, mouse, keyboard, screenshots, programs, stopping |
 | `nix/vm.nix` | a login session in a virtual machine: a real key press holds the agent back, a real lock screen blocks it. Then runs `e2e.sh` there. Uses a build that stops at the first memory error. Needs KVM |
 
 One Blood workspace. `nix develop` puts Psychoscript in `vendor/`, because Blood can't fetch it yet; `nix/vendor.nix` says why.
