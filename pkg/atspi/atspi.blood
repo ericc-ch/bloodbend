@@ -20,7 +20,9 @@ const TEXT: str = "org.a11y.atspi.Text"
 /// The toolkits' names for "do what a click does".
 const PRESS_NAMES: [str; 6] = ["click", "press", "activate", "toggle", "jump", "dodefault"]
 
-/// Takes the session bus's socket path, which knows where the accessibility bus is.
+/// The session bus knows where the accessibility bus is.
+/// WORKAROUND: takes the session bus's socket path, because a layer that needs `Env` can't use `with_timeout` yet.
+/// https://github.com/anomalyco/blood/issues/5610
 pub layer Tree.Live(session_bus: str): desktop.Tree needs { std.sys.Clock, std.sys.Net, std.sys.Unix, std.tasks.Tasks } {
     fn read(of: desktop.Window) -> Vec<desktop.Node> fails { desktop.Error } {
         let conn = connect(session_bus)?

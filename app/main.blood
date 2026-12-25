@@ -162,6 +162,8 @@ priv fn start_daemon(config_path: Option<str>) needs { fds.Fds, std.sys.Clock, s
     let paths = Paths.from_env()?
     let config = load_config(config_path)?
     let log_path = action_log_path()?
+    // WORKAROUND: the layers below should read these paths themselves.
+    // https://github.com/anomalyco/blood/issues/5610
     let niri_socket = niri.socket_path()?
     let wayland_socket = wayland.socket_path()?
     let address = std.sys.Env.var("DBUS_SESSION_BUS_ADDRESS") ?? fail .Unavailable("DBUS_SESSION_BUS_ADDRESS is not set")

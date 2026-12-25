@@ -10,7 +10,8 @@ pub fn socket_path() -> str needs { std.sys.Env } fails { desktop.Error } {
     std.sys.Env.var("NIRI_SOCKET") ?? fail .Unavailable("NIRI_SOCKET is not set")
 }
 
-/// Takes the path, because Blood 0.0.23 refuses `with_timeout` in a layer that needs `Env`.
+/// WORKAROUND: takes the socket's path, because a layer that needs `Env` can't use `with_timeout` yet.
+/// https://github.com/anomalyco/blood/issues/5610
 pub layer Ipc.Live(path: str): Ipc needs { std.sys.Net, std.sys.Unix, std.tasks.Tasks } {
     fn ask(request: str) -> str fails { desktop.Error } {
         try {

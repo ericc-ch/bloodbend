@@ -3,7 +3,8 @@ namespace session
 const TIMEOUT_MS: i64 = 2000
 const LOGIN: str = "org.freedesktop.login1"
 
-/// Takes both buses' socket paths.
+/// WORKAROUND: takes the buses' socket paths, because a layer that needs `Env` can't use `with_timeout` yet.
+/// https://github.com/anomalyco/blood/issues/5610
 pub layer Session.Live(system_bus: str, session_bus: str): desktop.Session needs { std.sys.Net, std.sys.Unix, std.tasks.Tasks } {
     fn locked() -> bool fails { desktop.Error } {
         // The daemon is a user service, outside any session, so it asks for this user's graphical one.

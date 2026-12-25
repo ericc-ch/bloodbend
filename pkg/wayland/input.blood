@@ -10,6 +10,9 @@ const DRAG_STEP_MS: i64 = 12
 /// niri keeps a key or button held when the program that pressed it dies. So a press and its
 /// release go out in one write, and only `drag`, which has to pause in between, releases on a
 /// separate one.
+///
+/// WORKAROUND: takes the socket's path, because a layer that needs `Env` can't use `with_timeout` yet.
+/// https://github.com/anomalyco/blood/issues/5610
 pub layer Input.Wlr(path: str): desktop.Input needs { fds.Fds, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Unix, std.tasks.Tasks } {
     fn click(desk: desktop.Rect, at: desktop.Point, button: desktop.Button, count: u32) fails { desktop.Error } {
         let conn = dial(path)?

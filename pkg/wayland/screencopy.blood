@@ -15,7 +15,8 @@ const Y_INVERT: u32 = 1
 pub struct Layout { pub format: u32, pub w: u32, pub h: u32, pub stride: u32 }
 
 /// Captures through `zwlr_screencopy_manager_v1`, one connection per picture.
-/// Takes the socket's path, because Blood 0.0.23 refuses `with_timeout` in a layer that needs `Env`.
+/// WORKAROUND: takes the socket's path, because a layer that needs `Env` can't use `with_timeout` yet.
+/// https://github.com/anomalyco/blood/issues/5610
 pub layer Screen.Wlr(path: str): desktop.Screen needs { fds.Fds, std.sys.Fs, std.sys.Net, std.sys.Unix, std.tasks.Tasks } {
     fn capture(output: str, area: Option<desktop.Rect>) -> image.Image fails { desktop.Error } {
         let conn = dial(path)?
