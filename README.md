@@ -109,7 +109,7 @@ blood pkg fetch      # once, and after package.lock changes
 blood check          # types; the inner loop
 blood lint --dead    # style, names and functions nobody calls
 nix run .#e2e        # drives real apps on a private desktop, in seconds
-nix flake check      # everything, before you push
+nix flake check      # everything; GitHub runs this on every push to main and pull request
 ```
 
 There are no unit tests. Every test runs the real command against real programs:
