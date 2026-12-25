@@ -4,19 +4,13 @@ const CLIENT_TIMEOUT_MS: i64 = 2000
 const LISTENER: u64 = 1
 const SIGNAL: u64 = 2
 
-/// Binds the daemon's socket. The caller holds the lock, so a file already there is left over from
-/// a crash.
 priv fn listen(path: str) -> std.os.Fd needs { std.sys.Fs, std.sys.Unix } fails { std.sys.IoError } {
     if std.sys.Fs.exists(path)? { std.sys.Fs.remove(path)? }
-    std.sys.Unix.listen_with_mode(path, 16, 384)? // 0600
+    std.sys.Unix.listen_with_mode(path, 16, 0o600)?
 }
 
-/// Serves requests one at a time until SIGINT, SIGTERM or SIGHUP.
 pub fn serve(paths: Paths) needs { desktop.Human, desktop.Screen, desktop.Session, desktop.Tree, desktop.Windows, guard.Gate, guard.Hands, std.Log, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Signals, std.sys.Stdio, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, std.sys.IoError } {
-    // Input devices only report what happens after they are opened, so this opens them now. It also
-    // stops the daemon when none can be read.
     let _ = desktop.Human.idle_ms()?
-    // Without it, screenshots, the mouse and the keyboard still work.
     desktop.Tree.enable() catch { e => std.sys.Stdio.eprintln("bloodbend: ${e.message()}") }
     let signals = std.sys.Signals.open([.Int, .Term, .Hup])?
     defer std.sys.Signals.close(move signals)?

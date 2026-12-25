@@ -1,0 +1,39 @@
+id: no-comments
+language: blood
+severity: error
+message: No comments. Only a one-line workaround may stay.
+note: "`// WORKAROUND: why, and until when. https://github.com/...`"
+rule:
+  any:
+    - kind: line_comment
+    - kind: doc_comment
+  not: { regex: '^// WORKAROUND: .+ https://github\.com/\S+$' }
+---
+id: no-comments-nix
+language: nix
+severity: error
+message: No comments. Only a one-line workaround may stay.
+note: "`# WORKAROUND: why, and until when. https://github.com/...`"
+rule:
+  any:
+    - kind: comment
+    - { kind: string_fragment, regex: '(?m)^\s*(#|<!--)' }
+  not: { regex: '^# WORKAROUND: .+ https://github\.com/\S+$' }
+---
+id: no-comments-bash
+language: bash
+severity: error
+message: No comments. Only a one-line workaround may stay.
+note: "`# WORKAROUND: why, and until when. https://github.com/...`"
+rule:
+  kind: comment
+  not: { regex: '^# WORKAROUND: .+ https://github\.com/\S+$' }
+---
+id: no-comments-yaml
+language: yaml
+severity: error
+message: No comments. Only a one-line workaround may stay.
+note: "`# WORKAROUND: why, and until when. https://github.com/...`"
+rule:
+  kind: comment
+  not: { regex: '^# WORKAROUND: .+ https://github\.com/\S+$' }

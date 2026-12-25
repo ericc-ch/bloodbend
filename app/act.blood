@@ -2,11 +2,9 @@ namespace bloodbend
 
 const LAUNCH_TRIES: u64 = 100
 const LAUNCH_STEP_MS: i64 = 100
-/// How long to keep looking once a window opened that the program may not own.
 const OTHERS_TRIES: u64 = 15
 const PRESS_MS: i64 = 300
 
-/// Does one step. The log says what happened, but never what was typed.
 pub fn act(step: Step, show_changes: bool, paths: Paths, state: State) -> Done needs { desktop.Screen, desktop.Tree, desktop.Windows, guard.Hands, std.Log, std.sys.Clock, std.sys.Fs } fails { desktop.Error, image.Error, std.sys.IoError } {
     let before: Option<image.Image> = if show_changes { .Some(take_frame()?) } else { .None }
     let what = step.describe(state.outlines)
@@ -19,7 +17,6 @@ pub fn act(step: Step, show_changes: bool, paths: Paths, state: State) -> Done n
     done
 }
 
-/// The step in words, for the log. Never says what was typed.
 pub fn Step.describe(s: Step, known: Outlines) -> str {
     match s {
         .FocusWindow { window } => "focus window $window"
@@ -50,7 +47,6 @@ priv fn perform(step: Step, paths: Paths, state: State) -> Done needs { desktop.
         .ClickControl { r#ref } => {
             let r = same_control(state.outlines.find(r#ref)?)?
             guard.Hands.press_control(r.window, r.handle)?
-            // GTK 4 answers at once, but its buttons act a quarter of a second later.
             std.sys.Clock.sleep(std.time.millis(PRESS_MS))
             "pressed ${r.id}"
         }
@@ -74,20 +70,15 @@ priv fn perform(step: Step, paths: Paths, state: State) -> Done needs { desktop.
     Done { text, window: opened, changes: .None }
 }
 
-/// Confirms that the app still shows the control that the read showed.
 priv fn same_control(r: Ref) -> Ref needs { desktop.Tree } fails { desktop.Error } {
     let (role, name) = desktop.Tree.look(r.handle)? ?? fail .Refused("${r.id} is gone; read the window again")
     if role != r.role || name != r.name { fail .Refused("${r.id} was ${r.role} ${std.json.encode(r.name)} and is now $role ${std.json.encode(name)}; read the window again") }
     r.clone()
 }
 
-/// Starts a program and returns its window, which has to belong to the program or to a process that
-/// it started. Any other window that opens meanwhile isn't its own.
 priv fn launch(command: Vec<str>, paths: Paths) -> desktop.Window needs { desktop.Windows, guard.Hands, std.sys.Clock, std.sys.Fs } fails { desktop.Error } {
     if command.is_empty() { fail .Invalid("launch needs a command") }
     let before = desktop.Windows.list()?.map { w => w.id }
-    // The compositor starts the program and doesn't tell its process id, so a shell notes its own
-    // and then becomes the program.
     let note = "${paths.root}/launched"
     std.sys.write_text(note, "") catch { std.sys.IoError { kind, .. } => fail .Unavailable("$note: $kind") }
     let shell: Vec<str> = ["sh", "-c", "echo $$$$ > \"$$0\"; exec \"$$@\"", note.clone()]
@@ -100,7 +91,6 @@ priv fn launch(command: Vec<str>, paths: Paths) -> desktop.Window needs { deskto
         if number_in(note) is .Some(program) {
             for w in new { if w.pid is .Some(pid) && descends(pid.to_i64(), program) { return w.clone() } }
         }
-        // An app that was already running opens the window itself, so its own won't come.
         if others.is_empty() && !new.is_empty() { left = std.num.min(left, OTHERS_TRIES) }
         others = move new
         left -= 1
@@ -111,13 +101,11 @@ priv fn launch(command: Vec<str>, paths: Paths) -> desktop.Window needs { deskto
     fail .Refused("started ${command[0]}, but can't tell which window it opened, probably because the app was already running. New windows: $list")
 }
 
-/// The number that a file holds, or `None` when it isn't there yet.
 priv fn number_in(path: str) -> Option<i64> needs { std.sys.Fs } {
     let text = std.sys.Fs.read_text(path) catch { std.sys.IoError { .. } | std.Malformed { .. } => return .None }
     .Some(std.num.parse_i64(text.trim()) catch { std.Overflow { .. } | std.Malformed { .. } => return .None })
 }
 
-/// Whether process `pid` is `ancestor` or was started by it, directly or not.
 priv fn descends(pid: i64, ancestor: i64) -> bool needs { std.sys.Fs } {
     let at = pid
     while at > 1 {

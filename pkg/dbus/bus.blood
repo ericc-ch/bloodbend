@@ -1,16 +1,12 @@
 namespace dbus
 
 const MAX_MESSAGE_BYTES: u64 = 16_777_216
-/// Calls sent before their replies are read, few enough that the bus never blocks on us.
 const BATCH: u64 = 128
 
 @derive(Eq, Show)
 pub enum Error {
-    /// The bus can't be reached, or closed the connection.
     Unavailable(str)
-    /// The other program answered with an error.
     Remote { name: str, message: str }
-    /// The bus sent something unreadable.
     Protocol
 }
 pub fn Error.message(e: Error) -> str {
@@ -21,22 +17,16 @@ pub fn Error.message(e: Error) -> str {
     }
 }
 
-/// One method call.
 pub struct Call { pub to: str, pub path: str, pub interface: str, pub method: str, pub args: Vec<Value> = [] }
 
-/// Something on a bus: the program that owns it, and its path there.
 pub struct Object { pub to: str, pub path: str }
 
-/// A call that reads one property. Its reply holds one `Variant`.
 pub fn Call.get(on: Object, interface: str, property: str) -> Call {
     Call { to: on.to.clone(), path: on.path.clone(), interface: "org.freedesktop.DBus.Properties", method: "Get", args: [.Str(interface.clone()), .Str(property.clone())] }
 }
 
-/// A conversation over a socket that the caller keeps open and closes. It waits as long as the
-/// bus does, so callers put it in `with_timeout`.
 pub struct Bus { priv fd: view std.os.Fd, priv inbox: std.bytes.Bytes, priv serial: u32 }
 
-/// The socket path in a bus address such as `unix:path=/run/user/1000/bus,guid=...`.
 pub fn socket_path(address: str) -> str fails { Error } {
     for one in address.split(";") {
         if one.starts_with("unix:") {
@@ -47,10 +37,8 @@ pub fn socket_path(address: str) -> str fails { Error } {
     fail .Unavailable("no unix:path in the address $address")
 }
 
-/// Signs in on a freshly connected socket.
 pub fn Bus.start(fd: view std.os.Fd) -> Bus from { fd } needs { std.sys.Net } fails { Error } {
     let bus = Bus { fd, inbox: std.bytes.Bytes.new(), serial: 0 }
-    // An empty EXTERNAL identity means "whoever the kernel says I am".
     bus.write(b"\0AUTH EXTERNAL\r\nDATA\r\nBEGIN\r\n")?
     if bus.auth_line()? != "DATA" || !bus.auth_line()?.starts_with("OK ") { fail .Unavailable("the bus refused to sign in") }
     let _ = bus.call(Call { to: "org.freedesktop.DBus", path: "/org/freedesktop/DBus", interface: "org.freedesktop.DBus", method: "Hello" })?
@@ -67,8 +55,6 @@ pub fn Bus.call(mut bus: Bus, call: Call) -> Vec<Value> needs { std.sys.Net } fa
     }
 }
 
-/// Makes many calls at once and returns their results in order. This is what keeps reading a
-/// window's outline fast: a round trip per call would take many times longer.
 pub fn Bus.call_all(mut bus: Bus, calls: Vec<Call>) -> Vec<Result<Vec<Value>, Error>> needs { std.sys.Net } fails { Error } {
     let out: Vec<Result<Vec<Value>, Error>> = []
     let at: u64 = 0
@@ -118,7 +104,6 @@ priv fn Bus.auth_line(mut bus: Bus) -> str needs { std.sys.Net } fails { Error }
     }
 }
 
-/// A method return or an error.
 priv struct Reply { reply_to: u32, error: str, body: Vec<Value> }
 priv fn Reply.result(r: Reply) -> Vec<Value> fails { Error } {
     if r.error.is_empty() { return r.body.clone() }
@@ -126,7 +111,6 @@ priv fn Reply.result(r: Reply) -> Vec<Value> fails { Error } {
     fail .Remote { name: r.error.clone(), message: if first is .Some(v) { v.as_str() ?? "" } else { "" } }
 }
 
-/// The next reply, past any signals.
 priv fn Bus.next_reply(mut bus: Bus) -> Reply needs { std.sys.Net } fails { Error } {
     loop {
         let size = message_size(bus.inbox) catch { std.Malformed { .. } => fail .Protocol }
@@ -141,7 +125,6 @@ priv fn Bus.next_reply(mut bus: Bus) -> Reply needs { std.sys.Net } fails { Erro
 
 priv const NO_REPLY_TO: u32 = 0
 
-/// The first message's whole length, or `None` while part of it is missing.
 pub fn message_size(inbox: [u8]) -> Option<u64> fails { std.Malformed } {
     if inbox.len() < 16 { return .None }
     if inbox[0] != 'l' { fail std.Malformed { at: 0 } }
@@ -152,7 +135,6 @@ pub fn message_size(inbox: [u8]) -> Option<u64> fails { std.Malformed } {
     if inbox.len() < size { .None } else { .Some(size) }
 }
 
-/// Reads one whole message, or `None` when it's neither a method return nor an error.
 priv fn decode(message: [u8]) -> Option<Reply> fails { std.Malformed } {
     let kind = message[1]
     if kind != 2 && kind != 3 { return .None }
@@ -177,13 +159,11 @@ priv fn decode(message: [u8]) -> Option<Reply> fails { std.Malformed } {
     .Some(reply)
 }
 
-/// Encodes a method call.
 pub fn encode(call: Call, serial: u32) -> std.bytes.Bytes {
     let body = std.bytes.Bytes.new()
     for a in call.args { a.push(mut body) }
     let sig = std.text.join(call.args.map { a => a.signature() }, "")
     let out = std.bytes.Bytes.new()
-    // Little-endian, method call, no flags, protocol 1.
     for b in [0x6cu8, 1, 0, 1] { out.push_byte(b) }
     out.push_u32_le(body.len().to_u32())
     out.push_u32_le(serial)
@@ -212,7 +192,6 @@ priv fn push_field(mut out: std.bytes.Bytes, code: u8, sig: str, text: str) {
     push_string(mut out, text)
 }
 
-/// Connects to the bus at `path`, makes one call and hangs up.
 pub fn call_once(path: str, call: Call, timeout: std.time.Duration) -> Vec<Value> needs { std.sys.Net, std.sys.Unix, std.tasks.Tasks } fails { Error } {
     let conn = std.sys.Unix.connect(path) catch { std.sys.IoError { kind, .. } => fail .Unavailable("$path: $kind") }
     defer std.sys.Net.close_quiet(move conn)

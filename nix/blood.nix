@@ -1,8 +1,3 @@
-# The release compiler, patched to run on NixOS.
-#
-# A std-store is sealed to one exact compiler binary. Patching the interpreter
-# changes the binary, so the release's std-store is dropped and sealed again
-# from the source of the same version.
 {
   lib,
   stdenv,
@@ -28,7 +23,6 @@ stdenv.mkDerivation (finalAttrs: {
     makeWrapper
   ];
 
-  # Nothing may touch the binary after the std-store is sealed to it.
   dontAutoPatchelf = true;
   dontPatchELF = true;
   dontStrip = true;

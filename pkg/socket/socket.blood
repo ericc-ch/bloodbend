@@ -1,10 +1,7 @@
 namespace socket
 
-/// Longer than any message bloodbend trades, so a peer that never ends its line can't fill memory.
 const MAX_LINE_BYTES: u64 = 1_048_576
 
-/// Reads one line, without its newline. Waits as long as the peer does, so callers put it in
-/// `with_timeout`. `std.io.FdLineReader` reads through `Fs`, which a timeout can't interrupt.
 pub fn read_line(conn: std.os.Fd) -> str needs { std.sys.Net } fails { std.sys.IoError, std.Malformed } {
     let line = std.bytes.Bytes.new()
     while line.is_empty() || line.view_of()[line.len() - 1] != '\n' {

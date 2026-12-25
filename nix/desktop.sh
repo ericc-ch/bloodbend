@@ -1,7 +1,3 @@
-# Runs a desktop of its own that nobody sees, with its own bloodbend, until you stop it.
-# usage: bloodbend-desktop [--input-devices FOLDER] [FOLDER]
-# Then: source FOLDER/env, and use `bloodbend` as usual.
-# Nobody sits at this desktop, so there is usually no mouse or keyboard to watch.
 input_devices=
 if [ "${1:-}" = --input-devices ]; then input_devices=$(realpath "$2"); shift 2; fi
 dir=$(realpath -m "${1:-$XDG_RUNTIME_DIR/bloodbend-desktop}")
@@ -11,9 +7,6 @@ flock -n 9 || { echo "a desktop already runs in $dir" >&2; exit 1; }
 rm -f "$dir"/niri.*.sock "$dir/env"
 
 started=()
-# niri doesn't stop when cage does, and some apps don't stop when niri does. So all of them carry a
-# mark, and get told.
-# shellcheck disable=SC2329
 clean_up() {
   rm -f "$dir/env"
   mapfile -t inside < <(grep -lzxF "BLOODBEND_DESKTOP=$dir" /proc/[0-9]*/environ 2> /dev/null | cut -d/ -f3)
@@ -27,8 +20,6 @@ state=${XDG_STATE_HOME:-$HOME/.local/state}/bloodbend-desktop
 unset DISPLAY WAYLAND_DISPLAY NIRI_SOCKET NO_AT_BRIDGE GTK_A11Y AT_SPI_BUS_ADDRESS
 export XDG_RUNTIME_DIR=$dir DBUS_SESSION_BUS_ADDRESS="unix:path=$dir/bus"
 
-# This bus can only start the accessibility services. The usual one would also start a second
-# keyring on the user's files.
 GSETTINGS_BACKEND=memory ATSPI_DBUS_IMPLEMENTATION=dbus-daemon dbus-daemon --config-file="$BUS_CONFIG" --nofork --nopidfile --address="$DBUS_SESSION_BUS_ADDRESS" 9>&- &
 started+=($!)
 BLOODBEND_DESKTOP=$dir WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 cage -- niri -c "$NIRI_CONFIG" > "$dir/niri.log" 2>&1 9>&- &
@@ -40,7 +31,6 @@ for _ in $(seq 100); do
   sleep 0.05
 done
 [ -n "$socket" ] || { echo "niri didn't start; see $dir/niri.log" >&2; exit 1; }
-# The socket is called niri.<display>.<pid>.sock.
 display=$(basename "$socket" | cut -d. -f2)
 export NIRI_SOCKET=$socket WAYLAND_DISPLAY=$display
 XDG_STATE_HOME=$state bloodbend serve --input-devices "$input_devices" 9>&- &

@@ -1,10 +1,5 @@
-/// The command line: every name an agent can use, and its help.
-///
-/// Each command does one thing, takes only named values, and fails when it can't do what it was
-/// asked. `execute` has the same names, listed in its help and in app/execute.blood.
 namespace bloodbend
 
-/// Options for commands that act.
 @derive(Copy, cli.Command)
 pub struct Acting {
     @cli.Command(help: """
@@ -15,9 +10,8 @@ pub struct Acting {
     @cli.Command(help: "Print JSON: { text, window, changes }") json: bool
 }
 
-/// Lets an agent see and use a Wayland desktop.
 @derive(cli.Command)
-@cli.Command(after_help: """
+@cli.Command(about: "Lets an agent see and use a Wayland desktop.", after_help: """
 PREFER EXECUTE when you need more than one step. It runs JavaScript in which every command is a
 function, so you act, wait and check in one call, and get back only what you return:
 
@@ -421,15 +415,11 @@ pub enum ScreenCmd {
     }
 }
 
-/// The command line, with its help left as written: wrapping would drop the indentation of examples.
 pub fn command_line() -> cli.Spec { cli.with_wrap(cli.with_version(cli.describe<Cmd>("bloodbend"), VERSION), 0) }
 
-/// The page for `-h` and `--help` alike: a group lists its commands with a line for each, and a
-/// command explains itself in full. The library would print less for `-h`.
 pub fn help_page(asked: cli.Usage) -> str {
     let spec = command_line()
     let at = cli.ROOT_CMD
-    // The usage line names the command: `Usage: bloodbend window read [OPTIONS] --window <ID>`.
     for word in asked.usage.split(" ") { if spec.find_child(at, word) is .Some(c) { at = c } }
     cli.help(spec, at, if asked.usage.trim().ends_with("<COMMAND>") { .Short } else { .Long })
 }

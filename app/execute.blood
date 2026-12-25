@@ -1,9 +1,5 @@
-/// Runs an agent's JavaScript, which reaches the desktop only through `tools`.
-///
-/// It runs in the command and not in the daemon, so a program that hangs keeps nobody else waiting.
 namespace bloodbend
 
-/// `tools.<name>` sends `request`. The ones that act take `show_changes` too.
 priv struct Tool { name: str, request: str, acts: bool }
 
 priv fn find_tool(name: str) -> Option<Tool> {
@@ -35,12 +31,9 @@ priv fn find_tool(name: str) -> Option<Tool> {
     .None
 }
 
-/// JavaScript's largest exact whole number.
 const MAX_SAFE: f64 = 9007199254740991.0
-/// The one function behind every tool. Programs don't need it.
 const CALL: str = "__call_tool"
 
-/// Turns a tool call into the request of the same shape.
 priv fn request_for(tool: Tool, input: str, show_changes: bool) -> Request needs { std.sys.Fs } fails { std.json.Bad, std.sys.IoError } {
     let named = "{\"do\":\"${tool.request}\"${if input == "{}" { "}" } else { ",${input[1..input.len()]}" }}"
     if tool.acts { return .Act { step: std.json.decode<Step>(named)?, show_changes } }
@@ -50,7 +43,6 @@ priv fn request_for(tool: Tool, input: str, show_changes: bool) -> Request needs
     }
 }
 
-/// `socket_root` is the folder of the daemon's socket.
 priv layer Tools(socket_root: str): ps.Host needs { std.sys.Fs, std.sys.Net, std.sys.Unix, std.tasks.Tasks } {
     fn call(_name: str, args: Vec<ps.Value>) -> ps.Return {
         let name = if args.len() > 0 { args[0].text() ?? "" } else { "" }
@@ -72,7 +64,6 @@ priv layer Tools(socket_root: str): ps.Host needs { std.sys.Fs, std.sys.Net, std
     fn resolve(_ns: str, path: Vec<str>) -> ps.Resolved {
         let name = std.text.join(path, ".")
         if find_tool(name).is_some() {
-            // Calls `CALL.call(undefined, name, input)`.
             return .Bind { global: CALL.clone(), member: "call", leading: [.Undefined, ps.str(name)] }
         }
         .Missing { failure: ps.Failure { kind: "NotFound", message: "there is no tools.$name; see `bloodbend execute --help`", suggestions: [] } }
@@ -83,7 +74,6 @@ priv layer Tools(socket_root: str): ps.Host needs { std.sys.Fs, std.sys.Net, std
     fn derive(_d: ps.Derivation) -> ps.Derived { .Allow }
 }
 
-/// Every tool that acts takes `show_changes`, so it's read apart from the rest of the input.
 priv fn split_input(input: ps.Value) -> (Option<bool>, str) {
     let .Object { keys, values } = input else { return (.None, to_json(input)) }
     let rest: (Vec<str>, Vec<ps.Value>) = ([], [])
@@ -94,7 +84,6 @@ priv fn split_input(input: ps.Value) -> (Option<bool>, str) {
     (show, to_json(.Object { keys: rest.0, values: rest.1 }))
 }
 
-/// Shows how the tool is called, from the help of `execute`.
 priv fn bad_input(tool: str, input: str, why: str) -> str {
     let out = "tools.$tool can't use $input: $why. It takes:"
     let spec = command_line()
@@ -105,7 +94,6 @@ priv fn bad_input(tool: str, input: str, why: str) -> str {
 
 priv fn refuse(why: str) -> ps.Return { .Fail { failure: ps.failure("ToolFailed", why) } }
 
-/// What `JSON.stringify` would print.
 priv fn to_json(v: ps.Value) -> str {
     match v {
         .Bool { value } => std.json.encode(value)
@@ -121,7 +109,6 @@ priv fn to_json(v: ps.Value) -> str {
     }
 }
 
-/// A whole JavaScript number has no decimal point, and NaN and infinity become null.
 priv fn number_to_json(n: f64) -> str {
     if !n.is_finite() { return "null" }
     if n.abs() <= MAX_SAFE && n.floor() == n { return "${n.to_i64()}" }
@@ -144,11 +131,9 @@ priv fn from_json(v: std.json.Value) -> ps.Value {
     }
 }
 
-/// What a program printed and returned, or why it failed.
 @derive(std.Json)
 pub struct Ran {
     pub logs: Vec<str>
-    /// The returned value as JSON, or `None` when the program failed.
     pub value: Option<std.json.Value>
     pub error: Option<str>
 }

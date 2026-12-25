@@ -1,2 +1,1 @@
-/// `evdev`: notices when a real mouse or keyboard is used.
 Package { name: "evdev", caps: [], deps: [Dep { name: "desktop" }] }

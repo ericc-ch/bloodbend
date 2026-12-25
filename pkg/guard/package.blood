@@ -1,2 +1,1 @@
-/// `guard`: decides whether the agent may act right now. Nothing else may touch `desktop.Input`.
 Package { name: "guard", caps: [], deps: [Dep { name: "desktop" }] }

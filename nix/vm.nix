@@ -1,9 +1,3 @@
-# Runs bloodbend in a login session of a virtual machine, with a real keyboard and screen lock.
-# Then runs the end-to-end test there.
-#
-# niri won't draw on a screen of its own without a GPU, so it runs inside cage. It only tells logind
-# about the screen lock with --session, and with that it only runs inside another compositor when it
-# thinks this is WSL.
 {
   testers,
   bloodbend,
@@ -102,7 +96,6 @@ testers.runNixOSTest {
         out = alice(f"bloodbend window read --window {ask}")
         assert 'text="bac"' in out, out
 
-    # With its usual renderer, cage never shows a frame without a GPU, and niri waits for one.
     with subtest("real apps on a private desktop"):
         print(alice("systemd-run --user --wait --pipe -E WLR_RENDERER=pixman bloodbend-e2e"))
   '';

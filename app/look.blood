@@ -1,18 +1,14 @@
 namespace bloodbend
 
-/// Pictures live in memory under `$XDG_RUNTIME_DIR`, so only the newest are kept.
 const KEPT_SHOTS: u64 = 20
-/// Whole pictures to compare with. Each takes about 8 MB of memory.
 const KEPT_PICTURES: u64 = 5
 const SETTLE_STEP_MS: i64 = 60
 const TREE_STEP_MS: i64 = 250
-/// How long to wait for the screen to rest before showing what changed.
 const SEE_MS: u64 = 3000
 const MAX_WAIT_MS: u64 = 60_000
 
 pub fn now_ms() -> u64 needs { std.sys.Clock } { std.sys.Clock.now() / 1_000_000 }
 
-/// The whole focused output, one pixel for each unit that clicks and regions count in.
 pub fn take_frame() -> image.Image needs { desktop.Screen, desktop.Windows } fails { desktop.Error, image.Error } {
     let on = desktop.Windows.focused_output()?
     let picture = desktop.Screen.capture(on.name, .None)?
@@ -20,10 +16,8 @@ pub fn take_frame() -> image.Image needs { desktop.Screen, desktop.Windows } fai
     image.resize(picture, on.w.to_u32(), on.h.to_u32())?
 }
 
-/// A whole picture that an agent got.
 priv struct Picture { id: str, monitor: str, frame: image.Image }
 
-/// The newest pictures, to compare the screen with later.
 pub struct Gallery {
     priv given: u64 = 0
     priv kept: Vec<Picture> = []
@@ -43,7 +37,6 @@ pub fn screenshot(save_to: Option<str>, area: Option<desktop.Rect>, paths: Paths
     let on = desktop.Windows.focused_output()?
     if area is .Some(a) {
         check_area(a, on)?
-        // Straight from the screen, so a region keeps every pixel of a scaled output.
         return save(desktop.Screen.capture(on.name, area)?, .None, on.name, save_to, paths)?
     }
     let frame = take_frame()?
@@ -63,7 +56,6 @@ pub fn read_screen_changes(since: str, paths: Paths, mut state: State) -> Screen
 }
 
 priv fn check_area(a: desktop.Rect, output: desktop.Output) fails { desktop.Error } {
-    // Compared by subtraction, because `x + w` can overflow.
     let inside = a.x >= 0 && a.y >= 0 && a.w > 0 && a.h > 0
         && a.x < output.w && a.y < output.h && a.w <= output.w - a.x && a.h <= output.h - a.y
     if !inside { fail .Invalid("region ${a.x},${a.y},${a.w},${a.h} is outside ${output.name} (${output.w}x${output.h})") }
@@ -74,7 +66,6 @@ priv fn save(picture: image.Image, id: Option<str>, monitor: str, path: Option<s
     let target = if path is .Some(p) { p.clone() } else { "" }
     if target.is_empty() {
         std.sys.Fs.make_dir_all(paths.shots())?
-        // Fixed-width names, so sorting by name sorts by time.
         target = "${paths.shots()}/${std.sys.Clock.wall().ns}.png"
     }
     std.sys.Fs.write_atomic(target, png)?
@@ -90,15 +81,12 @@ priv fn prune(dir: str) needs { std.sys.Fs } fails { std.sys.IoError } {
     for i in 0..names.len() - KEPT_SHOTS { std.sys.Fs.remove("$dir/${names[i]}")? }
 }
 
-/// Saves a picture of each part of `after` that differs from `before`.
 priv fn save_changes(before: image.Image, after: image.Image, monitor: str, paths: Paths) -> Vec<Change> needs { std.sys.Clock, std.sys.Fs } fails { image.Error, std.sys.IoError } {
     let out: Vec<Change> = []
     for area in changed_areas(before, after) { out.push(Change { path: save(crop(after, area), .None, monitor, .None, paths)?.path, area }) }
     out
 }
 
-/// Waits for the screen to rest, then saves what changed since `before`. A screen that never rests,
-/// such as a video, is shown as it is after three seconds.
 pub fn see_changes(before: image.Image, paths: Paths) -> Vec<Change> needs { desktop.Screen, desktop.Windows, std.sys.Clock, std.sys.Fs } fails { desktop.Error, image.Error, std.sys.IoError } {
     let after = settle(now_ms() + SEE_MS)?.frame
     if after.w != before.w || after.h != before.h { fail .Refused("the focus moved to another output, so there is nothing to compare; take a screenshot") }
@@ -107,7 +95,6 @@ pub fn see_changes(before: image.Image, paths: Paths) -> Vec<Change> needs { des
 
 priv struct Settled { frame: image.Image, rested: bool }
 
-/// Captures until three pictures in a row match, or until `deadline_ms`.
 priv fn settle(deadline_ms: u64) -> Settled needs { desktop.Screen, desktop.Windows, std.sys.Clock } fails { desktop.Error, image.Error } {
     let last = take_frame()?
     let still: u64 = 0
@@ -127,7 +114,6 @@ pub fn read_window(window: u64, containing: Option<str>, only_controls: bool, mu
     Read { id: outline.id, text: outline.picked }
 }
 
-/// Compares whole windows, whichever lines the earlier read answered with.
 pub fn read_window_changes(since: str, mut state: State) -> Read needs { desktop.Tree, guard.Gate } fails { desktop.Error } {
     let before = state.outlines.earlier(since)?
     let target = guard.Gate.admit(.Look, before.window)?
@@ -137,7 +123,6 @@ pub fn read_window_changes(since: str, mut state: State) -> Read needs { desktop
 
 priv fn check_timeout(timeout_ms: u64) fails { desktop.Error } { if timeout_ms > MAX_WAIT_MS { fail .Invalid("wait at most $MAX_WAIT_MS milliseconds") } }
 
-/// Fails when the screen is still changing after `timeout_ms`.
 pub fn wait_until_still(timeout_ms: u64) -> str needs { desktop.Screen, desktop.Windows, guard.Gate, std.sys.Clock } fails { desktop.Error, image.Error } {
     check_timeout(timeout_ms)?
     guard.Gate.open()?
@@ -145,14 +130,12 @@ pub fn wait_until_still(timeout_ms: u64) -> str needs { desktop.Screen, desktop.
     "the screen is still"
 }
 
-/// Waits until the window's title or contents hold the text, or no longer do.
 pub fn wait_for_text(window: u64, text: str, present: bool, timeout_ms: u64) -> str needs { desktop.Tree, guard.Gate, std.sys.Clock } fails { desktop.Error } {
     check_timeout(timeout_ms)?
     if text.is_empty() { fail .Invalid("the text to wait for is empty") }
     let started = now_ms()
     let wanted = std.text.lower(text)
     loop {
-        // Asked again each time, so that stop also ends a wait.
         let target = guard.Gate.admit(.Look, window)?
         let there = std.text.lower(target.title).contains(wanted)
             || std.slice.any(desktop.Tree.read(target)?, { n => std.text.lower(n.name).contains(wanted) || std.text.lower(n.text).contains(wanted) })

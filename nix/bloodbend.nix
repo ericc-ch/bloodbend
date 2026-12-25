@@ -1,4 +1,3 @@
-# Checks and builds bloodbend offline, with the pinned compiler.
 {
   lib,
   stdenvNoCC,
@@ -18,8 +17,6 @@ let
     ];
   };
 
-  # Blood's own packages, as package.lock pins them. After changing the lock, set
-  # `outputHash` to lib.fakeHash and copy the hash that the next build prints.
   packages = stdenvNoCC.mkDerivation {
     name = "bloodbend-packages";
     inherit src;
@@ -32,7 +29,6 @@ let
       export HOME=$TMPDIR BLOOD_CACHE_DIR=$TMPDIR/cache BLOOD_PKG_CACHE=$TMPDIR/packages
       blood pkg fetch
     '';
-    # The Git clones aren't reproducible, and an offline build doesn't read them.
     installPhase = ''
       rm -rf $TMPDIR/packages/git
       cp -r $TMPDIR/packages $out
@@ -60,7 +56,6 @@ stdenvNoCC.mkDerivation {
   doCheck = true;
   checkPhase = ''
     blood check
-    # Lint exits with success when all it has is advice, so this looks for the zero.
     blood lint --dead app pkg/* | tee lint.txt
     grep -qx "ok: 0 lint findings" lint.txt
   '';

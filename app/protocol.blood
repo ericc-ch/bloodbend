@@ -1,40 +1,29 @@
-/// What the command and the daemon say to each other: one JSON line each way.
 namespace bloodbend
 
-/// What an agent asks for. As JSON, an object such as `{"do":"read_window","window":12}`.
 @derive(Eq, Show, std.Json)
 @std.Json(tag: "do", rename_all: "snake_case", deny_unknown_fields)
 pub enum Request {
     Status {}
     ListWindows {}
-    /// Answers with the window's lines that hold `containing`, or only its controls.
     ReadWindow { window: u64, containing: Option<str>, only_controls: bool = false }
-    /// Answers with what changed in a window since the read called `since`.
     ReadWindowChanges { since: str }
-    /// Without `save_to`, which is absolute, the daemon picks a file in its own folder.
     Screenshot { save_to: Option<str>, r#region: Option<desktop.Rect> }
-    /// Answers with what changed on screen since the screenshot called `since`.
     ReadScreenChanges { since: str }
     WaitForText { window: u64, text: str, timeout_ms: u64 = 10000 }
     WaitForTextGone { window: u64, text: str, timeout_ms: u64 = 10000 }
     WaitUntilStill { timeout_ms: u64 = 10000 }
-    /// `show_changes` adds pictures of what changed on screen.
     Act { step: Step, show_changes: bool }
     NotifyUser { message: str }
 }
 
-/// One thing to do. As JSON, an object such as `{"do":"press_keys","window":12,"keys":"ctrl+s"}`.
 @derive(Eq, Show, std.Json)
 @std.Json(tag: "do", rename_all: "snake_case", deny_unknown_fields)
 pub enum Step {
-    /// Starts a program and waits for its window.
     Launch { command: Vec<str> }
     FocusWindow { window: u64 }
     CloseWindow { window: u64 }
-    /// Controls go by their ref from a read, and stay in the background.
     ClickControl { r#ref: str }
     FillControl { r#ref: str, text: str }
-    /// Moves the keyboard to a control of the focused window.
     FocusControl { r#ref: str }
     ClickMouse { window: u64, x: i32, y: i32, button: desktop.Button = desktop.Button.Left, count: u32 = 1, holding: str = "" }
     MoveMouse { window: u64, x: i32, y: i32 }
@@ -55,7 +44,6 @@ pub struct Status {
 
 @derive(Eq, Show, std.Json)
 pub struct Shot {
-    /// Names the screenshot for a later look at what changed. `None` for a region.
     pub id: Option<str>
     pub monitor: str
     pub path: str
@@ -63,10 +51,8 @@ pub struct Shot {
     pub h: u32
 }
 
-/// A window as text.
 @derive(Eq, Show, std.Json)
 pub struct Read {
-    /// Names this read for a later look at what changed.
     pub id: str
     pub text: str
 }
@@ -77,17 +63,13 @@ pub struct ScreenChanges {
     pub changes: Vec<Change>
 }
 
-/// A picture of one part of the screen that changed.
 @derive(Eq, Show, std.Json)
 pub struct Change { pub path: str, pub area: desktop.Rect }
 
 @derive(Eq, Show, std.Json)
 pub struct Done {
-    /// What was done, in words.
     pub text: str
-    /// The window that opened, when the step was a launch.
     pub window: Option<u64>
-    /// `None` when the request didn't ask to see the changes.
     pub changes: Option<Vec<Change>>
 }
 
@@ -104,7 +86,6 @@ pub enum Response {
     Failed(str)
 }
 
-/// Where the daemon keeps its socket and pictures. Only this user can open it.
 pub struct Paths { pub root: str }
 
 pub fn Paths.from_env() -> Paths needs { std.sys.Env } fails { desktop.Error } {
@@ -113,10 +94,8 @@ pub fn Paths.from_env() -> Paths needs { std.sys.Env } fails { desktop.Error } {
 }
 pub fn Paths.socket(p: Paths) -> str { "${p.root}/daemon.sock" }
 pub fn Paths.shots(p: Paths) -> str { "${p.root}/shots" }
-/// Exists while the user has the agent stopped.
 pub fn Paths.stop_file(p: Paths) -> str { "${p.root}/stopped" }
 
-/// Creates the folder, which only this user can open.
 pub fn Paths.create_root(p: Paths) needs { std.sys.Fs } fails { std.sys.IoError } {
-    if !std.sys.Fs.exists(p.root)? { std.sys.Fs.create_dir_mode(p.root, 448)? } // 0700
+    if !std.sys.Fs.exists(p.root)? { std.sys.Fs.create_dir_mode(p.root, 0o700)? }
 }

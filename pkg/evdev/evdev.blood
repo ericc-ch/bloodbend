@@ -1,13 +1,9 @@
 namespace evdev
 
-/// `struct input_event` on 64-bit Linux: two 8-byte times, then type, code and value.
 const EVENT_BYTES: u64 = 24
 const EV_KEY: u16 = 1
 const EV_REL: u16 = 2
 
-/// Watches every `event*` device in `dir`. The devices stay open, because each only reports what
-/// happened after it was opened. Synthetic Wayland input never shows up there.
-/// An empty `dir` stands for a desktop that no person uses.
 pub layer Human.Live(dir: str): desktop.Human needs { std.sys.Clock, std.sys.Fs } {
     let devices: std.sync.Mutex<Map<str, i32>> = std.sync.Mutex.new<Map<str, i32>>(std.Map.new())
     let last: std.sync.Mutex<Option<u64>> = std.sync.Mutex.new<Option<u64>>(.None)
@@ -24,8 +20,6 @@ pub layer Human.Live(dir: str): desktop.Human needs { std.sys.Clock, std.sys.Fs 
     }
 }
 
-/// Opens new devices, drops unplugged ones, and returns the wall-clock time of the newest key,
-/// button or movement that wasn't read before.
 priv fn poll(dir: str, mut open: Map<str, i32>) -> Option<u64> needs { std.sys.Fs } fails { desktop.Error } {
     let entries = std.sys.Fs.list(dir) catch { e => fail .Unavailable("$dir: ${e.kind}") }
     for entry in entries {
@@ -57,7 +51,6 @@ priv fn drain(fd: std.os.Fd) -> Drained needs { std.sys.Fs } {
     out
 }
 
-/// When the last key, button or movement in these events happened, in wall-clock nanoseconds.
 pub fn newest_use(events: [u8]) -> Option<u64> {
     let newest: Option<u64> = .None
     for i in 0..events.len() / EVENT_BYTES {

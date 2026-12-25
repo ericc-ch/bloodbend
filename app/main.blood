@@ -24,7 +24,6 @@ priv fn parse_button(text: str) -> desktop.Button fails { desktop.Error } {
     match text { "left" => .Left, "right" => .Right, "middle" => .Middle, _ => fail .Invalid("--button is left, right or middle") }
 }
 
-/// The daemon runs in another folder, so it can't resolve the caller's relative path.
 priv fn absolute(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } { std.path.join(std.path.resolve(".")?, path) }
 
 priv fn send(request: Request, json: bool) -> u8 needs { std.sys.Env, std.sys.Net, std.sys.Stdio, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, std.sys.IoError } {
@@ -42,7 +41,6 @@ priv fn read_program(file: str) -> str needs { std.sys.Fs } fails { desktop.Erro
     std.sys.Fs.read_text(if file == "-" { "/dev/stdin" } else { file }) catch { std.sys.IoError { path, kind } => fail std.sys.IoError { path, kind }, std.Malformed { .. } => fail .Invalid("the program isn't UTF-8") }
 }
 
-/// Prints what the program logged, then what it returned: text as it is, and anything else as JSON.
 priv fn report(ran: Ran, json: bool) -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
     let out = ""
     if json { out = "${std.json.encode(ran)}\n" } else {
@@ -54,19 +52,16 @@ priv fn report(ran: Ran, json: bool) -> u8 needs { std.sys.Stdio } fails { std.s
     0
 }
 
-/// Where every action is recorded.
 priv fn action_log_path() -> str needs { std.sys.Env } fails { desktop.Error } {
     if std.sys.Env.var("XDG_STATE_HOME") is .Some(dir) && !dir.is_empty() { return "$dir/bloodbend/actions.jsonl" }
     let home = std.sys.Env.var("HOME") ?? fail .Unavailable("HOME is not set")
     "$home/.local/state/bloodbend/actions.jsonl"
 }
 
-/// Picks the compositor's adapters and runs the daemon on them.
 priv fn start_daemon(input_devices: str) needs { fds.Fds, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Signals, std.sys.Stdio, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, std.sys.IoError } {
     let paths = Paths.from_env()?
     let log_path = action_log_path()?
-    // WORKAROUND: the layers below should read these paths themselves.
-    // https://github.com/anomalyco/blood/issues/5610
+    // WORKAROUND: the layers below should read these paths themselves. https://github.com/anomalyco/blood/issues/5610
     let niri_socket = niri.socket_path()?
     let wayland_socket = wayland.socket_path()?
     let address = std.sys.Env.var("DBUS_SESSION_BUS_ADDRESS") ?? fail .Unavailable("DBUS_SESSION_BUS_ADDRESS is not set")

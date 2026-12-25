@@ -1,9 +1,7 @@
 namespace bloodbend
 
-/// Longer than any request takes, so a stuck daemon ends in an error and not a hang.
 const REPLY_TIMEOUT_MS: i64 = 90_000
 
-/// Sends one request to the running daemon.
 pub fn ask(request: Request, paths: Paths) -> Response needs { std.sys.Net, std.sys.Unix, std.tasks.Tasks } {
     try {
         let conn = std.sys.Unix.connect(paths.socket())?
@@ -28,7 +26,6 @@ priv struct Failure { error: str }
 @derive(std.Json)
 priv struct TextReply { text: str }
 
-/// The answer's own JSON: an object, or an array for windows. Failures are `{"error": ...}`.
 pub fn Response.to_json(response: Response) -> str {
     match response {
         .Status(s) => std.json.encode(s)
@@ -42,12 +39,10 @@ pub fn Response.to_json(response: Response) -> str {
     }
 }
 
-/// Whether the command should exit with an error.
 pub fn Response.failed(response: Response) -> bool {
     response is .Failed(_)
 }
 
-/// The plain text for people and agents.
 pub fn Response.render(response: Response) -> str {
     match response {
         .Status(s) => {

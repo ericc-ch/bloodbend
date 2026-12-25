@@ -1,10 +1,7 @@
 namespace bloodbend
 
-/// Changes are found in squares of this many pixels, so far-apart ones stay separate pictures.
 const TILE: u32 = 32
-/// A color that moved by less than this is the same color.
 const TOLERANCE: u8 = 8
-/// Pictures of changes in one answer. Past this, the closest ones are joined.
 const MAX_CHANGES: u64 = 4
 
 @derive(Copy)
@@ -12,10 +9,8 @@ priv struct Box { x0: u32, y0: u32, x1: u32, y1: u32 }
 
 priv fn Box.join(a: Box, b: Box) -> Box { Box { x0: std.num.min(a.x0, b.x0), y0: std.num.min(a.y0, b.y0), x1: std.num.max(a.x1, b.x1), y1: std.num.max(a.y1, b.y1) } }
 priv fn Box.area(b: Box) -> u64 { (b.x1 - b.x0).to_u64() * (b.y1 - b.y0).to_u64() }
-/// Whether the boxes overlap or share an edge.
 priv fn Box.touches(a: Box, b: Box) -> bool { a.x0 <= b.x1 && b.x0 <= a.x1 && a.y0 <= b.y1 && b.y0 <= a.y1 }
 
-/// Where two pictures of the same size differ, as a few separate boxes.
 pub fn changed_areas(a: image.Image, b: image.Image) -> Vec<desktop.Rect> {
     let boxes: Vec<Box> = []
     let y: u32 = 0
@@ -47,7 +42,6 @@ priv fn join_touching(mut boxes: Vec<Box>) {
         let joined = for j in i + 1..boxes.len() {
             if boxes[i].touches(boxes[j]) { boxes[i] = boxes[i].join(boxes[j]); remove(mut boxes, j); break true }
         } else { false }
-        // A box that grew may touch one it already passed.
         i = if joined { 0 } else { i + 1 }
     }
 }
@@ -57,7 +51,6 @@ priv fn remove(mut boxes: Vec<Box>, at: u64) {
     boxes.truncate(boxes.len() - 1)
 }
 
-/// Joins the two boxes whose union wastes the fewest pixels.
 priv fn join_closest(mut boxes: Vec<Box>) {
     let best = (0u64, 1u64)
     let least = std.u64.MAX
@@ -72,7 +65,6 @@ priv fn join_closest(mut boxes: Vec<Box>) {
     remove(mut boxes, j)
 }
 
-/// Whether so little differs that the screen is at rest. A blinking cursor or a clock is fine.
 pub fn at_rest(a: image.Image, b: image.Image) -> bool fails { image.Error } {
     let r = image.diff(a, b, image.DiffOptions.within(TOLERANCE))?
     r.mismatched * 200 <= r.total_pixels()

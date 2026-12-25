@@ -4,8 +4,6 @@ const ENTER: u32 = 28
 const TAB: u32 = 15
 const SPACE: u32 = 57
 
-/// Each run of keys on a US keyboard: the first key's Linux code, then what the keys type
-/// without and with Shift.
 const ROWS: [(u32, str, str); 5] = [
     (2, "1234567890-=", "!@#$$%^&*()_+")
     (16, "qwertyuiop[]", "QWERTYUIOP{}")
@@ -14,8 +12,6 @@ const ROWS: [(u32, str, str); 5] = [
     (44, "zxcvbnm,./", "ZXCVBNM<>?")
 ]
 
-/// F13 to F24 are lent to characters a US keyboard doesn't have. Apps only accept text from key
-/// codes they know, so made-up codes wouldn't work.
 const FIRST_SPARE: u32 = 183
 const SPARES: u64 = 12
 
@@ -24,11 +20,9 @@ pub const CTRL: u32 = 4
 pub const ALT: u32 = 8
 pub const SUPER: u32 = 64
 
-/// A key to press while `modifiers` are held.
 @derive(Copy, Eq, Show)
 pub struct Stroke { pub key: u32, pub modifiers: u32 }
 
-/// Strokes, and the characters lent to the spare keys for them.
 @derive(Eq, Show)
 pub struct Typing { pub strokes: Vec<Stroke>, pub lent: Vec<u32> }
 
@@ -43,8 +37,6 @@ priv fn on_us_keyboard(c: str) -> Option<Stroke> {
     .None
 }
 
-/// Splits text into batches that each need at most twelve lent characters. Every stroke in a
-/// batch works with the one keymap that `keymap` makes from its `lent`.
 pub fn plan(text: str) -> Vec<Typing> {
     let out: Vec<Typing> = []
     let now = Typing { strokes: [], lent: [] }
@@ -62,7 +54,6 @@ pub fn plan(text: str) -> Vec<Typing> {
     out
 }
 
-/// A US keyboard, in the format compositors read, with `lent` on its spare keys.
 pub fn keymap(lent: Vec<u32>) -> str {
     let extra = ""
     for i in 0..lent.len() { extra.push("replace key <FK${13 + i}> { [ U${std.text.fmt_hex_u64_upper(lent[i].to_u64(), 4)} ] };\n") }
@@ -96,14 +87,12 @@ priv fn modifier(name: str) -> u32 fails { desktop.Error } {
     }
 }
 
-/// Reads keys to hold during a click, such as `ctrl` or `ctrl+shift`.
 pub fn parse_holding(text: str) -> u32 fails { desktop.Error } {
     let modifiers: u32 = 0
     if !text.is_empty() { for name in text.split("+") { modifiers = modifiers | modifier(name)? } }
     modifiers
 }
 
-/// Reads a combination such as `ctrl+shift+t`, `Enter` or `alt+F4`.
 pub fn parse_keys(text: str) -> Stroke fails { desktop.Error } {
     let parts = text.split("+")
     let modifiers: u32 = 0
@@ -113,7 +102,6 @@ pub fn parse_keys(text: str) -> Stroke fails { desktop.Error } {
     for (known, code) in NAMED {
         if known == name { return Stroke { key: code, modifiers: if name == "plus" { modifiers | SHIFT } else { modifiers } } }
     }
-    // One character: `T` in `ctrl+T` means the key, not Shift.
     let c = if modifiers != 0 { name } else { last }
     if !c.is_empty() && std.text.scalar_len(c.byte(0)) == c.len() && on_us_keyboard(c) is .Some(s) { return Stroke { key: s.key, modifiers: modifiers | s.modifiers } }
     fail .Invalid("'$last' isn't a key: use a character, or a name such as Enter, Tab, Escape, F5, Left or PageDown")

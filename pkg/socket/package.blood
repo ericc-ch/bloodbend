@@ -1,2 +1,1 @@
-/// `socket`: newline-delimited messages over a socket.
 Package { name: "socket", caps: [] }

@@ -1,9 +1,7 @@
 namespace dbus
 
-/// Deeper nesting than any real message has; D-Bus itself allows 64 levels.
 const MAX_DEPTH: u64 = 32
 
-/// One D-Bus value.
 @derive(Eq, Show)
 pub enum Value {
     Byte(u8)
@@ -15,11 +13,8 @@ pub enum Value {
     F64(f64)
     Str(str)
     Path(str)
-    /// An array. `of` is its items' signature, which an empty array would otherwise lose.
     Array { of: str, items: Vec<Value> }
-    /// A struct, or one entry of a dictionary.
     Struct(Vec<Value>)
-    /// Always holds exactly one value.
     Variant(Vec<Value>)
 }
 
@@ -28,8 +23,6 @@ pub fn Value.as_u32(v: Value) -> Option<u32> { match v { .U32(n) => .Some(n), _ 
 pub fn Value.as_bool(v: Value) -> Option<bool> { match v { .Bool(b) => .Some(b), _ => .None } }
 pub fn Value.items(v: Value) -> Vec<Value> { match v { .Array { items, .. } => items.clone(), .Struct(items) | .Variant(items) => items.clone(), _ => [] } }
 
-/// The value's type signature. Dictionaries aren't supported here: send them as `Array` with
-/// their own `of`.
 pub fn Value.signature(v: Value) -> str {
     match v {
         .Byte(_) => "y"
@@ -47,7 +40,6 @@ pub fn Value.signature(v: Value) -> str {
     }
 }
 
-/// Alignments count from the start of the message; `out` must hold it from there.
 pub fn pad(mut out: std.bytes.Bytes, to: u64) { while out.len() % to != 0 { out.push_byte(0) } }
 
 pub fn push_string(mut out: std.bytes.Bytes, text: str) {
@@ -95,7 +87,6 @@ pub fn Value.push(v: Value, mut out: std.bytes.Bytes) {
     }
 }
 
-/// Reads values out of a whole little-endian message, whose alignments count from its first byte.
 pub fn skip_pad(mut r: std.bytes.Reader, to: u64) fails { std.Malformed } {
     let over = r.pos() % to
     if over != 0 { r.skip(to - over) ?? fail std.Malformed { at: r.pos() } }
@@ -113,7 +104,6 @@ pub fn read_signature(mut r: std.bytes.Reader) -> str fails { std.Malformed } {
     text(mut r, len.to_u64())?
 }
 
-/// Where the complete type that starts at `at` ends.
 priv fn type_end(sig: str, at: u64, depth: u64) -> u64 fails { std.Malformed } {
     if at >= sig.len() || depth > MAX_DEPTH { fail std.Malformed { at } }
     let c = sig.byte(at)
@@ -125,7 +115,6 @@ priv fn type_end(sig: str, at: u64, depth: u64) -> u64 fails { std.Malformed } {
     i + 1
 }
 
-/// Reads every value that `sig` lists.
 pub fn read_all(sig: str, mut r: std.bytes.Reader, depth: u64 = 0) -> Vec<Value> fails { std.Malformed } {
     let out: Vec<Value> = []
     let at: u64 = 0

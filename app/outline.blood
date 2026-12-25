@@ -1,21 +1,16 @@
 namespace bloodbend
 
-/// Characters of a name or a text that the outline shows.
 const SHOWN_CHARS: u64 = 200
 const KEPT_READS: u64 = 50
 
-/// A control that a read gave a ref to.
 pub struct Ref { pub id: str, pub window: u64, pub handle: desktop.Handle, pub role: str, pub name: str }
 
-/// One read of a window: all of it, and the lines that were asked for.
 pub struct Outline { pub id: str, pub window: u64, pub whole: str, pub picked: str }
 
-/// Refs keep their names for as long as their control exists, and are never given out twice.
 pub struct Outlines {
     priv given: u64 = 0
     priv refs: Vec<Ref> = []
     priv reads: u64 = 0
-    /// The newest whole outlines, to compare a window with later.
     priv kept: Vec<Outline> = []
 }
 
@@ -26,7 +21,6 @@ pub fn Outlines.find(o: Outlines, id: str) -> Ref fails { desktop.Error } {
     fail .Refused("there is no control $id; read the window again")
 }
 
-/// The earlier read called `id`.
 pub fn Outlines.earlier(o: Outlines, id: str) -> Outline fails { desktop.Error } {
     for r in o.kept { if r.id == id { return r.clone() } }
     fail .Refused("there is no read $id to compare with; only the last $KEPT_READS are kept, so read the window again")
@@ -37,7 +31,6 @@ pub fn Outlines.describe(o: Outlines, id: str) -> str {
     id.clone()
 }
 
-/// Writes the window's outline, and remembers its refs in place of the window's earlier ones.
 pub fn Outlines.write(mut o: Outlines, window: u64, nodes: Vec<desktop.Node>, containing: str, only_controls: bool) -> Outline {
     let whole = ""
     let picked = ""
@@ -45,7 +38,6 @@ pub fn Outlines.write(mut o: Outlines, window: u64, nodes: Vec<desktop.Node>, co
     let wanted = std.text.lower(containing)
     for i in 0..nodes.len() {
         let n = nodes[i]
-        // A button's own label says nothing new.
         if i > 0 && nodes[i - 1].control && n.role == "label" && n.depth > nodes[i - 1].depth && n.name == nodes[i - 1].name { continue }
         let id = ""
         if n.control {
@@ -82,7 +74,6 @@ priv fn short(text: str) -> str {
     std.json.encode(out)
 }
 
-/// `- button "Save" [ref=e12] (disabled)`. Names are quoted like JSON, so an app can't fake a line.
 priv fn write_line(n: desktop.Node, id: str) -> str {
     let line = "${std.text.repeat("  ", n.depth.to_u64())}- ${n.role}"
     if !n.name.is_empty() { line.push(" ${short(n.name)}") }
@@ -92,7 +83,6 @@ priv fn write_line(n: desktop.Node, id: str) -> str {
     line
 }
 
-/// The lines that went and came, marked `-` and `+`.
 pub fn changed_lines(before: str, after: str) -> str {
     let old = before.split("\n")
     let new = after.split("\n")

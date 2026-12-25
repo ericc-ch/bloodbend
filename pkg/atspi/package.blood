@@ -1,2 +1,1 @@
-/// `atspi`: reads and presses an app's own controls through the accessibility bus.
 Package { name: "atspi", caps: [], deps: [Dep { name: "dbus" }, Dep { name: "desktop" }] }

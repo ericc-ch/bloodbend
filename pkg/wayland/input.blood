@@ -5,14 +5,7 @@ const NOTCH: i32 = 15
 const DRAG_STEPS: i32 = 12
 const DRAG_STEP_MS: i64 = 12
 
-/// Mouse and keyboard through `zwlr_virtual_pointer_v1` and `zwp_virtual_keyboard_v1`.
-///
-/// niri keeps a key or button held when the program that pressed it dies. So a press and its
-/// release go out in one write, and only `drag`, which has to pause in between, releases on a
-/// separate one.
-///
-/// WORKAROUND: takes the socket's path, because a layer that needs `Env` can't use `with_timeout` yet.
-/// https://github.com/anomalyco/blood/issues/5610
+// WORKAROUND: takes the socket's path, because a layer that needs `Env` can't use `with_timeout` yet. https://github.com/anomalyco/blood/issues/5610
 pub layer Input.Wlr(path: str): desktop.Input needs { fds.Fds, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Unix, std.tasks.Tasks } {
     fn click(desk: desktop.Rect, at: desktop.Point, button: desktop.Button, count: u32, holding: str) fails { desktop.Error } {
         let modifiers = parse_holding(holding)?
@@ -53,7 +46,6 @@ priv fn stalled() -> desktop.Error { desktop.Error.Unavailable("the compositor d
 
 priv fn millis() -> u32 needs { std.sys.Clock } { (std.sys.Clock.now() / 1_000_000 % 0x1_0000_0000).to_u32() }
 
-/// Requests queued for one write.
 priv struct Batch { out: std.bytes.Bytes }
 priv fn Batch.push(mut b: Batch, object: u32, opcode: u32, words: [u32]) {
     let args = std.bytes.Bytes.new()
@@ -61,7 +53,6 @@ priv fn Batch.push(mut b: Batch, object: u32, opcode: u32, words: [u32]) {
     push_request(mut b.out, object, opcode, args)
 }
 
-/// Creates a virtual mouse that reaches the whole desktop.
 priv fn pointer(mut c: Connection) -> u32 needs { std.sys.Net } fails { desktop.Error } {
     c.load_globals()?
     let seat = c.bind(c.find("wl_seat", 1)?, 1)?
@@ -134,8 +125,6 @@ priv fn scroll_on(conn: std.os.Fd, desk: desktop.Rect, at: desktop.Point, down: 
     for (axis, notches) in [(0u32, down), (1u32, right)] {
         let step: i32 = if notches < 0 { -1 } else { 1 }
         for _ in 0..notches * step {
-            // niri ignores a wheel source that comes before the step it belongs to. Distances are
-            // 24.8 fixed point.
             b.push(mouse, 7, [millis(), axis, (step * NOTCH * 256).to_u32(), step.to_u32()])
             b.push(mouse, 5, [0])
             b.push(mouse, 4, [])
@@ -145,7 +134,6 @@ priv fn scroll_on(conn: std.os.Fd, desk: desktop.Rect, at: desktop.Point, down: 
     let _ = c.sync()?
 }
 
-/// Creates a virtual keyboard. The connection must have loaded its globals.
 priv fn keyboard(mut c: Connection) -> u32 needs { std.sys.Net } fails { desktop.Error } {
     let seat = c.bind(c.find("wl_seat", 1)?, 1)?
     let manager = c.bind(c.find("zwp_virtual_keyboard_manager_v1", 1)?, 1)?
@@ -156,7 +144,6 @@ priv fn keyboard(mut c: Connection) -> u32 needs { std.sys.Net } fails { desktop
     id
 }
 
-/// Presses and releases every stroke, on a virtual keyboard of its own.
 priv fn strike(conn: std.os.Fd, batches: Vec<Typing>) needs { fds.Fds, std.sys.Clock, std.sys.Fs, std.sys.Net } fails { desktop.Error } {
     let c = Connection.new(conn)
     c.load_globals()?

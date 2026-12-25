@@ -1,34 +1,23 @@
 namespace guard
 
-/// How long the real mouse and keyboard must rest before the agent may use its own.
 const HUMAN_MS: u64 = 1000
-/// Characters typed between two checks.
 const CHUNK: u64 = 24
 const FOCUS_TRIES: u64 = 20
 const FOCUS_WAIT_MS: i64 = 25
 
-/// What an action needs from the desktop.
 @derive(Copy, Eq, Show)
 pub enum Use {
-    /// Reads the window's outline.
     Look
-    /// Acts through the accessibility bus, which moves neither the mouse nor the focus.
     Background
-    /// Changes the focus.
     Focus
-    /// Uses the mouse or keyboard, so the window must have the focus.
     Input
 }
 
 pub service Gate {
-    /// Fails `Blocked` when the user pressed stop, or the screen is locked.
     fn open() fails { desktop.Error };
-    /// Fails `Blocked` unless `window` may be used this way right now.
     fn admit(how: Use, window: u64) -> desktop.Window fails { desktop.Error };
 }
 
-/// `stop_file` exists while the user has the agent stopped. A file, so that `bloodbend stop` works
-/// even while the daemon is busy or stuck.
 pub layer Gate.Live(stop_file: str): Gate needs { desktop.Human, desktop.Session, desktop.Windows, std.sys.Fs } {
     fn open() fails { desktop.Error } { check_open(stop_file)? }
     fn admit(how: Use, window: u64) -> desktop.Window fails { desktop.Error } {
@@ -52,7 +41,6 @@ priv fn check_open(stop_file: str) needs { desktop.Session, std.sys.Fs } fails {
     if desktop.Session.locked()? { fail .Blocked("the screen is locked") }
 }
 
-/// Everything an agent can do to the desktop, each checked first.
 pub service Hands {
     fn focus(window: u64) fails { desktop.Error };
     fn close(window: u64) fails { desktop.Error };
@@ -127,7 +115,6 @@ priv fn press_in(window: u64, keys: str) needs { Gate, desktop.Input } fails { d
     desktop.Input.press(keys)?
 }
 
-/// Turns a point of the focused output into one that counts from the corner of the whole desktop.
 priv fn on_desk(p: desktop.Point) -> desktop.Point needs { desktop.Windows } fails { desktop.Error } {
     let on = desktop.Windows.focused_output()?
     if p.x < 0 || p.y < 0 || p.x >= on.w || p.y >= on.h { fail .Invalid("${p.x},${p.y} is outside ${on.name} (${on.w}x${on.h})") }
@@ -135,7 +122,6 @@ priv fn on_desk(p: desktop.Point) -> desktop.Point needs { desktop.Windows } fai
     desktop.Point { x: on.x - desk.x + p.x, y: on.y - desk.y + p.y }
 }
 
-/// Cuts text into pieces short enough to type between two checks.
 pub fn chunks(text: str) -> Vec<str> {
     let out: Vec<str> = []
     let part = ""

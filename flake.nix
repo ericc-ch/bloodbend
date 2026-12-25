@@ -2,14 +2,11 @@
   description = "bloodbend: computer use for Wayland, written in Blood";
 
   inputs = {
-    # The revision ~/nixos-config uses, so both share one glibc and one Clang.
     nixpkgs.url = "github:nixos/nixpkgs/23bf3288d87fd6d46b0f2ef6e7050b770839f5d6";
-    # Keep this tag, nix/blood.nix and `toolchain` in workspace.blood in step.
     blood-src = {
       url = "github:anomalyco/blood/v0.0.23";
       flake = false;
     };
-    # The JavaScript that `bloodbend execute` runs.
     psychoscript-src = {
       url = "github:anomalyco/psychoscript/336a8a58be83523a3045b5095ba48cc81cdfa249";
       flake = false;
@@ -29,7 +26,7 @@
       blood = pkgs.callPackage ./nix/blood.nix { inherit blood-src; };
       vendor = pkgs.callPackage ./nix/vendor.nix { inherit blood-src psychoscript-src; };
       bloodbend = pkgs.callPackage ./nix/bloodbend.nix { inherit blood vendor; };
-      # Stops at the first memory error. Some packages call C, which the compiler can't check.
+      lint-comments = pkgs.callPackage ./nix/lint-comments.nix { inherit blood blood-src; };
       sanitized = bloodbend.overrideAttrs {
         pname = "bloodbend-asan";
         doCheck = false;
@@ -52,7 +49,6 @@
               <!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN" "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
               <busconfig>
                 <type>session</type>
-                <!-- bloodbend-desktop says where to listen. -->
                 <listen>unix:tmpdir=/tmp</listen>
                 <servicedir>${pkgs.at-spi2-core}/share/dbus-1/services</servicedir>
                 <policy context="default">
@@ -64,6 +60,7 @@
             '';
             NIRI_CONFIG = ./nix/desktop.kdl;
           };
+          excludeShellChecks = [ "SC2329" ];
           text = builtins.readFile ./nix/desktop.sh;
         };
       e2eWith =
@@ -78,6 +75,7 @@
             pkgs.wev
             pkgs.zenity
           ];
+          excludeShellChecks = [ "SC1091" ];
           text = builtins.readFile ./nix/e2e.sh;
         };
     in
@@ -93,8 +91,11 @@
       };
 
       checks.${system} = {
-        # Runs blood check and lint before it builds the binary.
         inherit bloodbend;
+        comments = pkgs.runCommand "bloodbend-lint-comments" { nativeBuildInputs = [ lint-comments ]; } ''
+          lint-comments ${./.}
+          touch $out
+        '';
         vm = pkgs.callPackage ./nix/vm.nix {
           bloodbend = sanitized;
           e2e = e2eWith sanitized;
@@ -126,16 +127,17 @@
       };
 
       devShells.${system}.default = pkgs.mkShell {
-        packages = [ blood ];
+        packages = [
+          blood
+          lint-comments
+        ];
         shellHook = ''
-          # Blood wants real folders here, not links.
           root=$(git rev-parse --show-toplevel)
           rm -rf "$root/vendor"
           cp -r --no-preserve=mode ${vendor} "$root/vendor"
         '';
       };
 
-      # Runs the daemon inside the niri session, so it inherits NIRI_SOCKET and WAYLAND_DISPLAY.
       homeModules.default = {
         home.packages = [ bloodbend ];
         systemd.user.services.bloodbend = {

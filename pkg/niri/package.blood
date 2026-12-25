@@ -1,4 +1,3 @@
-/// `niri`: window control over niri's JSON socket.
 Package {
     name: "niri"
     caps: []

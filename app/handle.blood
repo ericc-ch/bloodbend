@@ -1,6 +1,5 @@
 namespace bloodbend
 
-/// What the daemon remembers between requests.
 pub struct State {
     pub gallery: Gallery
     pub outlines: Outlines
@@ -8,7 +7,6 @@ pub struct State {
 
 pub fn State.new() -> State { State { gallery: Gallery.new(), outlines: Outlines.new() } }
 
-/// Answers one request. Every failure becomes `Failed`, so it can't stop the daemon.
 pub fn handle(request: Request, paths: Paths, mut state: State) -> Response needs { desktop.Screen, desktop.Session, desktop.Tree, desktop.Windows, guard.Gate, guard.Hands, std.Log, std.sys.Clock, std.sys.Fs, std.sys.Process } {
     try { answer_to(request, paths, mut state)? } catch {
         std.sys.IoError { path, kind } => .Failed("$path: $kind")

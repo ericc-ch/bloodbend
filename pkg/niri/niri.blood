@@ -2,16 +2,13 @@ namespace niri
 
 const TIMEOUT_MS: i64 = 2000
 
-/// Sends one request to niri and returns its JSON reply line.
 pub service Ipc { fn ask(request: str) -> str fails { desktop.Error }; }
 
-/// Where the running niri listens.
 pub fn socket_path() -> str needs { std.sys.Env } fails { desktop.Error } {
     std.sys.Env.var("NIRI_SOCKET") ?? fail .Unavailable("NIRI_SOCKET is not set")
 }
 
-/// WORKAROUND: takes the socket's path, because a layer that needs `Env` can't use `with_timeout` yet.
-/// https://github.com/anomalyco/blood/issues/5610
+// WORKAROUND: takes the socket's path, because a layer that needs `Env` can't use `with_timeout` yet. https://github.com/anomalyco/blood/issues/5610
 pub layer Ipc.Live(path: str): Ipc needs { std.sys.Net, std.sys.Unix, std.tasks.Tasks } {
     fn ask(request: str) -> str fails { desktop.Error } {
         try {
@@ -91,7 +88,6 @@ pub layer Windows.Niri: desktop.Windows needs { Ipc } {
         let (x0, y0) = (std.i32.MAX, std.i32.MAX)
         let (x1, y1) = (std.i32.MIN, std.i32.MIN)
         for name in r.outputs.keys() {
-            // An output that's off has no place.
             let l = (r.outputs.get(name) ?? continue).logical ?? continue
             x0 = std.num.min(x0, l.x)
             y0 = std.num.min(y0, l.y)
@@ -106,7 +102,6 @@ pub layer Windows.Niri: desktop.Windows needs { Ipc } {
     fn launch(command: Vec<str>) fails { desktop.Error } { act("{\"Spawn\":{\"command\":${std.json.encode(command)}}}")? }
 }
 
-/// niri answers an action with the bare string `"Handled"`.
 priv fn act(action: str) needs { Ipc } fails { desktop.Error } {
     let _: str = query("{\"Action\":$action}")?
 }
