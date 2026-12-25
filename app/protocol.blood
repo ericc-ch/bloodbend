@@ -21,15 +21,13 @@ pub enum Request {
     Screenshot { path: Option<str>, area: Option<desktop.Rect>, diff: bool }
     Snapshot { window: u64, filter: Filter }
     Wait(Condition)
-    Take { holder: str }
-    Release { lease: str }
-    /// Runs the steps in order and stops at the first that fails. `see` adds pictures of what
-    /// changed on screen.
-    Act { lease: str, steps: Vec<Step>, see: bool }
-    Handoff { lease: str, message: str }
+    /// `see` adds pictures of what changed on screen.
+    Act { step: Step, see: bool }
+    Handoff { message: str }
 }
 
 @derive(Eq, Show, std.Json)
+@std.Json(deny_unknown_fields)
 pub struct Condition {
     pub window: u64
     /// Until this text shows up in the window.
@@ -41,24 +39,22 @@ pub struct Condition {
     pub timeout_ms: u64 = 10000
 }
 
-/// One thing to do. In a steps file it's an object such as `{"do":"press","keys":"ctrl+s"}`.
-/// A step without a `window` uses the one from the step before.
+/// One thing to do. As JSON, an object such as `{"do":"press","window":12,"keys":"ctrl+s"}`.
 @derive(Eq, Show, std.Json)
 @std.Json(tag: "do", rename_all: "snake_case", deny_unknown_fields)
 pub enum Step {
-    Focus { window: Option<u64> }
-    /// Starts a program and waits for its window, which the next steps then use.
+    Focus { window: u64 }
+    /// Starts a program and waits for its window.
     Launch { command: Vec<str> }
-    Close { window: Option<u64> }
+    Close { window: u64 }
     /// Presses a control by its ref from a snapshot.
     ClickRef { r#ref: str }
-    Click { window: Option<u64>, x: i32, y: i32, button: desktop.Button = desktop.Button.Left, count: u32 = 1 }
+    Click { window: u64, x: i32, y: i32, button: desktop.Button = desktop.Button.Left, count: u32 = 1 }
     Fill { r#ref: str, text: str }
-    Type { window: Option<u64>, text: str }
-    Press { window: Option<u64>, keys: str }
-    Scroll { window: Option<u64>, x: i32, y: i32, down: i32 = 0, right: i32 = 0 }
-    Drag { window: Option<u64>, x: i32, y: i32, to_x: i32, to_y: i32 }
-    Wait { window: Option<u64>, text: Option<str>, gone: Option<str>, settle: bool = false, timeout_ms: u64 = 10000 }
+    Type { window: u64, text: str }
+    Press { window: u64, keys: str }
+    Scroll { window: u64, x: i32, y: i32, down: i32 = 0, right: i32 = 0 }
+    Drag { window: u64, x: i32, y: i32, to_x: i32, to_y: i32 }
 }
 
 @derive(Eq, Show, std.Json)
@@ -68,8 +64,6 @@ pub struct Status {
     pub output: desktop.Output
     pub locked: bool
     pub stopped: bool
-    /// Who holds the desktop.
-    pub holder: Option<str>
 }
 
 @derive(Eq, Show, std.Json)
@@ -80,11 +74,11 @@ pub struct Shot { pub path: str, pub w: u32, pub h: u32 }
 pub struct Change { pub path: str, pub area: desktop.Rect }
 
 @derive(Eq, Show, std.Json)
-pub struct Report {
-    /// A line for each step that worked.
-    pub done: Vec<str>
-    /// Why the next step didn't. Nothing after it ran.
-    pub failed: Option<str>
+pub struct Done {
+    /// What was done, in words.
+    pub text: str
+    /// The window that opened, when the step was a launch.
+    pub window: Option<u64>
     /// `None` when the request didn't ask to see the changes.
     pub changes: Option<Vec<Change>>
 }
@@ -96,8 +90,7 @@ pub enum Response {
     Screenshot(Shot)
     Changes(Vec<Change>)
     Text(str)
-    Lease(str)
-    Report(Report)
+    Done(Done)
     Failed(str)
 }
 
@@ -110,9 +103,6 @@ pub fn Paths.from_env() -> Paths needs { std.sys.Env } fails { desktop.Error } {
 }
 pub fn Paths.socket(p: Paths) -> str { "${p.root}/daemon.sock" }
 pub fn Paths.shots(p: Paths) -> str { "${p.root}/shots" }
-/// What `resume` renames the stop file to, so the daemon learns of a stop that came and went
-/// between two requests.
-pub fn Paths.resumed_file(p: Paths) -> str { "${p.root}/resumed" }
 /// Exists while the user has the agent stopped.
 pub fn Paths.stop_file(p: Paths) -> str { "${p.root}/stopped" }
 

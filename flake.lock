@@ -33,10 +33,28 @@
         "type": "github"
       }
     },
+    "psychoscript-src": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1798187557,
+        "narHash": "sha256-RQChyYK6ihOlNHszFRj2fnIymD2YkgxC61JJDkwqRpg=",
+        "owner": "anomalyco",
+        "repo": "psychoscript",
+        "rev": "336a8a58be83523a3045b5095ba48cc81cdfa249",
+        "type": "github"
+      },
+      "original": {
+        "owner": "anomalyco",
+        "repo": "psychoscript",
+        "rev": "336a8a58be83523a3045b5095ba48cc81cdfa249",
+        "type": "github"
+      }
+    },
     "root": {
       "inputs": {
         "blood-src": "blood-src",
-        "nixpkgs": "nixpkgs"
+        "nixpkgs": "nixpkgs",
+        "psychoscript-src": "psychoscript-src"
       }
     }
   },

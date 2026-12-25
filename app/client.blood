@@ -26,8 +26,6 @@ pub fn ask(request: Request, paths: Paths) -> Response needs { std.sys.Net, std.
 @derive(std.Json)
 priv struct Failure { error: str }
 @derive(std.Json)
-priv struct LeaseReply { lease: str }
-@derive(std.Json)
 priv struct TextReply { text: str }
 
 /// The answer's own JSON: an object, or an array for windows. Failures are `{"error": ...}`.
@@ -38,15 +36,14 @@ pub fn Response.to_json(response: Response) -> str {
         .Screenshot(s) => std.json.encode(s)
         .Changes(c) => std.json.encode(c)
         .Text(t) => std.json.encode(TextReply { text: t.clone() })
-        .Lease(l) => std.json.encode(LeaseReply { lease: l.clone() })
-        .Report(r) => std.json.encode(r)
+        .Done(d) => std.json.encode(d)
         .Failed(m) => std.json.encode(Failure { error: m.clone() })
     }
 }
 
 /// Whether the command should exit with an error.
 pub fn Response.failed(response: Response) -> bool {
-    match response { .Failed(_) => true, .Report(r) => r.failed.is_some(), _ => false }
+    response is .Failed(_)
 }
 
 /// The plain text for people and agents.
@@ -54,8 +51,8 @@ pub fn Response.render(response: Response) -> str {
     match response {
         .Status(s) => {
             let lock = if s.locked { "locked" } else { "unlocked" }
-            let lease = if s.stopped { "stopped by the user" } else if s.holder is .Some(h) { "in use by $h" } else { "free" }
-            "running (pid ${s.pid})\n${s.compositor}\noutput ${s.output.name} ${s.output.w}x${s.output.h} scale ${s.output.scale}\n$lock, $lease\n"
+            let stopped = if s.stopped { ", stopped by the user" } else { "" }
+            "running (pid ${s.pid})\n${s.compositor}\noutput ${s.output.name} ${s.output.w}x${s.output.h} scale ${s.output.scale}\n$lock$stopped\n"
         }
         .Windows(windows) => {
             let out = ""
@@ -69,14 +66,7 @@ pub fn Response.render(response: Response) -> str {
         .Screenshot(s) => "${s.path} ${s.w}x${s.h}\n"
         .Changes(c) => render_changes(c)
         .Text(t) => t.clone()
-        .Lease(l) => "$l\n"
-        .Report(r) => {
-            let out = ""
-            for line in r.done { out.push("$line\n") }
-            if r.failed is .Some(why) { out.push("stopped: $why\n") }
-            if r.changes is .Some(c) { out.push(render_changes(c)) }
-            out
-        }
+        .Done(d) => "${d.text}\n${if d.changes is .Some(c) { render_changes(c) } else { "" }}"
         .Failed(m) => "bloodbend: $m\n"
     }
 }

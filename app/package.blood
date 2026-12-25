@@ -2,7 +2,7 @@
 Package {
     name: "bloodbend"
     entry: "bloodbend.main"
-    caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio]
+    caps: [.Clock, .Env, .Fs, .Net, .Process, .Scheduler, .Stdio]
     deps: [
         Dep { name: "atspi" }
         Dep { name: "dbus" }
@@ -14,6 +14,7 @@ Package {
         Dep { name: "image", source: .Blood, caps: [] }
         Dep { name: "log", source: .Blood, caps: [.Clock, .Env, .Fs, .Stdio] }
         Dep { name: "niri" }
+        Dep { name: "psychoscript", caps: [] }
         Dep { name: "session" }
         Dep { name: "socket" }
         Dep { name: "wayland", allow_ffi: true }

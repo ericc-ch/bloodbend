@@ -9,19 +9,26 @@
       url = "github:anomalyco/blood/v0.0.23";
       flake = false;
     };
+    # The JavaScript that `bloodbend execute` runs.
+    psychoscript-src = {
+      url = "github:anomalyco/psychoscript/336a8a58be83523a3045b5095ba48cc81cdfa249";
+      flake = false;
+    };
   };
 
   outputs =
     {
       nixpkgs,
       blood-src,
+      psychoscript-src,
       ...
     }:
     let
       system = "x86_64-linux";
       pkgs = nixpkgs.legacyPackages.${system};
       blood = pkgs.callPackage ./nix/blood.nix { inherit blood-src; };
-      bloodbend = pkgs.callPackage ./nix/bloodbend.nix { inherit blood; };
+      vendor = pkgs.callPackage ./nix/vendor.nix { inherit blood-src psychoscript-src; };
+      bloodbend = pkgs.callPackage ./nix/bloodbend.nix { inherit blood vendor; };
       # Stops at the first memory error. Some packages call C, which the compiler can't check.
       sanitized = bloodbend.overrideAttrs {
         pname = "bloodbend-asan";
@@ -117,7 +124,15 @@
             '';
       };
 
-      devShells.${system}.default = pkgs.mkShell { packages = [ blood ]; };
+      devShells.${system}.default = pkgs.mkShell {
+        packages = [ blood ];
+        shellHook = ''
+          # Blood wants real folders here, not links.
+          root=$(git rev-parse --show-toplevel)
+          rm -rf "$root/vendor"
+          cp -r --no-preserve=mode ${vendor} "$root/vendor"
+        '';
+      };
 
       # Runs the daemon inside the niri session, so it inherits NIRI_SOCKET and WAYLAND_DISPLAY.
       homeModules.default = {

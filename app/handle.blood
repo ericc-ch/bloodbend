@@ -2,16 +2,15 @@ namespace bloodbend
 
 /// What the daemon remembers between requests.
 pub struct State {
-    pub held: Option<guard.Lease>
     /// The last whole picture an agent got, which `--diff` compares with.
     pub seen: Option<image.Image>
     pub outlines: Outlines
 }
 
-pub fn State.new() -> State { State { held: .None, seen: .None, outlines: Outlines.new() } }
+pub fn State.new() -> State { State { seen: .None, outlines: Outlines.new() } }
 
 /// Answers one request. Every failure becomes `Failed`, so it can't stop the daemon.
-pub fn handle(request: Request, paths: Paths, mut state: State) -> Response needs { desktop.Screen, desktop.Session, desktop.Tree, desktop.Windows, guard.Gate, guard.Hands, std.Log, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random } {
+pub fn handle(request: Request, paths: Paths, mut state: State) -> Response needs { desktop.Screen, desktop.Session, desktop.Tree, desktop.Windows, guard.Gate, guard.Hands, std.Log, std.sys.Clock, std.sys.Fs, std.sys.Process } {
     try { answer_to(request, paths, mut state)? } catch {
         std.sys.IoError { path, kind } => .Failed("$path: $kind")
         image.Error.Malformed | image.Error.Unsupported | image.Error.PixelLimit { .. } => .Failed("the picture can't be encoded")
@@ -19,65 +18,24 @@ pub fn handle(request: Request, paths: Paths, mut state: State) -> Response need
     }
 }
 
-priv fn answer_to(request: Request, paths: Paths, mut state: State) -> Response needs { desktop.Screen, desktop.Session, desktop.Tree, desktop.Windows, guard.Gate, guard.Hands, std.Log, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random } fails { desktop.Error, image.Error, std.sys.IoError } {
-    let stopped = std.sys.Fs.exists(paths.stop_file())?
-    let resumed = std.sys.Fs.exists(paths.resumed_file())?
-    // Stop ends the lease, so after `resume` the agent has to ask again.
-    if stopped || resumed { state.held = .None }
-    if resumed { std.sys.Fs.remove(paths.resumed_file())? }
+priv fn answer_to(request: Request, paths: Paths, mut state: State) -> Response needs { desktop.Screen, desktop.Session, desktop.Tree, desktop.Windows, guard.Gate, guard.Hands, std.Log, std.sys.Clock, std.sys.Fs, std.sys.Process } fails { desktop.Error, image.Error, std.sys.IoError } {
     match request {
         .Status => .Status(Status {
             pid: std.sys.Process.pid()
             compositor: desktop.Windows.version()?
             output: desktop.Windows.focused_output()?
             locked: desktop.Session.locked()?
-            stopped
-            holder: if state.held is .Some(l) && l.live(now_ms()) { .Some(l.holder.clone()) } else { .None }
+            stopped: std.sys.Fs.exists(paths.stop_file())?
         })
         .Windows => .Windows(desktop.Windows.list()?)
         .Screenshot { path, area, diff } => screenshot(path, area, diff, paths, mut state)?
         .Snapshot { window, filter } => .Text(snapshot(window, filter, mut state)?)
         .Wait(condition) => .Text("${wait_for(condition)?}\n")
-        .Take { holder } => {
-            guard.Gate.open()?
-            let token = new_token()?
-            guard.take(mut state.held, holder, token, now_ms())?
-            std.Log.info("lease taken", [.Str("by", holder)])
-            tell("$holder is using your desktop", "To end it, press your stop key or run: bloodbend stop")
-            .Lease(token)
-        }
-        .Release { lease } => {
-            guard.use_lease(mut state.held, lease, now_ms())?
-            state.held = .None
-            std.Log.info("lease released", [])
-            .Text("released\n")
-        }
-        .Act { lease, steps, see } => {
-            // Stop ended the lease, and is the better reason to give.
-            guard.Gate.open()?
-            guard.use_lease(mut state.held, lease, now_ms())?
-            let report = act(steps, see, paths, mut state)?
-            // The five minutes count from the end of the work.
-            if state.held.is_some() { guard.use_lease(mut state.held, lease, now_ms())? }
-            .Report(report)
-        }
-        .Handoff { lease, message } => {
-            guard.use_lease(mut state.held, lease, now_ms())?
-            let holder = if state.held is .Some(l) { l.holder.clone() } else { "The agent" }
-            state.held = .None
+        .Act { step, see } => .Done(act(step, see, paths, mut state)?)
+        .Handoff { message } => {
+            desktop.Session.notify("Your agent needs you", message)?
             std.Log.info("handed off", [])
-            tell("$holder needs you", message)
-            .Text("handed the desktop to the user; tell them in the chat too, and take a new lease once they say they're done\n")
+            .Text("notified the user; tell them in the chat too, and wait until they say they're done\n")
         }
     }
-}
-
-priv fn new_token() -> str needs { std.sys.Random } fails { desktop.Error } {
-    let bytes = std.sys.Random.bytes(4) catch { _ => fail .Unavailable("no random numbers") }
-    std.text.to_hex(bytes)
-}
-
-/// Notifies the user. Without a notification service there's nobody to tell, and the work goes on.
-priv fn tell(title: str, body: str) needs { desktop.Session, std.Log } {
-    desktop.Session.notify(title, body) catch { e => std.Log.warn("notification failed", [.Str("why", e.message())]) }
 }

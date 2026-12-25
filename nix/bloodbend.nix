@@ -4,6 +4,7 @@
   stdenvNoCC,
   cacert,
   blood,
+  vendor,
 }:
 let
   src = lib.fileset.toSource {
@@ -27,6 +28,7 @@ let
       cacert
     ];
     buildPhase = ''
+      cp -r ${vendor} vendor
       export HOME=$TMPDIR BLOOD_CACHE_DIR=$TMPDIR/cache BLOOD_PKG_CACHE=$TMPDIR/packages
       blood pkg fetch
     '';
@@ -42,12 +44,13 @@ let
 in
 stdenvNoCC.mkDerivation {
   pname = "bloodbend";
-  version = "0.2.0";
+  version = "0.3.0";
   inherit src;
 
   nativeBuildInputs = [ blood ];
 
   configurePhase = ''
+    cp -r ${vendor} vendor
     export HOME=$TMPDIR BLOOD_CACHE_DIR=$TMPDIR/cache BLOOD_OFFLINE=1
     export BLOOD_PKG_CACHE=$TMPDIR/packages
     cp -r ${packages} $BLOOD_PKG_CACHE
@@ -58,7 +61,7 @@ stdenvNoCC.mkDerivation {
   checkPhase = ''
     blood check
     # Lint exits with success when all it has is advice, so this looks for the zero.
-    blood lint --dead | tee lint.txt
+    blood lint --dead app pkg/* | tee lint.txt
     grep -qx "ok: 0 lint findings" lint.txt
   '';
 

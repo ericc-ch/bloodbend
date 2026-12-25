@@ -30,15 +30,14 @@ ref() { b snapshot "$1" --find "$2" --interactive | grep -o 'ref=e[0-9]*' | head
 opened() { local out; out=$(b launch -- "$@" 2>&1) || fail "launch $*" "$out"; grep -o 'window [0-9]*' <<< "$out" | cut -d' ' -f2 | grep . || fail "launch $* (no window)" "$out"; }
 human() { local now; now=$(date +%s); printf '%b' "$(for i in 0 8 16 24; do printf '\\x%02x' $((now >> i & 255)); done)\0\0\0\0\0\0\0\0\0\0\0\0\x02\0\0\0\x05\0\0\0" >&8; }
 
-no "acting needs a lease" "needs a lease" b launch -- true
-BLOODBEND_LEASE=$(b take tester); export BLOODBEND_LEASE
-no "one lease at a time" "tester is using the desktop" b take other
-no "a wrong lease" "isn't the current one" b release --lease 00000000
-
 calc=$(opened gnome-calculator)
 does wait "$calc" --text Undo
-has "typing" "waited" b run --file - <<X
-[{"do":"focus","window":$calc},{"do":"type","text":"6*7"},{"do":"press","keys":"Enter"},{"do":"wait","text":"42"}]
+has "a program" '["typed 3 characters",true]' b execute --file - <<X
+await tools.focus({ window: $calc });
+const typed = await tools.type({ window: $calc, text: "6*7" });
+await tools.press({ window: $calc, keys: "Enter" });
+await tools.wait({ window: $calc, text: "42" });
+return [typed.text, (await tools.snapshot({ window: $calc, find: "text box" })).includes('text="42"')];
 X
 does click "$(ref "$calc" '"9"')"
 has "pressing by ref" 'text="9"' b snapshot "$calc" --find "text box"
@@ -92,24 +91,39 @@ no "a person at the mouse comes first" "someone is using" b press a --window "$v
 sleep 1.1
 does press a --window "$viewer"
 
-(sleep 1; b stop) > /dev/null &
-no "stop ends a run" "the user pressed stop" b wait "$calc" --text never
-no "nobody can take a stopped desktop" "the user pressed stop" b take other
-does resume
-no "resuming doesn't bring the lease back" "needs a lease" b focus "$calc"
-BLOODBEND_LEASE=$(b take tester)
-does stop; does resume
-no "a stop between two actions ends the lease too" "needs a lease" b focus "$calc"
+js() { b execute --code "$@"; }
+has "a program's log" '[1,"a"]' js 'console.log([1, "a"])'
+has "text comes back as it is" "a \"b\"" js 'return "a \"b\""'
+has "a program's picture" '[90,30]' js 'const s = await tools.screenshot({ region: { x: 1, y: 2, w: 90, h: 30 } }); return [s.w, s.h]'
+has "a program clicks by ref" "pressed" js "const s = await tools.snapshot({ window: $calc, find: '\"9\"', interactive: true });
+  return (await tools.click({ ref: s.match(/ref=(e\d+)/)[1] })).text"
+has "a program uses the mouse" "clicked 1000,600" js "await tools.focus({ window: $viewer });
+  return (await tools.click({ window: $viewer, x: 1000, y: 600, button: 'middle' })).text"
+sleep 0.3
+count "middle clicks" 'button: 274 .*pressed' 1
+has "a program can catch a failed tool" "caught: there is no window 999" js 'try { await tools.focus({ window: 999 }) } catch (e) { return "caught: " + e.message }'
+no "a failed tool ends the program" "no window 999" js 'await tools.focus({ window: 999 })'
+no "a tool that doesn't exist" "there is no tools.clik" js 'await tools.clik({})'
+no "input a tool can't use" "can't use this input" js 'await tools.focus({ windw: 1 })'
+no "a program that isn't JavaScript" "bloodbend:" js 'return ('
+no "a program that never ends" "bloodbend:" js 'while (true) {}' --timeout 300
+no "a failed program as JSON" '"logs":["hi"]' js 'console.log("hi"); throw new Error("boom")' --json
 
-BLOODBEND_LEASE=$(b take tester)
+(sleep 1; b stop) > /dev/null &
+no "stop ends a wait" "the user pressed stop" b wait "$calc" --text never
+no "a stopped agent can't act" "the user pressed stop" b focus "$calc"
+no "a stopped program can't act" "the user pressed stop" js "await tools.focus({ window: $calc })"
+has "the status says so" "stopped by the user" b status
+does resume
+does focus "$calc"
+
 does close "$dialog"
 sleep 0.3
 no "a control that's gone" "is gone; take a new snapshot" b click "$cancel"
 no "a second daemon" "already" b serve --input-devices "$work/input"
 does focus "$calc"
 does close "$calc"
-has "handing off" "handed the desktop" b handoff "your turn"
-no "handing off ends the lease" "needs a lease" b focus "$viewer"
+no "handing off without a way to notify" "bloodbend:" b handoff "your turn"
 
 log=$XDG_STATE_HOME/bloodbend-desktop/bloodbend/actions.jsonl
 grep -q '"action":"type 3 characters in window' "$log" || fail "the log has the actions" ""

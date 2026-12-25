@@ -64,7 +64,7 @@ testers.runNixOSTest {
 
     def alice(command, ok=True):
         full = "export XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus; "
-        full += "export NIRI_SOCKET=$(ls /run/user/1000/niri.*.sock) WAYLAND_DISPLAY=wayland-1 BLOODBEND_LEASE=$(cat /tmp/lease 2>/dev/null); "
+        full += "export NIRI_SOCKET=$(ls /run/user/1000/niri.*.sock) WAYLAND_DISPLAY=wayland-1; "
         run = machine.succeed if ok else machine.fail
         return run(f"su alice -c {shlex.quote(full + '{ ' + command + '; } 2>&1')}")
 
@@ -76,7 +76,6 @@ testers.runNixOSTest {
     machine.wait_until_succeeds("ls /run/user/1000/niri.*.sock /run/user/1000/wayland-1")
     alice("systemd-run --user -E NIRI_SOCKET -E WAYLAND_DISPLAY bloodbend serve")
     machine.wait_until_succeeds("test -S /run/user/1000/bloodbend/daemon.sock")
-    alice("bloodbend take tester > /tmp/lease")
 
     with subtest("a real key press holds the agent back"):
         alice("bloodbend launch -- zenity --entry --title=Ask --text=x")
@@ -95,7 +94,7 @@ testers.runNixOSTest {
         machine.wait_until_succeeds("loginctl show-session $(loginctl show-user alice -P Display) -P LockedHint | grep yes")
         refused(f"bloodbend type c --window {ask}", "the screen is locked")
         refused(f"bloodbend snapshot {ask}", "the screen is locked")
-        refused("bloodbend take other", "the screen is locked")
+        refused(f"bloodbend focus {ask}", "the screen is locked")
         machine.send_chars("secret\n")
         machine.wait_until_succeeds("loginctl show-session $(loginctl show-user alice -P Display) -P LockedHint | grep no")
         machine.sleep(2)
