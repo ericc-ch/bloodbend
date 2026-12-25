@@ -1,4 +1,4 @@
-# Checks, tests and builds bloodbend offline, with the pinned compiler.
+# Checks and builds bloodbend offline, with the pinned compiler.
 {
   lib,
   stdenvNoCC,
@@ -57,7 +57,6 @@ stdenvNoCC.mkDerivation {
   checkPhase = ''
     blood check
     blood lint
-    blood test
   '';
 
   buildPhase = ''

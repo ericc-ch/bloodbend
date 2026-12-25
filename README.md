@@ -48,7 +48,7 @@ These need a lease, from `--lease` or `BLOODBEND_LEASE`.
 - `bloodbend stop` stops the agent, even in the middle of a run, and ends its lease. After `bloodbend resume`, it has to ask again.
 - The agent's mouse and keyboard wait until yours have rested for a second.
 - Typing only goes to the window the agent named, and only while that window has the focus.
-- Nothing works while the screen is locked.
+- While the screen is locked, the agent can't act or read what a window holds.
 - Password managers, password prompts and Path of Exile are always denied. Add your own below.
 - `~/.local/state/bloodbend/actions.jsonl` records every action, but never what was typed.
 
@@ -99,19 +99,27 @@ source $XDG_RUNTIME_DIR/bloodbend-desktop/env
 bloodbend windows
 ```
 
-Apps there use your files and settings like any other. Only the screen, mouse, keyboard, clipboard and D-Bus are separate. A browser that is already open needs its own `--user-data-dir`.
+Apps there use your files and settings like any other. Only the screen, mouse, keyboard, clipboard and D-Bus are separate. A browser that is already open needs its own `--user-data-dir`. Without a GPU, set `WLR_RENDERER=pixman` first.
 
 ## Develop
 
 ```sh
 nix develop          # the pinned compiler and Clang
 blood pkg fetch      # once, and after package.lock changes
-blood test           # the inner loop
-nix flake check      # check, lint, test and build, offline
-nix run .#e2e        # drives real apps on a private desktop; needs a GPU
+blood check          # types; the inner loop
+blood lint
+nix run .#e2e        # drives real apps on a private desktop, in seconds
+nix flake check      # everything, before you push
 ```
 
-One Blood workspace. `blood check` and `blood test` cover all of it.
+There are no unit tests. Every test runs the real command against real programs:
+
+| Test | Covers |
+|---|---|
+| `nix/e2e.sh` | GTK apps on a private desktop: snapshots, refs, mouse, keyboard, screenshots, leases, stopping, the deny list |
+| `nix/vm.nix` | a login session in a virtual machine: a real key press holds the agent back, a real lock screen blocks it. Then runs `e2e.sh` there. Needs KVM |
+
+One Blood workspace. `blood check` and `blood lint` cover all of it.
 
 | Package | Holds |
 |---|---|

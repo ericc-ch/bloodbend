@@ -1,8 +1,0 @@
-namespace atspi
-
-test "controls get refs and passwords are never read" {
-    for role in ["button", "toggle button", "check box", "page tab", "password text", "entry", "text box", "link"] { assert is_control(role) }
-    for role in ["label", "frame", "document web", "static", "heading"] { assert !is_control(role) }
-    assert holds_text("entry") && holds_text("text box") && holds_text("search box")
-    assert !holds_text("password text") && !holds_text("label")
-}

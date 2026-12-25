@@ -74,8 +74,11 @@
         default = bloodbend;
       };
 
-      # The package build runs check and test before it builds the binary.
-      checks.${system}.default = bloodbend;
+      checks.${system} = {
+        # Runs Blood's check and lint before it builds the binary.
+        inherit bloodbend;
+        vm = pkgs.callPackage ./nix/vm.nix { inherit bloodbend e2e; };
+      };
 
       devShells.${system}.default = pkgs.mkShell { packages = [ blood ]; };
 

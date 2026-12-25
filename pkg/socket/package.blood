@@ -1,2 +1,2 @@
 /// `socket`: newline-delimited messages over a socket.
-Package { name: "socket", caps: [], test_caps: [.Net, .Scheduler] }
+Package { name: "socket", caps: [] }

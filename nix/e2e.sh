@@ -1,5 +1,4 @@
-# Drives real apps on a private desktop, through the real command. Needs a GPU, so it isn't part
-# of `nix flake check`.
+# Drives real apps on a private desktop, through the real command. nix/vm.nix runs it too.
 work=$(mktemp -d)
 export HOME=$work/home XDG_CONFIG_HOME=$work/home/.config XDG_STATE_HOME=$work/home/.state
 export XDG_CACHE_HOME=$work/home/.cache XDG_DATA_HOME=$work/home/.data GSETTINGS_BACKEND=memory
@@ -23,7 +22,7 @@ for _ in $(seq 100); do [ -f "$work/run/env" ] || ! kill -0 $desktop 2> /dev/nul
 source "$work/run/env"
 
 checks=0
-fail() { echo "FAILED: $1"; echo "$2" | head -20; echo "--- log"; tail -5 "$XDG_STATE_HOME/bloodbend-desktop/bloodbend/actions.jsonl"; exit 1; }
+fail() { { echo "FAILED: $1"; echo "$2" | head -20; echo "--- log"; tail -5 "$XDG_STATE_HOME/bloodbend-desktop/bloodbend/actions.jsonl"; } >&2; exit 1; }
 # has NAME TEXT COMMAND...: the command works and prints TEXT.
 has() { local name=$1 text=$2 out; shift 2; out=$("$@" 2>&1) || fail "$name" "$out"; grep -qF -- "$text" <<< "$out" || fail "$name" "$out"; checks=$((checks + 1)); }
 # no NAME TEXT COMMAND...: the command fails and says TEXT.
@@ -32,7 +31,7 @@ b() { bloodbend "$@"; }
 # does COMMAND...: bloodbend must manage this.
 does() { local out; out=$(bloodbend "$@" 2>&1) || fail "$*" "$out"; }
 ref() { b snapshot "$1" --find "$2" --interactive | grep -o 'ref=e[0-9]*' | head -1 | cut -c5-; }
-opened() { b launch -- "$@" | grep -o 'window [0-9]*' | cut -d' ' -f2; }
+opened() { local out; out=$(b launch -- "$@" 2>&1) || fail "launch $*" "$out"; grep -o 'window [0-9]*' <<< "$out" | cut -d' ' -f2 | grep . || fail "launch $* (no window)" "$out"; }
 human() { local now; now=$(date +%s); printf '%b' "$(for i in 0 8 16 24; do printf '\\x%02x' $((now >> i & 255)); done)\0\0\0\0\0\0\0\0\0\0\0\0\x02\0\0\0\x05\0\0\0" >&8; }
 
 no "acting needs a lease" "needs a lease" b launch -- true
@@ -51,6 +50,11 @@ has "a snapshot diff" "nothing changed" b snapshot "$calc" --diff
 does press Escape --window "$calc"
 
 does wait "$calc" --settle
+no "a region outside the screen" "is outside" b screenshot --region 1,1,99999,5
+no "a region that isn't one" "is not a number" b screenshot --region 1,1,x,5
+has "a region" "shot.png 90x30" b screenshot --region 10,20,90,30 --output "$work/shot.png"
+for _ in $(seq 25); do does screenshot --region 0,0,5,5; done
+[ "$(find "$work/run/bloodbend/shots" -name '*.png' | wc -l)" = 20 ] || fail "only the newest pictures stay" ""
 does screenshot
 has "nothing changed on screen" "nothing changed on screen" b screenshot --diff
 has "seeing what an action changed" "changed at" b type 123 --window "$calc" --see
@@ -63,6 +67,8 @@ does focus "$dialog"
 does press ctrl+a --window "$dialog"
 does type 'né{<|>}~ ñ 日本 😀' --window "$dialog"
 has "typing any character" 'text="né{<|>}~ ñ 日本 😀"' b snapshot "$dialog"
+has "filtering a snapshot" "Cancel" b snapshot "$dialog" --interactive --find cANCEL
+cancel=$(ref "$dialog" Cancel)
 no "keys go only to the focused window" "the focus is on window $dialog" b press a --window "$calc"
 no "an unknown key" "isn't a key" b press nope --window "$dialog"
 no "a click outside the screen" "is outside" b click --window "$dialog" --x 99999 --y 1
@@ -104,14 +110,18 @@ BLOODBEND_LEASE=$(b take tester)
 does stop; does resume
 no "a stop between two actions ends the lease too" "needs a lease" b focus "$calc"
 
+no "a typo in the settings" "no setting called deny_app" b serve --config <(echo 'deny_app = []')
 BLOODBEND_LEASE=$(b take tester)
+does close "$dialog"
+sleep 0.3
+no "a control that's gone" "is gone; take a new snapshot" b click "$cancel"
 no "a second daemon" "already" b serve --config "$work/config.toml"
 does focus "$calc"
 does close "$calc"
 has "handing off" "handed the desktop" b handoff "your turn"
-no "handing off ends the lease" "needs a lease" b focus "$dialog"
+no "handing off ends the lease" "needs a lease" b focus "$viewer"
 
 log=$XDG_STATE_HOME/bloodbend-desktop/bloodbend/actions.jsonl
 grep -q '"action":"type 3 characters in window' "$log" || fail "the log has the actions" ""
 if grep -qE 'Zoë|日本|6\*7' "$log"; then fail "the log must never hold what was typed" ""; fi
-echo "ok: $((checks + 2)) checks"
+echo "ok: $((checks + 3)) checks"
