@@ -424,3 +424,13 @@ pub enum ScreenCmd {
 
 /// The command line, with its help left as written: wrapping would drop the indentation of examples.
 pub fn command_line() -> cli.Spec { cli.with_wrap(cli.with_version(cli.describe<Cmd>("bloodbend"), VERSION), 0) }
+
+/// The page for `-h` and `--help` alike: a group lists its commands with a line for each, and a
+/// command explains itself in full. The library would print less for `-h`.
+pub fn help_page(asked: cli.Usage) -> str {
+    let spec = command_line()
+    let at = cli.ROOT_CMD
+    // The usage line names the command: `Usage: bloodbend window read [OPTIONS] --window <ID>`.
+    for word in asked.usage.split(" ") { if spec.find_child(at, word) is .Some(c) { at = c } }
+    cli.help(spec, at, if asked.usage.trim().ends_with("<COMMAND>") { .Short } else { .Long })
+}

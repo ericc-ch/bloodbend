@@ -30,6 +30,17 @@ ref() { b window read --window "$1" --containing "$2" --only-controls | grep -o 
 opened() { local out; out=$(b launch -- "$@" 2>&1) || fail "launch $*" "$out"; grep -o 'window [0-9]*' <<< "$out" | cut -d' ' -f2 | grep . || fail "launch $* (no window)" "$out"; }
 human() { local now; now=$(date +%s); printf '%b' "$(for i in 0 8 16 24; do printf '\\x%02x' $((now >> i & 255)); done)\0\0\0\0\0\0\0\0\0\0\0\0\x02\0\0\0\x05\0\0\0" >&8; }
 
+pages=0
+same_help() {
+  [ "$(b "$@" -h)" = "$(b "$@" --help)" ] || fail "$* -h differs from --help" ""
+  pages=$((pages + 1))
+  b "$@" --help | grep -q '^Usage: .*<COMMAND>$' || return 0
+  local child
+  for child in $(b "$@" --help | sed -n '/^Commands:/,/^$/s/^  \([a-z-]*\) .*/\1/p'); do same_help "$@" "$child"; done
+}
+same_help
+[ $pages = 32 ] || fail "every command has help: $pages" ""
+
 calc=$(opened gnome-calculator)
 does window wait-for-text --window "$calc" --text Undo
 has "a program" '["typed 3 characters",true]' b execute --file - <<X
@@ -164,4 +175,4 @@ no "handing off without a way to notify" "bloodbend:" b notify-user --message "y
 log=$XDG_STATE_HOME/bloodbend-desktop/bloodbend/actions.jsonl
 grep -q '"action":"type 3 characters in window' "$log" || fail "the log has the actions" ""
 if grep -qE 'Zoë|日本|6\*7' "$log"; then fail "the log must never hold what was typed" ""; fi
-echo "ok: $((checks + 3)) checks"
+echo "ok: $((checks + 5)) checks"

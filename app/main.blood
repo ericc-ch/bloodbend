@@ -170,6 +170,6 @@ priv fn run(cmd: Cmd) -> u8 needs { fds.Fds, std.sys.Clock, std.sys.Env, std.sys
 
 pub fn main() -> u8 {
     provide { std.sys.Host, std.tasks.PoolTasks, fds.Sys, fds.Fds.Live } {
-        try { run(cli.Command.decode<Cmd>(cli.match_env_bytes(command_line())?, cli.ROOT_CMD)?) } catch { u => cli.report(u) }
+        try { run(cli.Command.decode<Cmd>(cli.match_env_bytes(command_line())?, cli.ROOT_CMD)?) } catch { u => cli.report(cli.Usage { message: if u.kind is .Help { .. } { help_page(u) } else { u.message.clone() }, ..u }) }
     }
 }
