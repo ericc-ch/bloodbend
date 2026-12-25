@@ -1,0 +1,132 @@
+namespace wayland
+
+const TIMEOUT_MS: i64 = 2000
+const OUTPUT_NAME: u32 = 4
+const FRAME_BUFFER: u32 = 0
+const FRAME_FLAGS: u32 = 1
+const FRAME_READY: u32 = 2
+const FRAME_FAILED: u32 = 3
+const FRAME_BUFFER_DONE: u32 = 6
+const Y_INVERT: u32 = 1
+
+/// The shared-memory buffer the compositor asks for.
+@derive(Copy, Eq, Show)
+pub struct Layout { pub format: u32, pub w: u32, pub h: u32, pub stride: u32 }
+
+/// Captures through `zwlr_screencopy_manager_v1`, one connection per picture.
+/// Takes the socket's path, because Blood 0.0.23 refuses `with_timeout` in a layer that needs `Env`.
+pub layer Screen.Wlr(path: str): desktop.Screen needs { fds.Fds, std.sys.Fs, std.sys.Net, std.sys.Unix, std.tasks.Tasks } {
+    fn capture(output: str, area: Option<desktop.Rect>) -> image.Image fails { desktop.Error } {
+        let conn = try { std.sys.Unix.connect(path)? } catch { std.sys.IoError { kind, .. } => fail .Unavailable("$path: $kind") }
+        defer std.sys.Net.close_quiet(move conn)
+        try { with_timeout(std.time.millis(TIMEOUT_MS)) { capture_on(conn, output, area)? } } catch {
+            std.tasks.Timeout => fail .Unavailable("the compositor didn't finish the capture in time")
+            e => fail e
+        }
+    }
+}
+
+priv fn capture_on(conn: std.os.Fd, output: str, area: Option<desktop.Rect>) -> image.Image needs { fds.Fds, std.sys.Fs, std.sys.Net } fails { desktop.Error } {
+    let c = Connection.new(conn)
+    c.load_globals()?
+    let shm = c.bind(c.find("wl_shm", 1)?, 1)?
+    let manager = c.bind(c.find("zwlr_screencopy_manager_v1", 3)?, 3)?
+    let target = c.find_output(output)?
+
+    let frame = c.new_id()
+    let args = std.bytes.Bytes.new()
+    for v in [frame, 0, target] { args.push_u32_le(v) }
+    if area is .Some(r) {
+        for v in [r.x, r.y, r.w, r.h] { args.push_u32_le(v.to_u32()) }
+    }
+    c.request(manager, if area.is_some() { 1 } else { 0 }, args)?
+
+    let offered: Option<Layout> = .None
+    while true {
+        let event = c.next()?
+        if event.object != frame { continue }
+        if event.opcode == FRAME_BUFFER { offered = .Some(parse_layout(event)?) }
+        if event.opcode == FRAME_FAILED { fail .Refused("the output can't be captured") }
+        if event.opcode == FRAME_BUFFER_DONE { break }
+    }
+    let layout = offered ?? fail .Refused("no shared-memory buffer offered")
+    let bytes = layout.stride.to_u64() * layout.h.to_u64()
+
+    let memory = try { fds.Fds.memory(bytes)? } catch { std.sys.IoError { kind, .. } => fail .Refused("capture memory: $kind") }
+    defer std.sys.Fs.close_quiet(move memory)
+    let pool = c.new_id()
+    let pool_args = std.bytes.Bytes.new()
+    for v in [pool, bytes.to_u32()] { pool_args.push_u32_le(v) }
+    c.request_with(shm, 0, pool_args, memory)?
+    let buffer = c.new_id()
+    let buffer_args = std.bytes.Bytes.new()
+    for v in [buffer, 0, layout.w, layout.h, layout.stride, layout.format] { buffer_args.push_u32_le(v) }
+    c.request(pool, 0, buffer_args)?
+    let copy_args = std.bytes.Bytes.new()
+    copy_args.push_u32_le(buffer)
+    c.request(frame, 0, copy_args)?
+
+    let flipped = false
+    while true {
+        let event = c.next()?
+        if event.object != frame { continue }
+        if event.opcode == FRAME_FLAGS {
+            let r = std.bytes.Reader.new(event.body)
+            let flags = try { read_u32_le(mut r)? } catch { std.Malformed { .. } => fail .Protocol("bad frame flags") }
+            flipped = flags & Y_INVERT != 0
+        }
+        if event.opcode == FRAME_FAILED { fail .Refused("the capture failed") }
+        if event.opcode == FRAME_READY { break }
+    }
+    let pixels = try { std.sys.Fs.read_exact_at(memory, 0, bytes)? }
+        catch { _ => fail .Refused("capture memory can't be read") }
+    to_image(pixels, layout, flipped)?
+}
+
+/// Binds every output, and returns the one with this name.
+priv fn Connection.find_output(mut c: Connection, name: str) -> u32 needs { std.sys.Net } fails { desktop.Error } {
+    let bound: Vec<u32> = []
+    let globals = c.globals.clone()
+    for g in globals { if g.interface == "wl_output" && g.version >= 4 { bound.push(c.bind(g, 4)?) } }
+    for event in c.sync()? {
+        if event.opcode != OUTPUT_NAME || !bound.contains(event.object) { continue }
+        let r = std.bytes.Reader.new(event.body)
+        let found = try { read_string(mut r)? } catch { std.Malformed { .. } => fail .Protocol("bad output name") }
+        if found == name { return event.object }
+    }
+    fail .Refused("no output named $name")
+}
+
+priv fn parse_layout(event: Event) -> Layout fails { desktop.Error } {
+    let r = std.bytes.Reader.new(event.body)
+    try { Layout { format: read_u32_le(mut r)?, w: read_u32_le(mut r)?, h: read_u32_le(mut r)?, stride: read_u32_le(mut r)? } }
+        catch { std.Malformed { .. } => fail .Protocol("bad frame buffer") }
+}
+
+/// Converts captured pixels to opaque RGBA rows, top row first.
+pub fn to_image(pixels: [u8], layout: Layout, flipped: bool) -> image.Image fails { desktop.Error } {
+    // `wl_shm` names formats by their little-endian word. ARGB and XRGB are 0 and 1; ABGR and
+    // XBGR are fourcc codes. `red` is where the red byte sits.
+    let red: u64 = match layout.format {
+        0 | 1 => 2
+        0x34324241 | 0x34324258 => 0
+        _ => fail .Refused("pixel format ${layout.format}")
+    }
+    let w = layout.w.to_u64()
+    let h = layout.h.to_u64()
+    let stride = layout.stride.to_u64()
+    if stride < w * 4 || pixels.len() < stride * h { fail .Protocol("frame buffer is too small") }
+    let out: Vec<u8> = Vec.filled<u8>(w * h * 4, 255)
+    for y in 0..h {
+        let from = (if flipped { h - 1 - y } else { y }) * stride
+        let to = y * w * 4
+        for x in 0..w {
+            let s = from + x * 4
+            let d = to + x * 4
+            out[d] = pixels[s + red]
+            out[d + 1] = pixels[s + 1]
+            out[d + 2] = pixels[s + 2 - red]
+        }
+    }
+    image.Image { w: layout.w, h: layout.h, pixels: move out }
+}

@@ -1,0 +1,112 @@
+namespace wayland
+
+const DISPLAY: u32 = 1
+const REGISTRY: u32 = 2
+
+@derive(Eq, Show)
+pub struct Global { pub name: u32, pub interface: str, pub version: u32 }
+
+/// A conversation over a socket that the caller keeps open and closes.
+pub struct Connection {
+    priv fd: view std.os.Fd
+    priv inbox: std.bytes.Bytes
+    priv last_id: u32
+    pub globals: Vec<Global>
+}
+
+/// Where the session's compositor listens.
+pub fn socket_path() -> str needs { std.sys.Env } fails { desktop.Error } {
+    let display = std.sys.Env.var("WAYLAND_DISPLAY") ?? fail .Unavailable("WAYLAND_DISPLAY is not set")
+    let runtime = std.sys.Env.var("XDG_RUNTIME_DIR") ?? fail .Unavailable("XDG_RUNTIME_DIR is not set")
+    std.path.join(runtime, display)
+}
+
+pub fn Connection.new(fd: view std.os.Fd) -> Connection from { fd } {
+    Connection { fd, inbox: std.bytes.Bytes.new(), last_id: REGISTRY, globals: [] }
+}
+
+/// Asks what the compositor offers. Call it once, before `find`.
+pub fn Connection.load_globals(mut c: Connection) needs { std.sys.Net } fails { desktop.Error } {
+    let args = std.bytes.Bytes.new()
+    args.push_u32_le(REGISTRY)
+    c.request(DISPLAY, 1, args)?
+    for event in c.sync()? {
+        if event.object == REGISTRY && event.opcode == 0 { c.globals.push(parse_global(event)?) }
+    }
+}
+
+priv fn parse_global(event: Event) -> Global fails { desktop.Error } {
+    let r = std.bytes.Reader.new(event.body)
+    try { Global { name: read_u32_le(mut r)?, interface: read_string(mut r)?, version: read_u32_le(mut r)? } }
+        catch { std.Malformed { .. } => fail .Protocol("bad wl_registry.global") }
+}
+
+pub fn Connection.new_id(mut c: Connection) -> u32 { c.last_id += 1; c.last_id }
+
+pub fn Connection.request(c: Connection, object: u32, opcode: u32, args: std.bytes.Bytes) needs { std.sys.Net } fails { desktop.Error } {
+    let out = std.bytes.Bytes.new()
+    push_request(mut out, object, opcode, args)
+    try { std.sys.Net.send(c.fd, out)? } catch { std.sys.IoError { kind, .. } => fail .Unavailable("wayland: $kind") }
+}
+
+/// Like `request`, with a descriptor attached.
+pub fn Connection.request_with(c: Connection, object: u32, opcode: u32, args: std.bytes.Bytes, passed: std.os.Fd) needs { fds.Fds } fails { desktop.Error } {
+    let out = std.bytes.Bytes.new()
+    push_request(mut out, object, opcode, args)
+    try { fds.Fds.send(c.fd, out, passed)? } catch { std.sys.IoError { kind, .. } => fail .Unavailable("wayland: $kind") }
+}
+
+/// Binds `global` at `version` and returns its new object.
+pub fn Connection.bind(mut c: Connection, global: Global, version: u32) -> u32 needs { std.sys.Net } fails { desktop.Error } {
+    let id = c.new_id()
+    let args = std.bytes.Bytes.new()
+    args.push_u32_le(global.name)
+    push_string(mut args, global.interface)
+    args.push_u32_le(version)
+    args.push_u32_le(id)
+    c.request(REGISTRY, 0, args)?
+    id
+}
+
+/// The first global with this interface, at `version` or newer.
+pub fn Connection.find(c: Connection, interface: str, version: u32) -> Global fails { desktop.Error } {
+    for g in c.globals { if g.interface == interface && g.version >= version { return g.clone() } }
+    fail .Refused("no $interface version $version")
+}
+
+/// The next event, waiting as long as the compositor does, so callers put it in `with_timeout`.
+/// A protocol error from the compositor fails `Protocol`.
+pub fn Connection.next(mut c: Connection) -> Event needs { std.sys.Net } fails { desktop.Error } {
+    loop {
+        let ready = try { take_event(mut c.inbox)? } catch { std.Malformed { .. } => fail .Protocol("bad message size") }
+        if ready is .Some(event) {
+            if event.object == DISPLAY && event.opcode == 0 { fail .Protocol(error_text(event)) }
+            return event
+        }
+        let got = try { std.sys.Net.recv(c.fd, mut c.inbox)? }
+            catch { std.sys.IoError { kind, .. } => fail .Unavailable("wayland: $kind") }
+        if got == 0 { fail .Unavailable("wayland closed the connection") }
+        continue()
+    }
+}
+
+/// The message in a `wl_display.error`, which follows the object and the code.
+priv fn error_text(event: Event) -> str {
+    let r = std.bytes.Reader.new(event.body)
+    try { let _ = read_u32_le(mut r)?; let _ = read_u32_le(mut r)?; read_string(mut r)? } catch { std.Malformed { .. } => "unreadable wayland error" }
+}
+
+/// Waits until the compositor has handled every request so far, and returns the events it sent.
+pub fn Connection.sync(mut c: Connection) -> Vec<Event> needs { std.sys.Net } fails { desktop.Error } {
+    let done = c.new_id()
+    let args = std.bytes.Bytes.new()
+    args.push_u32_le(done)
+    c.request(DISPLAY, 0, args)?
+    let events: Vec<Event> = []
+    while true {
+        let event = c.next()?
+        if event.object == done { break }
+        events.push(move event)
+    }
+    events
+}

@@ -1,0 +1,1 @@
+Package { name: "desktop", caps: [], deps: [Dep { name: "image", source: .Blood, caps: [] }] }

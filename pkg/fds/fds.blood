@@ -1,0 +1,75 @@
+namespace fds
+
+const SOL_SOCKET: u32 = 1
+const SCM_RIGHTS: u32 = 1
+const MFD_CLOEXEC: u32 = 1
+/// Where the body starts in a message block: a 16-byte `iovec`, then a 24-byte `cmsghdr`.
+const BODY_AT: u64 = 40
+
+/// Linux x86-64 `struct msghdr`.
+@derive(Copy)
+@repr(C)
+pub struct MsgHdr {
+    priv name: u64 = 0, priv name_len: u32 = 0, priv name_pad: u32 = 0
+    priv iov: u64, priv iov_len: u64 = 1
+    priv control: u64, priv control_len: u64
+    priv flags: i32 = 0, priv flags_pad: u32 = 0
+}
+
+/// The C calls behind [[Fds.Live]]. Only a program's `main` needs to name it.
+pub shareable extern service Sys {
+    fn sendmsg(fd: i32, msg: MsgHdr, flags: i32) -> i64 fails { std.os.Errno } = "sendmsg";
+    fn memfd_create(name: std.ffi.CStr, flags: u32) -> i32 fails { std.os.Errno } = "memfd_create";
+    fn malloc(bytes: u64) -> std.ffi.MutPtr<u8> = "malloc";
+    fn free(p: std.ffi.MutPtr<u8>) = "free";
+    fn copy(to: std.ffi.MutPtr<u8>, @ptr from: [u8], bytes: u64) -> std.ffi.MutPtr<u8> = "memcpy";
+}
+
+pub shareable service Fds {
+    /// An anonymous file in memory, `bytes` long and filled with zeros.
+    fn memory(bytes: u64) -> std.os.Fd from {} fails { std.sys.IoError };
+    /// Sends all of `body`, which must not be empty, with `passed` attached.
+    fn send(socket: std.os.Fd, body: [u8], passed: std.os.Fd) fails { std.sys.IoError };
+}
+
+pub layer Fds.Live: Fds needs { Sys, std.sys.Fs, std.sys.Net } {
+    fn memory(bytes: u64) -> std.os.Fd fails { std.sys.IoError } {
+        let raw = try { Sys.memfd_create(c"bloodbend", MFD_CLOEXEC)? }
+            catch { std.os.Errno { code } => fail std.sys.io_of(code, "memfd_create") }
+        let fd = std.os.from_raw(raw)
+        errdefer std.sys.Fs.close_quiet(move fd)
+        std.sys.Fs.truncate(fd, bytes)?
+        move fd
+    }
+    fn send(socket: std.os.Fd, body: [u8], passed: std.os.Fd) fails { std.sys.IoError } {
+        let sent = try { send_first(socket.borrow().raw_fd(), body, passed.borrow().raw_fd())? }
+            catch { std.os.Errno { code } => fail std.sys.io_of(code, "sendmsg") }
+        // The first part carried the descriptor, so the rest is ordinary bytes.
+        if sent < body.len() { std.sys.Net.send(socket, body[sent..body.len()])? }
+    }
+}
+
+priv fn send_first(socket: i32, body: [u8], passed: i32) -> u64 needs { Sys } fails { std.os.Errno } {
+    let size = BODY_AT + body.len()
+    let block = Sys.malloc(size)
+    if block.is_null() { fail std.os.Errno { code: std.os.ENOMEM } }
+    defer Sys.free(block)
+    let bytes = std.bytes.Bytes.with_capacity(size)
+    bytes.push_u64_le(block.raw() + BODY_AT)
+    bytes.push_u64_le(body.len())
+    bytes.push_u64_le(20)
+    bytes.push_u32_le(SOL_SOCKET)
+    bytes.push_u32_le(SCM_RIGHTS)
+    bytes.push_u32_le(passed.to_u32())
+    bytes.push_u32_le(0)
+    bytes.push_bytes(body)
+    let _ = Sys.copy(block, bytes, size)
+    let msg = MsgHdr { iov: block.raw(), control: block.raw() + 16, control_len: 24 }
+    loop {
+        match (try Sys.sendmsg(socket, msg, std.os.MSG_NOSIGNAL)) {
+            .Ok(n) => break n.to_u64()
+            .Err(e) => if e.code != std.os.EINTR { fail e }
+        }
+        continue()
+    }
+}

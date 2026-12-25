@@ -1,0 +1,7 @@
+/// `fds`: passing a file descriptor over a Unix socket. The only package here that calls C.
+Package {
+    name: "fds"
+    caps: []
+    test_caps: [.Fs, .Net]
+    ffi: Ffi { symbols: ["sendmsg", "memfd_create", "malloc", "free", "memcpy"] }
+}

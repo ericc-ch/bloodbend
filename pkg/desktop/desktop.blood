@@ -1,0 +1,54 @@
+/// What bloodbend needs from a compositor. Each adapter package provides these services.
+namespace desktop
+
+@derive(Copy, Eq, Show, std.Json)
+pub struct Rect { pub x: i32, pub y: i32, pub w: i32, pub h: i32 }
+
+/// A screen, with its size in the logical pixels that input and regions use.
+@derive(Eq, Show, std.Json)
+pub struct Output { pub name: str, pub w: i32, pub h: i32, pub scale: f64 }
+
+@derive(Eq, Show, std.Json)
+pub struct Window {
+    pub id: u64
+    pub app_id: str
+    pub title: str
+    pub pid: Option<i32>
+    /// `None` when the window is on no workspace.
+    pub workspace: Option<u64>
+    pub focused: bool
+    pub floating: bool
+}
+
+@derive(Eq, Show)
+pub enum Error {
+    /// The compositor can't be reached.
+    Unavailable(str)
+    /// The compositor is there, but lacks something or refused.
+    Refused(str)
+    /// The reply made no sense.
+    Protocol(str)
+    /// The request itself is wrong.
+    Invalid(str)
+}
+
+pub fn Error.message(e: Error) -> str {
+    match e {
+        .Unavailable(m) => "compositor unavailable: $m"
+        .Refused(m) => "compositor refused: $m"
+        .Protocol(m) => "unexpected compositor reply: $m"
+        .Invalid(m) => m.clone()
+    }
+}
+
+pub service Windows {
+    /// The compositor's name and version.
+    fn version() -> str fails { Error };
+    fn list() -> Vec<Window> fails { Error };
+    fn focused_output() -> Output fails { Error };
+}
+
+pub service Screen {
+    /// The visible pixels of the output called `output`, or of `area` within it.
+    fn capture(output: str, area: Option<Rect>) -> image.Image fails { Error };
+}

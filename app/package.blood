@@ -1,0 +1,14 @@
+/// `bloodbend`: the command and its background daemon.
+Package {
+    name: "bloodbend"
+    entry: "bloodbend.main"
+    caps: [.Clock, .Env, .Fs, .Net, .Process, .Scheduler, .Stdio]
+    deps: [
+        Dep { name: "desktop" }
+        Dep { name: "fds", allow_ffi: true }
+        Dep { name: "image", source: .Blood, caps: [] }
+        Dep { name: "niri" }
+        Dep { name: "socket" }
+        Dep { name: "wayland", allow_ffi: true }
+    ]
+}

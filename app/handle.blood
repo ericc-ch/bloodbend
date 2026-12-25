@@ -1,0 +1,56 @@
+namespace bloodbend
+
+/// Pictures live in memory under `$XDG_RUNTIME_DIR`, so only the newest are kept.
+const KEPT_SHOTS: u64 = 20
+
+/// Answers one request. Every failure becomes `Failed`, so it can't stop the daemon.
+pub fn handle(request: Request, paths: Paths) -> Response needs { desktop.Screen, desktop.Windows, std.sys.Clock, std.sys.Fs, std.sys.Process } {
+    try {
+        match request {
+            .Status => .Status(Status {
+                pid: std.sys.Process.pid()
+                compositor: desktop.Windows.version()?
+                output: desktop.Windows.focused_output()?
+            })
+            .Windows => .Windows(desktop.Windows.list()?)
+            .Screenshot { path, area } => .Screenshot(screenshot(path, area, paths)?)
+        }
+    } catch {
+        std.sys.IoError { path, kind } => .Failed("$path: $kind")
+        image.Error.Malformed | image.Error.Unsupported | image.Error.PixelLimit { .. } => .Failed("the picture can't be encoded")
+        e => .Failed(e.message())
+    }
+}
+
+priv fn screenshot(path: Option<str>, area: Option<desktop.Rect>, paths: Paths) -> Shot needs { desktop.Screen, desktop.Windows, std.sys.Clock, std.sys.Fs } fails { desktop.Error, image.Error, std.sys.IoError } {
+    let output = desktop.Windows.focused_output()?
+    if area is .Some(a) { check_area(a, output)? }
+    let picture = desktop.Screen.capture(output.name, area)?
+    let png = image.png_encode(picture)?
+    let target = match path {
+        .Some(p) => p.clone()
+        .None => {
+            std.sys.Fs.make_dir_all(paths.shots())?
+            // Fixed-width names, so sorting by name sorts by time.
+            "${paths.shots()}/${std.sys.Clock.wall().ns}.png"
+        }
+    }
+    std.sys.Fs.write_atomic(target, png)?
+    if path.is_none() { prune(paths.shots())? }
+    Shot { path: target, w: picture.w, h: picture.h }
+}
+
+priv fn check_area(a: desktop.Rect, output: desktop.Output) fails { desktop.Error } {
+    // Compared by subtraction, because `x + w` can overflow.
+    let inside = a.x >= 0 && a.y >= 0 && a.w > 0 && a.h > 0
+        && a.x < output.w && a.y < output.h && a.w <= output.w - a.x && a.h <= output.h - a.y
+    if !inside { fail .Invalid("region ${a.x},${a.y},${a.w},${a.h} is outside ${output.name} (${output.w}x${output.h})") }
+}
+
+priv fn prune(dir: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let names: Vec<str> = []
+    for entry in std.sys.Fs.list(dir)? { if entry.name.ends_with(".png") { names.push(entry.name.clone()) } }
+    if names.len() <= KEPT_SHOTS { return }
+    names.sort()
+    for i in 0..names.len() - KEPT_SHOTS { std.sys.Fs.remove("$dir/${names[i]}")? }
+}

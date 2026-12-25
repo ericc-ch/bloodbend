@@ -1,0 +1,76 @@
+namespace bloodbend
+
+layer Windows.Fake: desktop.Windows {
+    fn version() -> str { "fake 1" }
+    fn list() -> Vec<desktop.Window> { [desktop.Window { id: 3, app_id: "helium", title: "two\nlines", pid: .None, workspace: .Some(1), focused: true, floating: false }] }
+    fn focused_output() -> desktop.Output { desktop.Output { name: "X-1", w: 100, h: 50, scale: 1.0 } }
+}
+/// Answers a picture as big as the area asked for.
+layer Screen.Fake: desktop.Screen {
+    fn capture(_output: str, area: Option<desktop.Rect>) -> image.Image {
+        let a = area ?? desktop.Rect { x: 0, y: 0, w: 100, h: 50 }
+        image.Image { w: a.w.to_u32(), h: a.h.to_u32(), pixels: Vec.filled<u8>(a.w.to_u64() * a.h.to_u64() * 4, 255) }
+    }
+}
+layer Screen.Dark: desktop.Screen {
+    fn capture(_output: str, _area: Option<desktop.Rect>) -> image.Image fails { desktop.Error } { fail .Refused("dark") }
+}
+fn at(x: i32, y: i32, w: i32, h: i32) -> Request { .Screenshot { path: .Some("/shot.png"), area: .Some(desktop.Rect { x, y, w, h }) } }
+
+test "a region screenshot writes a PNG of that size" {
+    provide { Windows.Fake, Screen.Fake, std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Process.Test } {
+        let r = handle(at(10, 20, 90, 30), Paths { root: "/r" })
+        assert r == .Screenshot(Shot { path: "/shot.png", w: 90, h: 30 })
+        let bytes = std.sys.Fs.read("/shot.png")?
+        assert bytes[1] == 'P' && bytes[2] == 'N' && bytes[3] == 'G'
+    }
+}
+test "regions outside the output are refused, even when x + w overflows" {
+    provide { Windows.Fake, Screen.Fake, std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Process.Test } {
+        for r in [at(11, 0, 90, 10), at(0, 0, 0, 10), at(100, 0, 1, 1), at(-1, 0, 5, 5), at(1, 1, std.i32.MAX, 5)] {
+            assert handle(r, Paths { root: "/r" }) is .Failed(_)
+        }
+        assert !std.sys.Fs.exists("/shot.png")?
+    }
+}
+test "a compositor failure becomes an answer" {
+    provide { Windows.Fake, Screen.Dark, std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Process.Test } {
+        assert handle(at(0, 0, 5, 5), Paths { root: "/r" }) == .Failed("compositor refused: dark")
+    }
+}
+test "only the newest automatic pictures are kept" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/s")?
+        for i in 100..125u64 { std.sys.write_text("/s/$i.png", "x")? }
+        std.sys.write_text("/s/notes.txt", "x")?
+        prune("/s")?
+        assert !std.sys.Fs.exists("/s/104.png")? && std.sys.Fs.exists("/s/105.png")? && std.sys.Fs.exists("/s/notes.txt")?
+    }
+}
+test "every request and response survives the wire on one line" {
+    for r in [Request.Status, Request.Windows, at(1, 2, 3, 4), Request.Screenshot { path: .None, area: .None }] {
+        assert std.json.decode<Request>(std.json.encode(r))? == r
+    }
+    provide { Windows.Fake, Screen.Fake, std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Process.Test } {
+        for r in [Request.Status, Request.Windows] {
+            let answer = handle(r, Paths { root: "/r" })
+            let line = std.json.encode(answer)
+            assert !line.contains("\n")
+            assert std.json.decode<Response>(line)? == answer
+        }
+    }
+}
+test "a window title can't break the listing onto two lines" {
+    provide { Windows.Fake, Screen.Fake, std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Process.Test } {
+        assert handle(.Windows, Paths { root: "/r" }).render() == "3 helium \"two\\nlines\" workspace-id 1 focused\n"
+    }
+}
+test "regions parse, and bad ones say why" {
+    assert parse_region("1, 2,3,4")? == desktop.Rect { x: 1, y: 2, w: 3, h: 4 }
+    for bad in ["", "1,2,3", "a,2,3,4", "-1,2,3,4", "1,2,3,99999999999"] { assert (try parse_region(bad)).is_err() }
+}
+test "JSON output is the answer itself, and failures name an error" {
+    assert Response.Screenshot(Shot { path: "/a.png", w: 1, h: 2 }).to_json() == "{\"path\":\"/a.png\",\"w\":1,\"h\":2}"
+    assert Response.Failed("no").to_json() == "{\"error\":\"no\"}"
+    assert Response.Windows([]).to_json() == "[]"
+}

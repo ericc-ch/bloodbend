@@ -1,0 +1,55 @@
+namespace bloodbend
+
+/// Longer than any request takes, so a stuck daemon ends in an error and not a hang.
+const REPLY_TIMEOUT_MS: i64 = 15_000
+
+/// Sends one request to the running daemon.
+pub fn ask(request: Request, paths: Paths) -> Response needs { std.sys.Net, std.sys.Unix, std.tasks.Tasks } {
+    try {
+        let conn = std.sys.Unix.connect(paths.socket())?
+        defer std.sys.Net.close_quiet(move conn)
+        let reply = with_timeout(std.time.millis(REPLY_TIMEOUT_MS)) {
+            std.sys.Net.send(conn, std.bytes.of_str("${std.json.encode(request)}\n"))?
+            socket.read_line(conn)?
+        }
+        std.json.decode<Response>(reply)?
+    } catch {
+        std.sys.IoError { kind: .NotFound, .. } => .Failed("the daemon isn't running; start it with `bloodbend serve`")
+        std.sys.IoError { kind: .Other { code }, .. } if code == std.os.ECONNREFUSED => .Failed("the daemon isn't running; start it with `bloodbend serve`")
+        std.sys.IoError { kind, .. } => .Failed("daemon: $kind")
+        std.tasks.Timeout => .Failed("the daemon didn't answer in time")
+        std.Malformed { .. } => .Failed("the daemon closed the connection without answering")
+        std.json.Bad { .. } => .Failed("the daemon's answer makes no sense; restart it if you upgraded bloodbend")
+    }
+}
+
+@derive(std.Json)
+priv struct Failure { error: str }
+
+/// The answer's own JSON: an object, or an array for windows. Failures are `{"error": ...}`.
+pub fn Response.to_json(response: Response) -> str {
+    match response {
+        .Status(s) => std.json.encode(s)
+        .Windows(w) => std.json.encode(w)
+        .Screenshot(s) => std.json.encode(s)
+        .Failed(m) => std.json.encode(Failure { error: m.clone() })
+    }
+}
+
+/// The plain text for people and agents.
+pub fn Response.render(response: Response) -> str {
+    match response {
+        .Status(s) => "running (pid ${s.pid})\n${s.compositor}\noutput ${s.output.name} ${s.output.w}x${s.output.h} scale ${s.output.scale}\n"
+        .Windows(windows) => {
+            let out = ""
+            for w in windows {
+                let place = if w.workspace is .Some(n) { "workspace-id $n" } else { "no workspace" }
+                let marks = "${if w.focused { " focused" } else { "" }}${if w.floating { " floating" } else { "" }}"
+                out.push("${w.id} ${w.app_id} ${std.json.encode(w.title)} $place$marks\n")
+            }
+            if out.is_empty() { "no windows\n" } else { out }
+        }
+        .Screenshot(s) => "${s.path} ${s.w}x${s.h}\n"
+        .Failed(m) => "bloodbend: $m\n"
+    }
+}

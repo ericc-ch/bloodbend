@@ -1,0 +1,6 @@
+/// `niri`: window control over niri's JSON socket.
+Package {
+    name: "niri"
+    caps: []
+    deps: [Dep { name: "desktop" }, Dep { name: "socket" }]
+}

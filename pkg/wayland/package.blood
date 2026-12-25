@@ -1,0 +1,10 @@
+/// `wayland`: the Wayland wire protocol and the wlroots extensions bloodbend uses.
+Package {
+    name: "wayland"
+    caps: []
+    deps: [
+        Dep { name: "desktop" }
+        Dep { name: "fds", allow_ffi: true }
+        Dep { name: "image", source: .Blood, caps: [] }
+    ]
+}

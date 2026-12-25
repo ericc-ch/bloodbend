@@ -1,0 +1,21 @@
+namespace socket
+
+test "a line arrives whole, and a peer that stops halfway times out or reads as malformed" {
+    provide { std.sys.Net.Live, std.sys.Unix.Live, std.tasks.PoolTasks } {
+        let (a, b) = std.sys.Unix.pair()?
+        defer std.sys.Net.close_quiet(move a)
+        defer std.sys.Net.close_quiet(move b)
+        std.sys.Net.send(b, std.bytes.of_str("hello\n"))?
+        assert read_line(a)? == "hello"
+        std.sys.Net.send(b, std.bytes.of_str("half"))?
+        let stuck = try { with_timeout(std.time.millis(20)) { read_line(a)? } } catch {
+            std.tasks.Timeout => "timed out"
+            e => fail e
+        }
+        assert stuck == "timed out"
+        std.sys.Net.send(b, std.bytes.of_str("half"))?
+        std.sys.Net.shutdown_write(b)?
+        let cut = try { read_line(a)? } catch { std.Malformed { .. } => "malformed", e => fail e }
+        assert cut == "malformed"
+    }
+}

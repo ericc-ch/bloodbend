@@ -1,0 +1,34 @@
+/// What the command and the daemon say to each other: one JSON line each way.
+namespace bloodbend
+
+@derive(Eq, Show, std.Json)
+pub enum Request {
+    Status
+    Windows
+    /// `path` is absolute. Without one, the daemon picks a file in its own folder.
+    Screenshot { path: Option<str>, area: Option<desktop.Rect> }
+}
+
+@derive(Eq, Show, std.Json)
+pub struct Status { pub pid: u32, pub compositor: str, pub output: desktop.Output }
+
+@derive(Eq, Show, std.Json)
+pub struct Shot { pub path: str, pub w: u32, pub h: u32 }
+
+@derive(Eq, Show, std.Json)
+pub enum Response {
+    Status(Status)
+    Windows(Vec<desktop.Window>)
+    Screenshot(Shot)
+    Failed(str)
+}
+
+/// Where the daemon keeps its socket and pictures. Only this user can open it.
+pub struct Paths { pub root: str }
+
+pub fn Paths.from_env() -> Paths needs { std.sys.Env } fails { desktop.Error } {
+    let runtime = std.sys.Env.var("XDG_RUNTIME_DIR") ?? fail .Unavailable("XDG_RUNTIME_DIR is not set")
+    Paths { root: "$runtime/bloodbend" }
+}
+pub fn Paths.socket(p: Paths) -> str { "${p.root}/daemon.sock" }
+pub fn Paths.shots(p: Paths) -> str { "${p.root}/shots" }

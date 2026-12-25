@@ -1,0 +1,78 @@
+namespace niri
+
+const TIMEOUT_MS: i64 = 2000
+
+/// Sends one request to niri and returns its JSON reply line.
+pub service Ipc { fn ask(request: str) -> str fails { desktop.Error }; }
+
+/// Where the running niri listens.
+pub fn socket_path() -> str needs { std.sys.Env } fails { desktop.Error } {
+    std.sys.Env.var("NIRI_SOCKET") ?? fail .Unavailable("NIRI_SOCKET is not set")
+}
+
+/// Takes the path, because Blood 0.0.23 refuses `with_timeout` in a layer that needs `Env`.
+pub layer Ipc.Live(path: str): Ipc needs { std.sys.Net, std.sys.Unix, std.tasks.Tasks } {
+    fn ask(request: str) -> str fails { desktop.Error } {
+        try {
+            let conn = std.sys.Unix.connect(path)?
+            defer std.sys.Net.close_quiet(move conn)
+            exchange(conn, request)?
+        } catch {
+            std.sys.IoError { kind, .. } => fail .Unavailable("niri socket: $kind")
+            std.tasks.Timeout => fail .Unavailable("niri didn't answer in time")
+            std.Malformed { .. } => fail .Protocol("niri's reply was cut short or isn't UTF-8")
+        }
+    }
+}
+
+priv fn exchange(conn: std.os.Fd, request: str) -> str needs { std.sys.Net, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, std.tasks.Timeout } {
+    with_timeout(std.time.millis(TIMEOUT_MS)) {
+        std.sys.Net.send(conn, std.bytes.of_str("$request\n"))?
+        socket.read_line(conn)?
+    }
+}
+
+@derive(std.Json)
+priv struct Reply<T> { @std.Json(rename: "Ok") ok: Option<T>, @std.Json(rename: "Err") err: Option<str> }
+@derive(std.Json)
+priv struct VersionReply { @std.Json(rename: "Version") version: str }
+@derive(std.Json)
+priv struct WindowsReply { @std.Json(rename: "Windows") windows: Vec<RawWindow> }
+@derive(std.Json)
+priv struct OutputReply { @std.Json(rename: "FocusedOutput") output: Option<RawOutput> }
+@derive(std.Json)
+priv struct RawWindow {
+    id: u64, title: Option<str>, app_id: Option<str>, pid: Option<i32>
+    workspace_id: Option<u64>, is_focused: bool, is_floating: bool
+}
+@derive(std.Json)
+priv struct RawOutput { name: str, logical: Option<RawLogical> }
+@derive(Copy, std.Json)
+priv struct RawLogical { width: i32, height: i32, scale: f64 }
+
+priv fn query<T: std.Json>(request: str) -> T needs { Ipc } fails { desktop.Error } {
+    let reply = try { std.json.decode<Reply<T>>(Ipc.ask(request)?)? }
+        catch { std.json.Bad { .. } => fail .Protocol("$request got a reply bloodbend can't read"), e => fail e }
+    if reply.err is .Some(message) { fail .Refused(message) }
+    reply.ok ?? fail .Protocol("$request got an empty reply")
+}
+
+pub layer Windows.Niri: desktop.Windows needs { Ipc } {
+    fn version() -> str fails { desktop.Error } {
+        let r: VersionReply = query("\"Version\"")?
+        "niri ${r.version}"
+    }
+    fn list() -> Vec<desktop.Window> fails { desktop.Error } {
+        let r: WindowsReply = query("\"Windows\"")?
+        r.windows.map { w => desktop.Window {
+            id: w.id, title: w.title.clone() ?? "", app_id: w.app_id.clone() ?? "", pid: w.pid
+            workspace: w.workspace_id, focused: w.is_focused, floating: w.is_floating
+        } }
+    }
+    fn focused_output() -> desktop.Output fails { desktop.Error } {
+        let r: OutputReply = query("\"FocusedOutput\"")?
+        let output = r.output ?? fail .Refused("no output is focused")
+        let logical = output.logical ?? fail .Refused("output ${output.name} is off")
+        desktop.Output { name: output.name, w: logical.width, h: logical.height, scale: logical.scale }
+    }
+}

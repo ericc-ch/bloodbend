@@ -1,0 +1,78 @@
+namespace bloodbend
+
+const VERSION: str = "0.1.0"
+
+/// Lets an agent see and use a Wayland desktop.
+@derive(cli.Command)
+pub enum Cmd {
+    @cli.Command(help: "Run the background daemon")
+    Serve
+    @cli.Command(help: "Show the daemon, compositor and focused output")
+    Status { @cli.Command(help: "Print JSON") json: bool }
+    @cli.Command(help: "List windows: id, app, title, workspace")
+    Windows { @cli.Command(help: "Print JSON") json: bool }
+    @cli.Command(help: "Save the focused output as a PNG and print its path")
+    Screenshot {
+        @cli.Command(help: "Where to save it (default: a new file in the runtime folder)", value_name: "PATH") output: Option<str>
+        @cli.Command(help: "Only this part, in logical pixels", value_name: "X,Y,W,H") r#region: Option<str>
+        @cli.Command(help: "Print JSON") json: bool
+    }
+}
+
+pub fn parse_region(text: str) -> desktop.Rect fails { desktop.Error } {
+    let parts = text.split(",")
+    if parts.len() != 4 { fail .Invalid("--region takes X,Y,W,H") }
+    let n: Vec<i32> = []
+    for part in parts {
+        let v = std.num.parse_i64(part.trim()) ?? fail .Invalid("--region: '$part' is not a number")
+        if v < 0 || v > std.i32.MAX.to_i64() { fail .Invalid("--region: $part is out of range") }
+        n.push(v.to_i32())
+    }
+    desktop.Rect { x: n[0], y: n[1], w: n[2], h: n[3] }
+}
+
+/// The daemon runs in another folder, so it can't resolve the caller's relative path.
+priv fn absolute(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } { std.path.join(std.path.resolve(".")?, path) }
+
+priv fn send(request: Request, json: bool) -> u8 needs { std.sys.Env, std.sys.Net, std.sys.Stdio, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, std.sys.IoError } {
+    let response = ask(request, Paths.from_env()?)
+    let text = if json { "${response.to_json()}\n" } else { response.render() }
+    if response is .Failed(_) {
+        if json { std.sys.Stdio.write_out(text)? } else { std.sys.Stdio.eprintln(text.trim()) }
+        return 1
+    }
+    std.sys.Stdio.write_out(text)?
+    0
+}
+
+/// Picks the compositor's adapters and runs the daemon on them.
+priv fn start_daemon() needs { fds.Fds, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Signals, std.sys.Stdio, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, std.sys.IoError } {
+    let paths = Paths.from_env()?
+    let niri_socket = niri.socket_path()?
+    let wayland_socket = wayland.socket_path()?
+    provide { niri.Ipc.Live(niri_socket), niri.Windows.Niri, wayland.Screen.Wlr(wayland_socket) } { serve(paths)? }
+}
+
+priv fn run(cmd: Cmd) -> u8 needs { fds.Fds, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Signals, std.sys.Stdio, std.sys.Unix, std.tasks.Tasks } {
+    try {
+        match cmd {
+            .Serve => { start_daemon()?; 0 }
+            .Status { json } => send(.Status, json)?
+            .Windows { json } => send(.Windows, json)?
+            .Screenshot { output, r#region, json } => {
+                let path: Option<str> = if output is .Some(p) { .Some(absolute(p)?) } else { .None }
+                let area: Option<desktop.Rect> = if r#region is .Some(r) { .Some(parse_region(r)?) } else { .None }
+                send(.Screenshot { path, area }, json)?
+            }
+        }
+    } catch {
+        std.sys.IoError { path, kind } => { std.sys.Stdio.eprintln("bloodbend: $path: $kind"); 1 }
+        e => { std.sys.Stdio.eprintln("bloodbend: ${e.message()}"); 1 }
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.tasks.PoolTasks, fds.Sys, fds.Fds.Live } {
+        try { run(cli.try_parse_env_as<Cmd>("bloodbend", VERSION)?) } catch { u => cli.report(u) }
+    }
+}
