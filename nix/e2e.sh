@@ -9,11 +9,7 @@ printf '[Settings]\ngtk-cursor-blink=false\n' > "$XDG_CONFIG_HOME/gtk-4.0/settin
 mkfifo "$work/input/event0"
 # Kept open, because a pipe that nobody writes to looks unplugged.
 exec 8<> "$work/input/event0"
-cat > "$work/config.toml" <<X
-input_devices = "$work/input"
-deny_titles = ["Forbidden"]
-X
-bloodbend-desktop --config "$work/config.toml" "$work/run" > "$work/desktop.log" 2>&1 8>&- &
+bloodbend-desktop --input-devices "$work/input" "$work/run" > "$work/desktop.log" 2>&1 8>&- &
 desktop=$!
 trap 'kill $desktop 2> /dev/null || true; wait; rm -rf "$work"' EXIT
 for _ in $(seq 100); do [ -f "$work/run/env" ] || ! kill -0 $desktop 2> /dev/null && break; sleep 0.1; done
@@ -96,11 +92,6 @@ no "a person at the mouse comes first" "someone is using" b press a --window "$v
 sleep 1.1
 does press a --window "$viewer"
 
-denied=$(opened zenity --entry --title="Forbidden vault" --text=x)
-no "a denied window can't be read" "deny list" b snapshot "$denied"
-no "a denied window can't be focused" "deny list" b focus "$denied"
-no "a denied window on screen blocks the mouse" "deny list" b click --window "$denied" --x 5 --y 5
-
 (sleep 1; b stop) > /dev/null &
 no "stop ends a run" "the user pressed stop" b wait "$calc" --text never
 no "nobody can take a stopped desktop" "the user pressed stop" b take other
@@ -110,12 +101,11 @@ BLOODBEND_LEASE=$(b take tester)
 does stop; does resume
 no "a stop between two actions ends the lease too" "needs a lease" b focus "$calc"
 
-no "a typo in the settings" "no setting called deny_app" b serve --config <(echo 'deny_app = []')
 BLOODBEND_LEASE=$(b take tester)
 does close "$dialog"
 sleep 0.3
 no "a control that's gone" "is gone; take a new snapshot" b click "$cancel"
-no "a second daemon" "already" b serve --config "$work/config.toml"
+no "a second daemon" "already" b serve --input-devices "$work/input"
 does focus "$calc"
 does close "$calc"
 has "handing off" "handed the desktop" b handoff "your turn"

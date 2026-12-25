@@ -49,19 +49,9 @@ These need a lease, from `--lease` or `BLOODBEND_LEASE`.
 - The agent's mouse and keyboard wait until yours have rested for a second.
 - Typing only goes to the window the agent named, and only while that window has the focus.
 - While the screen is locked, the agent can't act or read what a window holds.
-- Password managers, password prompts and Path of Exile are always denied. Add your own below.
 - `~/.local/state/bloodbend/actions.jsonl` records every action, but never what was typed.
 
 This catches mistakes. It doesn't contain a hostile agent: one that has a shell can go around it.
-
-The deny list stops snapshots and input, but **not screenshots**. Only the compositor can hide a window from those: see `block-out-from` below.
-
-`~/.config/bloodbend/config.toml`, read when the daemon starts:
-
-```toml
-deny_apps = ["org.mozilla.Thunderbird"]  # whole app ids
-deny_titles = ["bank", "private browsing"]  # parts of titles
-```
 
 ## Set up on NixOS with niri
 
@@ -71,13 +61,7 @@ In niri's config:
 
 ```kdl
 binds {
-    Mod+Shift+Escape allow-when-locked=true { spawn "bloodbend" "stop"; }
-}
-window-rule {
-    match app-id="^org.keepassxc.KeePassXC$"
-    match app-id="(?i)^(bitwarden|1password)$"
-    match app-id="^steam_app_(238960|2694490)$"
-    block-out-from "screen-capture"
+    Mod+Shift+Escape allow-inhibiting=false allow-when-locked=true { spawn "bloodbend" "stop"; }
 }
 ```
 
@@ -116,7 +100,7 @@ There are no unit tests. Every test runs the real command against real programs:
 
 | Test | Covers |
 |---|---|
-| `nix/e2e.sh` | GTK apps on a private desktop: snapshots, refs, mouse, keyboard, screenshots, leases, stopping, the deny list |
+| `nix/e2e.sh` | GTK apps on a private desktop: snapshots, refs, mouse, keyboard, screenshots, leases, stopping |
 | `nix/vm.nix` | a login session in a virtual machine: a real key press holds the agent back, a real lock screen blocks it. Then runs `e2e.sh` there. Uses a build that stops at the first memory error. Needs KVM |
 
 One Blood workspace. `blood check` and `blood lint` cover all of it.

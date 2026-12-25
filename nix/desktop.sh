@@ -1,8 +1,9 @@
 # Runs a desktop of its own that nobody sees, with its own bloodbend, until you stop it.
-# usage: bloodbend-desktop [--config FILE] [FOLDER]
+# usage: bloodbend-desktop [--input-devices FOLDER] [FOLDER]
 # Then: source FOLDER/env, and use `bloodbend` as usual.
-config=
-if [ "${1:-}" = --config ]; then config=$(realpath "$2"); shift 2; fi
+# Nobody sits at this desktop, so there is usually no mouse or keyboard to watch.
+input_devices=
+if [ "${1:-}" = --input-devices ]; then input_devices=$(realpath "$2"); shift 2; fi
 dir=$(realpath -m "${1:-$XDG_RUNTIME_DIR/bloodbend-desktop}")
 mkdir -p "$dir"; chmod 700 "$dir"
 exec 9> "$dir/lock"
@@ -46,12 +47,7 @@ export NIRI_SOCKET=$socket WAYLAND_DISPLAY=$display
 dbus-send --session --print-reply --dest=org.a11y.Bus /org/a11y/bus org.freedesktop.DBus.Properties.Set \
   string:org.a11y.Status string:IsEnabled variant:boolean:true > /dev/null
 
-if [ -z "$config" ]; then
-  config=$dir/config.toml
-  # Nobody sits at this desktop, so there is no mouse or keyboard to watch.
-  echo 'input_devices = ""' > "$config"
-fi
-XDG_STATE_HOME=$state bloodbend serve --config "$config" 9>&- &
+XDG_STATE_HOME=$state bloodbend serve --input-devices "$input_devices" 9>&- &
 started+=($!)
 for _ in $(seq 100); do bloodbend status > /dev/null 2>&1 && break; sleep 0.05; done
 bloodbend status > /dev/null

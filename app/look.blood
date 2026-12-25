@@ -115,7 +115,7 @@ pub fn wait_for(c: Condition) -> str needs { desktop.Screen, desktop.Tree, deskt
     let sought = c.text ?? c.gone ?? ""
     let wanted = std.text.lower(sought)
     loop {
-        // Asked again each time, so that stop and the deny list also end a wait.
+        // Asked again each time, so that stop also ends a wait.
         let target = guard.Gate.admit(.Look, c.window)?
         let there = std.text.lower(target.title).contains(wanted)
             || std.slice.any(desktop.Tree.read(target)?, { n => std.text.lower(n.name).contains(wanted) || std.text.lower(n.text).contains(wanted) })
