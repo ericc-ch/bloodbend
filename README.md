@@ -107,7 +107,7 @@ Apps there use your files and settings like any other. Only the screen, mouse, k
 nix develop          # the pinned compiler and Clang
 blood pkg fetch      # once, and after package.lock changes
 blood check          # types; the inner loop
-blood lint
+blood lint --dead    # style, names and functions nobody calls
 nix run .#e2e        # drives real apps on a private desktop, in seconds
 nix flake check      # everything, before you push
 ```
@@ -117,7 +117,7 @@ There are no unit tests. Every test runs the real command against real programs:
 | Test | Covers |
 |---|---|
 | `nix/e2e.sh` | GTK apps on a private desktop: snapshots, refs, mouse, keyboard, screenshots, leases, stopping, the deny list |
-| `nix/vm.nix` | a login session in a virtual machine: a real key press holds the agent back, a real lock screen blocks it. Then runs `e2e.sh` there. Needs KVM |
+| `nix/vm.nix` | a login session in a virtual machine: a real key press holds the agent back, a real lock screen blocks it. Then runs `e2e.sh` there. Uses a build that stops at the first memory error. Needs KVM |
 
 One Blood workspace. `blood check` and `blood lint` cover all of it.
 

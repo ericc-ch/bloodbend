@@ -13,6 +13,7 @@ let
       ../pkg
       ../workspace.blood
       ../package.lock
+      ../blood-lint.json
     ];
   };
 
@@ -56,7 +57,9 @@ stdenvNoCC.mkDerivation {
   doCheck = true;
   checkPhase = ''
     blood check
-    blood lint
+    # Lint exits with success when all it has is advice, so this looks for the zero.
+    blood lint --dead | tee lint.txt
+    grep -qx "ok: 0 lint findings" lint.txt
   '';
 
   buildPhase = ''

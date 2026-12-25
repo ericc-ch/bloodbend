@@ -13,71 +13,108 @@
 
   outputs =
     {
-      self,
       nixpkgs,
       blood-src,
+      ...
     }:
     let
       system = "x86_64-linux";
       pkgs = nixpkgs.legacyPackages.${system};
       blood = pkgs.callPackage ./nix/blood.nix { inherit blood-src; };
       bloodbend = pkgs.callPackage ./nix/bloodbend.nix { inherit blood; };
-      desktop = pkgs.writeShellApplication {
-        name = "bloodbend-desktop";
-        runtimeInputs = [
-          bloodbend
-          pkgs.cage
-          pkgs.dbus
-          pkgs.niri
-          pkgs.gnugrep
-          pkgs.util-linux
-        ];
-        runtimeEnv = {
-          BUS_CONFIG = pkgs.writeText "bus.conf" ''
-            <!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN" "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
-            <busconfig>
-              <type>session</type>
-              <!-- bloodbend-desktop says where to listen. -->
-              <listen>unix:tmpdir=/tmp</listen>
-              <servicedir>${pkgs.at-spi2-core}/share/dbus-1/services</servicedir>
-              <policy context="default">
-                <allow send_destination="*" eavesdrop="true"/>
-                <allow eavesdrop="true"/>
-                <allow own="*"/>
-              </policy>
-            </busconfig>
-          '';
-          NIRI_CONFIG = ./nix/desktop.kdl;
+      # Stops at the first memory error. Some packages call C, which the compiler can't check.
+      sanitized = bloodbend.overrideAttrs {
+        pname = "bloodbend-asan";
+        doCheck = false;
+        buildPhase = "blood build bloodbend.main --asan -o bloodbend";
+      };
+      desktopWith =
+        bloodbend:
+        pkgs.writeShellApplication {
+          name = "bloodbend-desktop";
+          runtimeInputs = [
+            bloodbend
+            pkgs.cage
+            pkgs.dbus
+            pkgs.niri
+            pkgs.gnugrep
+            pkgs.util-linux
+          ];
+          runtimeEnv = {
+            BUS_CONFIG = pkgs.writeText "bus.conf" ''
+              <!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN" "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
+              <busconfig>
+                <type>session</type>
+                <!-- bloodbend-desktop says where to listen. -->
+                <listen>unix:tmpdir=/tmp</listen>
+                <servicedir>${pkgs.at-spi2-core}/share/dbus-1/services</servicedir>
+                <policy context="default">
+                  <allow send_destination="*" eavesdrop="true"/>
+                  <allow eavesdrop="true"/>
+                  <allow own="*"/>
+                </policy>
+              </busconfig>
+            '';
+            NIRI_CONFIG = ./nix/desktop.kdl;
+          };
+          text = builtins.readFile ./nix/desktop.sh;
         };
-        text = builtins.readFile ./nix/desktop.sh;
-      };
-      e2e = pkgs.writeShellApplication {
-        name = "bloodbend-e2e";
-        runtimeInputs = [
-          bloodbend
-          desktop
-          pkgs.gnome-calculator
-          pkgs.wev
-          pkgs.zenity
-        ];
-        text = builtins.readFile ./nix/e2e.sh;
-      };
+      e2eWith =
+        bloodbend:
+        pkgs.writeShellApplication {
+          name = "bloodbend-e2e";
+          runtimeInputs = [
+            bloodbend
+            (desktopWith bloodbend)
+            pkgs.gnome-calculator
+            pkgs.wev
+            pkgs.zenity
+          ];
+          text = builtins.readFile ./nix/e2e.sh;
+        };
     in
     {
       packages.${system} = {
         inherit
           blood
           bloodbend
-          desktop
-          e2e
           ;
+        desktop = desktopWith bloodbend;
+        e2e = e2eWith bloodbend;
         default = bloodbend;
       };
 
       checks.${system} = {
-        # Runs Blood's check and lint before it builds the binary.
+        # Runs blood check and lint before it builds the binary.
         inherit bloodbend;
-        vm = pkgs.callPackage ./nix/vm.nix { inherit bloodbend e2e; };
+        vm = pkgs.callPackage ./nix/vm.nix {
+          bloodbend = sanitized;
+          e2e = e2eWith sanitized;
+        };
+        nix =
+          pkgs.runCommand "bloodbend-nix-lint"
+            {
+              nativeBuildInputs = [
+                pkgs.deadnix
+                pkgs.nixfmt
+                pkgs.statix
+              ];
+            }
+            ''
+              cd ${
+                pkgs.lib.fileset.toSource {
+                  root = ./.;
+                  fileset = pkgs.lib.fileset.unions [
+                    ./flake.nix
+                    ./nix
+                  ];
+                }
+              }
+              nixfmt --check flake.nix nix/*.nix
+              statix check .
+              deadnix --fail .
+              touch $out
+            '';
       };
 
       devShells.${system}.default = pkgs.mkShell { packages = [ blood ]; };

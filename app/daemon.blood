@@ -18,7 +18,7 @@ pub fn serve(paths: Paths) needs { desktop.Human, desktop.Screen, desktop.Sessio
     let _ = desktop.Human.idle_ms()?
     let signals = std.sys.Signals.open([.Int, .Term, .Hup])?
     defer std.sys.Signals.close(move signals)?
-    paths.make_root()?
+    paths.create_root()?
     let lock = std.sys.Fs.try_lock_path(paths.socket())? ?? fail .Invalid("bloodbend is already running")
     defer std.sys.Fs.Lock.release(move lock)
     let listener = listen(paths.socket())?

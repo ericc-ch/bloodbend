@@ -213,7 +213,7 @@ priv fn run(cmd: Cmd) -> u8 needs { fds.Fds, std.sys.Clock, std.sys.Env, std.sys
             .Handoff { message, agent } => send(.Handoff { lease: agent.token(), message: message.clone() }, agent.json)?
             .Stop => {
                 let paths = Paths.from_env()?
-                paths.make_root()?
+                paths.create_root()?
                 std.sys.write_text(paths.stop_file(), "")?
                 std.sys.Stdio.write_out("stopped\n")?
                 0
