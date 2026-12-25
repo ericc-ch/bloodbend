@@ -70,6 +70,7 @@ stdenvNoCC.mkDerivation {
 
   meta = {
     description = "Computer use for Wayland";
+    license = lib.licenses.mit;
     platforms = [ "x86_64-linux" ];
     mainProgram = "bloodbend";
   };

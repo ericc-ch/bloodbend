@@ -135,3 +135,7 @@ The version is in four places, and they must match:
 2. `version` and `sha256` in `nix/blood.nix`
 3. `toolchain` in `workspace.blood`
 4. `package.lock`: run `blood pkg update`, then renew `outputHash` in `nix/bloodbend.nix`
+
+## License
+
+[MIT](LICENSE)
