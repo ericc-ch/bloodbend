@@ -3,17 +3,6 @@
 Lets an agent see and use a Wayland desktop from the command line. Written in [Blood](https://blood-lang.org). niri is the first compositor it supports.
 
 ```sh
-bloodbend serve                                        # the background daemon
-bloodbend launch -- gnome-calculator                   # opened window 12
-bloodbend keyboard type --window 12 --text '6*7'
-bloodbend keyboard press --window 12 --keys Enter
-bloodbend window read --window 12                      # the window as text, with refs
-bloodbend control click --ref e7
-```
-
-Or all of it in one call:
-
-```sh
 bloodbend execute --file - <<'JS'
 const { window } = await tools.launch({ command: ["gnome-calculator"] });
 await tools.keyboard.type({ window, text: "6*7" });
@@ -21,6 +10,8 @@ await tools.keyboard.press({ window, keys: "Enter" });
 return (await tools.window.read({ window })).text;
 JS
 ```
+
+An agent does several steps in one call, and gets back only what it returns. Every function is a command too, such as `bloodbend window read --window 12`.
 
 ## Commands
 
@@ -33,7 +24,7 @@ Each does one thing, takes named values, and fails when it can't do what it was 
 | `mouse` | `click`, `move`, `scroll`, `drag` | in the focused window, with your mouse |
 | `keyboard` | `type`, `press` | in the focused window, with your keyboard |
 | `screen` | `screenshot`, `read-changes`, `wait-until-still` | on the focused monitor |
-| | `launch`, `execute`, `notify-user`, `status` | |
+| | `execute`, `launch`, `notify-user`, `status` | |
 | for you | `stop`, `resume`, `serve` | |
 
 `window read` is the cheapest way to look. When an app doesn't describe itself, use `screen screenshot`.
