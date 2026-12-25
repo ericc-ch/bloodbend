@@ -1,0 +1,113 @@
+namespace bloodbend
+
+/// A list of steps may run this long. The command gives up a while later.
+const MAX_RUN_MS: u64 = 60_000
+const LAUNCH_TRIES: u64 = 100
+const LAUNCH_STEP_MS: i64 = 100
+const PRESS_MS: i64 = 300
+
+/// Runs steps until one fails.
+pub fn act(steps: Vec<Step>, see: bool, paths: Paths, mut state: State) -> Report needs { desktop.Screen, desktop.Tree, desktop.Windows, guard.Gate, guard.Hands, std.Log, std.sys.Clock, std.sys.Fs } fails { desktop.Error, image.Error, std.sys.IoError } {
+    let before: Option<image.Image> = if see { .Some(take_frame()?) } else { .None }
+    let report = Report { done: [], failed: .None, changes: .None }
+    let current: Option<u64> = .None
+    let deadline = now_ms() + MAX_RUN_MS
+    for step in steps {
+        let what = step.describe(current, state.outlines)
+        let result: Result<str, str> = try { .Ok(perform(step, deadline, mut current, state)?) } catch {
+            image.Error.Malformed | image.Error.Unsupported | image.Error.PixelLimit { .. } => .Err("the screen can't be compared")
+            e => .Err(e.message())
+        }
+        match result {
+            .Ok(line) => { std.Log.info("done", [.Str("action", what)]); report.done.push(line.clone()) }
+            .Err(why) => {
+                std.Log.warn("failed", [.Str("action", what), .Str("why", why)])
+                report.failed = .Some("$what: $why")
+                break
+            }
+        }
+    }
+    if before is .Some(b) { report.changes = .Some(see_changes(b, paths, mut state)?) }
+    report
+}
+
+/// The step in words, for the log and for errors. Never says what was typed.
+pub fn Step.describe(s: Step, current: Option<u64>, known: Outlines) -> str {
+    match s {
+        .Focus { window } => "focus ${in_window(window, current)}"
+        .Launch { command } => "launch ${if command.is_empty() { "nothing" } else { command[0] }}"
+        .Close { window } => "close ${in_window(window, current)}"
+        .ClickRef { r#ref } => "click ${known.describe(r#ref)}"
+        .Click { window, x, y, button, count } => "${button.name()} click x$count at $x,$y in ${in_window(window, current)}"
+        .Fill { r#ref, text } => "fill ${known.describe(r#ref)} with ${text.char_count()} characters"
+        .Type { window, text } => "type ${text.char_count()} characters in ${in_window(window, current)}"
+        .Press { window, keys } => "press ${if keys.contains("+") || keys.len() > 1 { keys } else { "one character" }} in ${in_window(window, current)}"
+        .Scroll { window, x, y, down, right } => "scroll $down down and $right right at $x,$y in ${in_window(window, current)}"
+        .Drag { window, x, y, to_x, to_y } => "drag $x,$y to $to_x,$to_y in ${in_window(window, current)}"
+        .Wait { window, .. } => "wait in ${in_window(window, current)}"
+    }
+}
+
+priv fn in_window(own: Option<u64>, current: Option<u64>) -> str {
+    match (own, current) { (.Some(id), _) | (.None, .Some(id)) => "window $id", _ => "no window" }
+}
+
+/// Does one step, and leaves the window it used in `current`.
+priv fn perform(step: Step, deadline_ms: u64, mut current: Option<u64>, state: State) -> str needs { desktop.Screen, desktop.Tree, desktop.Windows, guard.Gate, guard.Hands, std.sys.Clock } fails { desktop.Error, image.Error } {
+    if now_ms() >= deadline_ms { fail .Refused("these steps already took a minute; send the rest separately") }
+    match step {
+        .Focus { window } => { let w = pick(window, mut current)?; guard.Hands.focus(w)?; "focused window $w" }
+        .Launch { command } => {
+            let w = launch(command)?
+            current = .Some(w.id)
+            "opened window ${w.id} (${w.app_id})"
+        }
+        .Close { window } => { let w = pick(window, mut current)?; guard.Hands.close(w)?; "asked window $w to close" }
+        .ClickRef { r#ref } => {
+            let r = same_control(state.outlines.find(r#ref)?)?
+            guard.Hands.press_control(r.window, r.handle)?
+            // GTK 4 answers at once, but its buttons act a quarter of a second later.
+            std.sys.Clock.sleep(std.time.millis(PRESS_MS))
+            current = .Some(r.window)
+            "pressed ${r.id}"
+        }
+        .Fill { r#ref, text } => {
+            let r = same_control(state.outlines.find(r#ref)?)?
+            guard.Hands.fill_control(r.window, r.handle, text)?
+            current = .Some(r.window)
+            "filled ${r.id}"
+        }
+        .Click { window, x, y, button, count } => { let w = pick(window, mut current)?; guard.Hands.click(w, desktop.Point { x, y }, button, count)?; "clicked $x,$y" }
+        .Type { window, text } => { let w = pick(window, mut current)?; guard.Hands.type_text(w, text)?; "typed ${text.char_count()} characters" }
+        .Press { window, keys } => { let w = pick(window, mut current)?; guard.Hands.press(w, keys)?; "pressed $keys" }
+        .Scroll { window, x, y, down, right } => { let w = pick(window, mut current)?; guard.Hands.scroll(w, desktop.Point { x, y }, down, right)?; "scrolled" }
+        .Drag { window, x, y, to_x, to_y } => { let w = pick(window, mut current)?; guard.Hands.drag(w, desktop.Point { x, y }, desktop.Point { x: to_x, y: to_y })?; "dragged to $to_x,$to_y" }
+        .Wait { window, text, gone, settle, timeout_ms } => {
+            let w = pick(window, mut current)?
+            wait_for(Condition { window: w, text: text.clone(), gone: gone.clone(), settle, timeout_ms })?
+        }
+    }
+}
+
+priv fn pick(own: Option<u64>, mut current: Option<u64>) -> u64 fails { desktop.Error } {
+    if own.is_some() { current = own }
+    current ?? fail .Invalid("say which window: use an id from `bloodbend windows`")
+}
+
+/// Confirms that the app still shows the control that the snapshot showed.
+priv fn same_control(r: Ref) -> Ref needs { desktop.Tree } fails { desktop.Error } {
+    let (role, name) = desktop.Tree.look(r.handle)? ?? fail .Refused("${r.id} is gone; take a new snapshot")
+    if role != r.role || name != r.name { fail .Refused("${r.id} was ${r.role} ${std.json.encode(r.name)} and is now $role ${std.json.encode(name)}; take a new snapshot") }
+    r.clone()
+}
+
+/// Starts a program and returns the first window that wasn't there before.
+priv fn launch(command: Vec<str>) -> desktop.Window needs { desktop.Windows, guard.Hands, std.sys.Clock } fails { desktop.Error } {
+    let before = desktop.Windows.list()?.map { w => w.id }
+    guard.Hands.launch(command)?
+    for _ in 0..LAUNCH_TRIES {
+        for w in desktop.Windows.list()? { if !before.contains(w.id) { return w.clone() } }
+        std.sys.Clock.sleep(std.time.millis(LAUNCH_STEP_MS))
+    }
+    fail .Refused("started it, but no window opened in 10 seconds; it may have used a window that was already open")
+}

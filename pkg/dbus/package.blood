@@ -1,0 +1,2 @@
+/// `dbus`: a small D-Bus client. It makes method calls and ignores signals.
+Package { name: "dbus", caps: [], test_caps: [.Net] }

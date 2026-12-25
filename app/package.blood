@@ -2,13 +2,21 @@
 Package {
     name: "bloodbend"
     entry: "bloodbend.main"
-    caps: [.Clock, .Env, .Fs, .Net, .Process, .Scheduler, .Stdio]
+    caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio]
     deps: [
+        Dep { name: "atspi" }
+        Dep { name: "dbus" }
         Dep { name: "desktop" }
+        Dep { name: "diff", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_diff_abi_version", "blood_diff_lines", "blood_diff_patch", "blood_diff_unified", "blood_differ_free", "blood_differ_lines", "blood_differ_new", "blood_differ_unified", "blood_edit_find", "blood_edit_replace"] }
+        Dep { name: "evdev" }
         Dep { name: "fds", allow_ffi: true }
+        Dep { name: "guard" }
         Dep { name: "image", source: .Blood, caps: [] }
+        Dep { name: "log", source: .Blood, caps: [.Clock, .Env, .Fs, .Stdio] }
         Dep { name: "niri" }
+        Dep { name: "session" }
         Dep { name: "socket" }
+        Dep { name: "toml", source: .Blood, caps: [] }
         Dep { name: "wayland", allow_ffi: true }
     ]
 }

@@ -1,0 +1,270 @@
+namespace atspi
+
+/// Reading a window's outline stops after this many controls, this deep or this long, so an
+/// endless page can't hold the daemon.
+const MAX_NODES: u64 = 3000
+const MAX_DEPTH: u32 = 60
+const READ_TIMEOUT_MS: i64 = 8000
+const FOCUS_TRIES: u64 = 20
+const FOCUS_WAIT_MS: i64 = 25
+const ACT_TIMEOUT_MS: i64 = 3000
+/// Longer text fields are cut to this many characters.
+const MAX_TEXT: i32 = 1000
+
+const REGISTRY: str = "org.a11y.atspi.Registry"
+const ROOT: str = "/org/a11y/atspi/accessible/root"
+const ACCESSIBLE: str = "org.a11y.atspi.Accessible"
+const ACTION: str = "org.a11y.atspi.Action"
+const TEXT: str = "org.a11y.atspi.Text"
+
+/// The toolkits' names for "do what a click does".
+const PRESS_NAMES: [str; 6] = ["click", "press", "activate", "toggle", "jump", "dodefault"]
+
+/// Takes the session bus's socket path, which knows where the accessibility bus is.
+pub layer Tree.Live(session_bus: str): desktop.Tree needs { std.sys.Clock, std.sys.Net, std.sys.Unix, std.tasks.Tasks } {
+    fn read(of: desktop.Window) -> Vec<desktop.Node> fails { desktop.Error } {
+        let conn = connect(session_bus)?
+        defer std.sys.Net.close_quiet(move conn)
+        try { with_timeout(std.time.millis(READ_TIMEOUT_MS)) { read_window(conn, of)? } } catch { std.tasks.Timeout => fail .Unavailable("the app took too long to describe its window"), e => fail e }
+    }
+    fn look(at: desktop.Handle) -> Option<(str, str)> fails { desktop.Error } {
+        let conn = connect(session_bus)?
+        defer std.sys.Net.close_quiet(move conn)
+        try { with_timeout(std.time.millis(ACT_TIMEOUT_MS)) { look_at(conn, at)? } } catch { std.tasks.Timeout => fail .Unavailable("the app didn't answer in time"), e => fail e }
+    }
+    fn press(at: desktop.Handle) fails { desktop.Error } {
+        let conn = connect(session_bus)?
+        defer std.sys.Net.close_quiet(move conn)
+        try { with_timeout(std.time.millis(ACT_TIMEOUT_MS)) { press_at(conn, at)? } } catch { std.tasks.Timeout => fail .Unavailable("the app didn't answer in time"), e => fail e }
+    }
+    fn fill(at: desktop.Handle, text: str) -> bool fails { desktop.Error } {
+        let conn = connect(session_bus)?
+        defer std.sys.Net.close_quiet(move conn)
+        try { with_timeout(std.time.millis(ACT_TIMEOUT_MS)) { fill_at(conn, at, text)? } } catch { std.tasks.Timeout => fail .Unavailable("the app didn't answer in time"), e => fail e }
+    }
+    fn grab(at: desktop.Handle) fails { desktop.Error } {
+        let conn = connect(session_bus)?
+        defer std.sys.Net.close_quiet(move conn)
+        try { with_timeout(std.time.millis(ACT_TIMEOUT_MS)) { grab_at(conn, at)? } } catch { std.tasks.Timeout => fail .Unavailable("the app didn't answer in time"), e => fail e }
+    }
+}
+
+/// Dials the accessibility bus.
+priv fn connect(session_bus: str) -> std.os.Fd needs { std.sys.Net, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error } {
+    let reply = dbus.call_once(session_bus, dbus.Call { to: "org.a11y.Bus", path: "/org/a11y/bus", interface: "org.a11y.Bus", method: "GetAddress" }, std.time.millis(ACT_TIMEOUT_MS)) catch { _ => fail .Unavailable("accessibility is off; see the README to turn it on") }
+    let address = if reply.len() == 1 { reply[0].as_str() ?? "" } else { "" }
+    let path = dbus.socket_path(address) catch { e => fail .Unavailable(e.message()) }
+    std.sys.Unix.connect(path) catch { std.sys.IoError { kind, .. } => fail .Unavailable("$path: $kind") }
+}
+
+priv fn start(conn: view std.os.Fd) -> dbus.Bus from { conn } needs { std.sys.Net } fails { desktop.Error } {
+    dbus.Bus.start(conn) catch { e => fail .Unavailable(e.message()) }
+}
+
+priv fn property(at: desktop.Handle, interface: str, name: str) -> dbus.Call { dbus.Call.get(dbus.Object { to: at.bus.clone(), path: at.path.clone() }, interface, name) }
+priv fn method(at: desktop.Handle, interface: str, name: str, move args: Vec<dbus.Value> = []) -> dbus.Call {
+    dbus.Call { to: at.bus.clone(), path: at.path.clone(), interface: interface.clone(), method: name.clone(), args: move args }
+}
+
+/// Makes the calls. One that fails gives `None`: apps drop controls while they're being read.
+priv fn ask_all(mut bus: dbus.Bus, calls: Vec<dbus.Call>) -> Vec<Option<dbus.Value>> needs { std.sys.Net } fails { desktop.Error } {
+    let replies = bus.call_all(calls) catch { e => fail .Unavailable(e.message()) }
+    replies.map { r => match r {
+        .Ok(values) => if values.len() == 1 { Option<dbus.Value>.Some(values[0].clone()) } else { Option<dbus.Value>.None }
+        .Err(_) => Option<dbus.Value>.None
+    } }
+}
+
+priv fn string_in(v: Option<dbus.Value>) -> str {
+    let .Some(x) = v else { return "" }
+    match x {
+        .Variant(inner) => inner[0].as_str() ?? ""
+        _ => x.as_str() ?? ""
+    }
+}
+
+/// The `a(so)` lists that name other controls.
+priv fn handles_in(v: Option<dbus.Value>) -> Vec<desktop.Handle> {
+    let out: Vec<desktop.Handle> = []
+    let .Some(list) = v else { return out }
+    for pair in list.items() {
+        let p = pair.items()
+        if p.len() == 2 { out.push(desktop.Handle { bus: p[0].as_str() ?? "", path: p[1].as_str() ?? "" }) }
+    }
+    out
+}
+
+priv struct Found { handle: desktop.Handle, depth: u32, role: str, name: str, text: str, states: u32, children: Vec<u64> }
+
+priv fn read_window(conn: std.os.Fd, of: desktop.Window) -> Vec<desktop.Node> needs { std.sys.Net } fails { desktop.Error } {
+    let bus = start(conn)?
+    let found = read_tree(mut bus, frames_of(mut bus, of)?)?
+    let out: Vec<desktop.Node> = []
+    for i in 0..found.len() { if found[i].depth == 0 { outline(found, i, 0, mut out) } }
+    out
+}
+
+/// The app's top-level windows that match `of`.
+priv fn frames_of(mut bus: dbus.Bus, of: desktop.Window) -> Vec<desktop.Handle> needs { std.sys.Net } fails { desktop.Error } {
+    let pid = of.pid ?? fail .Refused("window ${of.id} has no process")
+    let apps = handles_in(ask_all(mut bus, [method(desktop.Handle { bus: REGISTRY, path: ROOT }, ACCESSIBLE, "GetChildren")])?[0])
+    let pids = ask_all(mut bus, apps.map { a => dbus.Call {
+        to: "org.freedesktop.DBus", path: "/org/freedesktop/DBus", interface: "org.freedesktop.DBus"
+        method: "GetConnectionUnixProcessID", args: [.Str(a.bus.clone())]
+    } })?
+    let frames: Vec<desktop.Handle> = []
+    for i in 0..apps.len() {
+        let of_app: Option<u32> = if pids[i] is .Some(v) { v.as_u32() } else { .None }
+        if of_app == .Some(pid.to_u32()) { for f in handles_in(ask_all(mut bus, [method(apps[i], ACCESSIBLE, "GetChildren")])?[0]) { frames.push(f.clone()) } }
+    }
+    if frames.is_empty() { fail .Refused("${of.app_id} doesn't describe its controls; use a screenshot, or restart the app if accessibility was turned on after it started") }
+    let names = ask_all(mut bus, frames.map { f => property(f, ACCESSIBLE, "Name") })?
+    let matching: Vec<desktop.Handle> = []
+    for i in 0..frames.len() { if string_in(names[i]) == of.title { matching.push(frames[i].clone()) } }
+    if matching.len() > 0 { return matching }
+    if frames.len() == 1 { return frames }
+    fail .Refused("can't tell which of ${of.app_id}'s ${frames.len()} windows is \"${of.title}\"")
+}
+
+/// Reads level by level, asking about a whole level at once.
+priv fn read_tree(mut bus: dbus.Bus, tops: Vec<desktop.Handle>) -> Vec<Found> needs { std.sys.Net } fails { desktop.Error } {
+    let found: Vec<Found> = []
+    let level: Vec<(desktop.Handle, Option<u64>)> = tops.map { t => (t.clone(), Option<u64>.None) }
+    let depth: u32 = 0
+    while !level.is_empty() && depth < MAX_DEPTH {
+        let calls: Vec<dbus.Call> = []
+        for (h, _) in level {
+            calls.push(property(h, ACCESSIBLE, "Name"))
+            calls.push(method(h, ACCESSIBLE, "GetRoleName"))
+            calls.push(method(h, ACCESSIBLE, "GetState"))
+            calls.push(method(h, ACCESSIBLE, "GetChildren"))
+        }
+        let replies = ask_all(mut bus, calls)?
+        let next: Vec<(desktop.Handle, Option<u64>)> = []
+        for i in 0..level.len() {
+            let role = string_in(replies[i * 4 + 1])
+            let words = if replies[i * 4 + 2] is .Some(v) { v.items() } else { [] }
+            // A control that's gone or hidden has nothing under it worth reading.
+            if role.is_empty() || words.len() != 2 { continue }
+            let states = words[0].as_u32() ?? 0
+            if !has(states, SHOWING) && !has(states, VISIBLE) { continue }
+            let me = found.len()
+            let (handle, parent) = level[i].clone()
+            found.push(Found { handle, depth, role, name: string_in(replies[i * 4]), text: "", states, children: [] })
+            if parent is .Some(p) { found[p].children.push(me) }
+            for child in handles_in(replies[i * 4 + 3]) {
+                if found.len() + next.len() >= MAX_NODES { break }
+                next.push((child.clone(), .Some(me)))
+            }
+        }
+        level = move next
+        depth += 1
+    }
+    read_texts(mut bus, mut found)?
+    found
+}
+
+/// Fills in what the text fields hold.
+priv fn read_texts(mut bus: dbus.Bus, mut found: Vec<Found>) needs { std.sys.Net } fails { desktop.Error } {
+    let fields: Vec<u64> = []
+    for i in 0..found.len() { if holds_text(found[i].role) { fields.push(i) } }
+    let counts = ask_all(mut bus, fields.map { i => property(found[i].handle, TEXT, "CharacterCount") })?
+    let ends = counts.map { c => match c {
+        .Some(.Variant(inner)) => match inner[0] { .I32(n) => std.num.min(n, MAX_TEXT), _ => 0 }
+        _ => 0
+    } }
+    let calls: Vec<dbus.Call> = []
+    for i in 0..fields.len() { calls.push(method(found[fields[i]].handle, TEXT, "GetText", [.I32(0), .I32(ends[i])])) }
+    let texts = ask_all(mut bus, calls)?
+    for i in 0..fields.len() { found[fields[i]].text = string_in(texts[i]) }
+}
+
+/// Adds `at` and everything under it. Nameless boxes that only hold other things are left out.
+priv fn outline(found: Vec<Found>, at: u64, depth: u32, mut out: Vec<desktop.Node>) {
+    let f = found[at]
+    let control = is_control(f.role)
+    let shown = control || !f.name.is_empty() || !f.text.is_empty()
+    if shown {
+        out.push(desktop.Node {
+            depth, role: f.role.clone(), name: f.name.clone(), text: f.text.clone()
+            states: state_names(f.states), control, handle: f.handle.clone()
+        })
+    }
+    for child in f.children { outline(found, child, if shown { depth + 1 } else { depth }, mut out) }
+}
+
+const CHECKED: u32 = 4
+const EXPANDED: u32 = 10
+const FOCUSED: u32 = 12
+const PRESSED: u32 = 20
+const SELECTED: u32 = 23
+const SENSITIVE: u32 = 24
+const SHOWING: u32 = 25
+const VISIBLE: u32 = 30
+
+priv fn has(states: u32, bit: u32) -> bool { (states >> bit) & 1 == 1 }
+
+priv fn state_names(states: u32) -> Vec<str> {
+    let out: Vec<str> = []
+    if has(states, CHECKED) { out.push("checked") }
+    if has(states, EXPANDED) { out.push("expanded") }
+    if has(states, FOCUSED) { out.push("focused") }
+    if has(states, PRESSED) { out.push("pressed") }
+    if has(states, SELECTED) { out.push("selected") }
+    if !has(states, SENSITIVE) { out.push("disabled") }
+    if !has(states, SHOWING) { out.push("off-screen") }
+    out
+}
+
+priv fn mentions(role: str, parts: [str]) -> bool { std.slice.any(parts, { part => role.contains(part) }) }
+
+/// Whether the role is something a person can press or fill.
+pub fn is_control(role: str) -> bool {
+    match role {
+        "text" | "entry" | "link" | "page tab" | "tab" | "switch" | "option" => true
+        _ => mentions(role, ["button", "menu item", "check", "radio", "text box", "password", "combo", "slider", "spin", "toggle", "list item", "tree item"])
+    }
+}
+
+/// Whether the role's text is worth reading. A password field's never is.
+pub fn holds_text(role: str) -> bool {
+    if role.contains("password") { return false }
+    role == "text" || role == "entry" || role == "terminal" || mentions(role, ["text box", "spin", "search"])
+}
+
+priv fn look_at(conn: std.os.Fd, at: desktop.Handle) -> Option<(str, str)> needs { std.sys.Net } fails { desktop.Error } {
+    let bus = start(conn)?
+    let r = ask_all(mut bus, [method(at, ACCESSIBLE, "GetRoleName"), property(at, ACCESSIBLE, "Name")])?
+    if r[0].is_none() { .None } else { .Some((string_in(r[0]), string_in(r[1]))) }
+}
+
+priv fn press_at(conn: std.os.Fd, at: desktop.Handle) needs { std.sys.Net } fails { desktop.Error } {
+    let bus = start(conn)?
+    let actions = if ask_all(mut bus, [method(at, ACTION, "GetActions")])?[0] is .Some(v) { v.items() } else { [] }
+    if actions.is_empty() { fail .Refused("this control can't be pressed by ref; click its position instead") }
+    let index: i32 = 0
+    for i in 0..actions.len() {
+        let name = if actions[i].items().is_empty() { "" } else { actions[i].items()[0].as_str() ?? "" }
+        let plain = std.text.lower(name)
+        if std.slice.any(PRESS_NAMES, { p => plain == p }) { index = i.to_i32(); break }
+    }
+    if ask_all(mut bus, [method(at, ACTION, "DoAction", [.I32(index)])])?[0] != .Some(.Bool(true)) { fail .Refused("the app didn't accept the press") }
+}
+
+priv fn fill_at(conn: std.os.Fd, at: desktop.Handle, text: str) -> bool needs { std.sys.Net } fails { desktop.Error } {
+    let bus = start(conn)?
+    let done = ask_all(mut bus, [method(at, "org.a11y.atspi.EditableText", "SetTextContents", [.Str(text.clone())])])?[0]
+    done == .Some(.Bool(true))
+}
+
+priv fn grab_at(conn: std.os.Fd, at: desktop.Handle) needs { std.sys.Clock, std.sys.Net } fails { desktop.Error } {
+    let bus = start(conn)?
+    let _ = ask_all(mut bus, [method(at, "org.a11y.atspi.Component", "GrabFocus")])?
+    for _ in 0..FOCUS_TRIES {
+        let state = ask_all(mut bus, [method(at, ACCESSIBLE, "GetState")])?[0]
+        let words = if state is .Some(v) { v.items() } else { [] }
+        if !words.is_empty() && has(words[0].as_u32() ?? 0, FOCUSED) { return }
+        std.sys.Clock.sleep(std.time.millis(FOCUS_WAIT_MS))
+    }
+    fail .Refused("this field can't be filled by ref; click it, then use `type`")
+}

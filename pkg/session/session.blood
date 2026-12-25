@@ -1,0 +1,37 @@
+namespace session
+
+const TIMEOUT_MS: i64 = 2000
+const LOGIN: str = "org.freedesktop.login1"
+
+/// Takes both buses' socket paths.
+pub layer Session.Live(system_bus: str, session_bus: str): desktop.Session needs { std.sys.Net, std.sys.Unix, std.tasks.Tasks } {
+    fn locked() -> bool fails { desktop.Error } {
+        // The daemon is a user service, outside any session, so it asks for this user's graphical one.
+        let display = property(system_bus, dbus.Object { to: LOGIN, path: "/org/freedesktop/login1/user/self" }, "$LOGIN.User", "Display")?
+        let parts = display.items()
+        if parts.len() != 2 { fail .Protocol("logind has no graphical session") }
+        let path = parts[1].as_str() ?? ""
+        property(system_bus, dbus.Object { to: LOGIN, path }, "$LOGIN.Session", "LockedHint")?.as_bool() ?? fail .Protocol("logind's LockedHint isn't a bool")
+    }
+    fn notify(title: str, body: str) fails { desktop.Error } {
+        let args: Vec<dbus.Value> = [
+            .Str("bloodbend"), .U32(0), .Str("input-mouse"), .Str(title.clone()), .Str(body.clone())
+            .Array { of: "s", items: [] }, .Array { of: "{sv}", items: [] }, .I32(-1)
+        ]
+        let _ = ask(session_bus, dbus.Call {
+            to: "org.freedesktop.Notifications", path: "/org/freedesktop/Notifications"
+            interface: "org.freedesktop.Notifications", method: "Notify", args
+        })?
+    }
+}
+
+priv fn ask(bus: str, call: dbus.Call) -> Vec<dbus.Value> needs { std.sys.Net, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error } {
+    dbus.call_once(bus, call, std.time.millis(TIMEOUT_MS)) catch { e => fail .Unavailable(e.message()) }
+}
+
+priv fn property(bus: str, of: dbus.Object, interface: str, name: str) -> dbus.Value needs { std.sys.Net, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error } {
+    let reply = ask(bus, dbus.Call.get(of, interface, name))?
+    let inner: Vec<dbus.Value> = if reply.len() == 1 { reply[0].items() } else { [] }
+    if inner.len() != 1 { fail .Protocol("logind's $name is unreadable") }
+    inner[0].clone()
+}

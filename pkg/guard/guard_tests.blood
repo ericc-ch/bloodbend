@@ -1,0 +1,135 @@
+namespace guard
+
+/// Two windows: 1 is focused, 2 is on another workspace unless `both_visible`.
+layer Desk(second_app: str, both_visible: bool): desktop.Windows needs { std.sys.Fs } {
+    fn version() -> str { "fake" }
+    fn list() -> Vec<desktop.Window> { [window(1, "editor", true, true), window(2, second_app, false, both_visible)] }
+    fn focused_output() -> desktop.Output { desktop.Output { name: "X-1", x: 0, y: 0, w: 100, h: 50, scale: 1.0 } }
+    /// Another output lies 200 to the left.
+    fn bounds() -> desktop.Rect { desktop.Rect { x: -200, y: 0, w: 300, h: 50 } }
+    fn focus(id: u64) { note("focus $id") }
+    fn close(id: u64) { note("close $id") }
+    fn launch(command: Vec<str>) { note("launch ${command[0]}") }
+}
+priv fn window(id: u64, app: str, focused: bool, visible: bool) -> desktop.Window {
+    desktop.Window { id, app_id: app.clone(), title: "Title $id", pid: .None, workspace: .Some(id), focused, floating: false, visible }
+}
+/// Writes down what reached the desktop.
+fn note(line: str) needs { std.sys.Fs } {
+    let before = did()
+    let _ = try std.sys.write_text("/did", "$before$line\n")
+}
+fn did() -> str needs { std.sys.Fs } {
+    let text: Option<str> = try std.sys.Fs.read_text("/did")
+    text ?? ""
+}
+
+layer Recorder: desktop.Input needs { std.sys.Fs } {
+    fn click(_desk: desktop.Rect, at: desktop.Point, button: desktop.Button, count: u32) { note("click ${at.x},${at.y} $button $count") }
+    fn drag(_desk: desktop.Rect, from_at: desktop.Point, to_at: desktop.Point) { note("drag ${from_at.x} ${to_at.x}") }
+    fn scroll(_desk: desktop.Rect, _at: desktop.Point, down: i32, right: i32) { note("scroll $down $right") }
+    fn type_text(text: str) { note("type $text") }
+    fn press(keys: str) { note("press $keys") }
+}
+layer NoTree: desktop.Tree needs { std.sys.Fs } {
+    fn read(_of: desktop.Window) -> Vec<desktop.Node> { [] }
+    fn look(_at: desktop.Handle) -> Option<(str, str)> { .None }
+    fn press(at: desktop.Handle) { note("press ${at.path}") }
+    /// `/typed` stands for a Chromium field.
+    fn fill(at: desktop.Handle, text: str) -> bool {
+        if at.path == "/typed" { return false }
+        note("fill ${at.path} $text")
+        true
+    }
+    fn grab(at: desktop.Handle) { note("grab ${at.path}") }
+}
+layer Person(idle: Option<u64>): desktop.Human { fn idle_ms() -> Option<u64> { idle } }
+layer Seat(is_locked: bool): desktop.Session {
+    fn locked() -> bool { is_locked }
+    fn notify(_title: str, _body: str) {}
+}
+fn rules() -> Rules { Rules { apps: ["Bank"], titles: ["private browsing"] } }
+const SPOT: desktop.Point = desktop.Point { x: 5, y: 5 }
+
+test "the focused window gets clicks, text and keys" {
+    provide { std.sys.MemFs, Desk("term", true), Recorder, NoTree, Person(.None), Seat(false), Gate.Live(rules(), "/stop"), Hands.Guarded, std.sys.Clock.Fixed } {
+        Hands.click(1, SPOT, .Left, 2)?
+        Hands.type_text(1, "0123456789012345678901234567")?
+        Hands.press(1, "ctrl+s")?
+        assert did() == "click 205,5 Button.Left 2\ntype 012345678901234567890123\ntype 4567\npress ctrl+s\n"
+    }
+}
+test "a field that can't be set is typed into, but only in the focused window" {
+    provide { std.sys.MemFs, Desk("term", true), Recorder, NoTree, Person(.None), Seat(false), Gate.Live(rules(), "/stop"), Hands.Guarded, std.sys.Clock.Fixed } {
+        let field = desktop.Handle { bus: ":1", path: "/typed" }
+        assert (try Hands.fill_control(2, field, "hi")) is .Err(desktop.Error.Blocked(_))
+        assert (try Hands.fill_control(1, field, "a\nb")) is .Err(desktop.Error.Invalid(_))
+        assert did() == ""
+        Hands.fill_control(1, field, "hi")?
+        Hands.fill_control(1, field, "")?
+        assert did() == "grab /typed\npress ctrl+a\ntype hi\ngrab /typed\npress ctrl+a\npress Delete\n"
+    }
+}
+test "another window, a stop, a lock or a person at the mouse blocks input" {
+    provide { std.sys.MemFs, Desk("term", true), Recorder, NoTree, Person(.Some(5000)), Seat(false), Gate.Live(rules(), "/stop"), Hands.Guarded, std.sys.Clock.Fixed } {
+        assert (try Hands.type_text(2, "x")) is .Err(desktop.Error.Blocked(_))
+        assert (try Hands.press(9, "x")) is .Err(desktop.Error.Refused(_))
+        std.sys.write_text("/stop", "")?
+        assert (try Hands.type_text(1, "x")) is .Err(desktop.Error.Blocked(_))
+        assert (try Hands.launch(["x"])) is .Err(desktop.Error.Blocked(_))
+        assert (try Gate.admit(.Look, 1)) is .Err(desktop.Error.Blocked(_))
+        assert did() == ""
+    }
+    provide { std.sys.MemFs, Desk("term", true), Recorder, NoTree, Person(.None), Seat(true), Gate.Live(rules(), "/stop"), Hands.Guarded, std.sys.Clock.Fixed } {
+        assert (try Hands.press(1, "x")) is .Err(desktop.Error.Blocked(_)) && did() == ""
+    }
+    provide { std.sys.MemFs, Desk("term", true), Recorder, NoTree, Person(.Some(999)), Seat(false), Gate.Live(rules(), "/stop"), Hands.Guarded, std.sys.Clock.Fixed } {
+        assert (try Hands.press(1, "x")) is .Err(desktop.Error.Blocked(_)) && did() == ""
+        // Controls are used without the mouse and keyboard, so they don't get in the person's way.
+        Hands.fill_control(2, desktop.Handle { bus: ":1", path: "/a" }, "hi")?
+        assert did() == "fill /a hi\n"
+    }
+}
+test "a denied window is out of reach, and blocks the mouse while it's on screen" {
+    provide { std.sys.MemFs, Desk("bank", true), Recorder, NoTree, Person(.None), Seat(false), Gate.Live(rules(), "/stop"), Hands.Guarded, std.sys.Clock.Fixed } {
+        assert (try Gate.admit(.Look, 2)) is .Err(desktop.Error.Blocked(_))
+        assert (try Hands.focus(2)) is .Err(desktop.Error.Blocked(_))
+        assert (try Hands.click(1, SPOT, .Left, 1)) is .Err(desktop.Error.Blocked(_))
+        Hands.press(1, "a")?
+        assert did() == "press a\n"
+    }
+    provide { std.sys.MemFs, Desk("bank", false), Recorder, NoTree, Person(.None), Seat(false), Gate.Live(rules(), "/stop"), Hands.Guarded, std.sys.Clock.Fixed } {
+        Hands.click(1, SPOT, .Left, 1)?
+        assert did() == "click 205,5 Button.Left 1\n"
+    }
+}
+test "bad input is refused before anything happens" {
+    provide { std.sys.MemFs, Desk("term", true), Recorder, NoTree, Person(.None), Seat(false), Gate.Live(rules(), "/stop"), Hands.Guarded, std.sys.Clock.Fixed } {
+        assert (try Hands.click(1, desktop.Point { x: 100, y: 5 }, .Left, 1)) is .Err(desktop.Error.Invalid(_))
+        assert (try Hands.drag(1, SPOT, desktop.Point { x: 5, y: -1 })) is .Err(desktop.Error.Invalid(_))
+        assert (try Hands.click(1, SPOT, .Left, 0)) is .Err(desktop.Error.Invalid(_))
+        assert (try Hands.type_text(1, "fine until\u{1b}[here")) is .Err(desktop.Error.Invalid(_))
+        assert did() == ""
+    }
+}
+test "rules ignore case, match whole app ids and parts of titles" {
+    let w = window(1, "BANK", false, true)
+    assert rules().denies(w)
+    assert !rules().denies(window(1, "bankrupt", false, true))
+    assert rules().denies(window(1, "org.keepassxc.KeePassXC", false, true))
+    w.app_id = "firefox"
+    assert !rules().denies(w)
+    w.title = "Inbox (Private Browsing)"
+    assert rules().denies(w)
+}
+test "one lease at a time, for five idle minutes" {
+    let held: Option<Lease> = .None
+    assert (try use_lease(mut held, "", 0)).is_err()
+    take(mut held, "ann", "t1", 0)?
+    assert (try take(mut held, "bob", "t2", 299_999)).is_err()
+    use_lease(mut held, "t1", 299_999)?
+    assert (try use_lease(mut held, "t2", 300_000)).is_err()
+    assert (try use_lease(mut held, "t1", 599_999)).is_err() && held.is_none()
+    take(mut held, "bob", "t2", 600_000)?
+    use_lease(mut held, "t2", 600_001)?
+}

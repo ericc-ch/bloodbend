@@ -12,10 +12,10 @@ priv fn listen(path: str) -> std.os.Fd needs { std.sys.Fs, std.sys.Unix } fails 
 }
 
 /// Serves requests one at a time until SIGINT, SIGTERM or SIGHUP.
-pub fn serve(paths: Paths) needs { desktop.Screen, desktop.Windows, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Signals, std.sys.Stdio, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, std.sys.IoError } {
+pub fn serve(paths: Paths) needs { desktop.Screen, desktop.Session, desktop.Tree, desktop.Windows, guard.Gate, guard.Hands, std.Log, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Random, std.sys.Signals, std.sys.Stdio, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, std.sys.IoError } {
     let signals = std.sys.Signals.open([.Int, .Term, .Hup])?
     defer std.sys.Signals.close(move signals)?
-    if !std.sys.Fs.exists(paths.root)? { std.sys.Fs.create_dir_mode(paths.root, 448)? } // 0700
+    paths.make_root()?
     let lock = std.sys.Fs.try_lock_path(paths.socket())? ?? fail .Invalid("bloodbend is already running")
     defer std.sys.Fs.Lock.release(move lock)
     let listener = listen(paths.socket())?
@@ -29,11 +29,12 @@ pub fn serve(paths: Paths) needs { desktop.Screen, desktop.Windows, std.sys.Cloc
     }
     std.sys.Stdio.eprintln("bloodbend: listening on ${paths.socket()}")
     let events: Vec<std.sys.PollEvent> = []
+    let state = State.new()
     while true {
         let _ = std.sys.Poll.wait(mut poller, mut events, .None)?
         for event in events {
             if event.token.raw == SIGNAL { return }
-            try { answer(listener, paths)? } catch {
+            try { answer(listener, paths, mut state)? } catch {
                 std.sys.IoError { path, kind } => std.sys.Stdio.eprintln("bloodbend: client: $path $kind")
                 std.tasks.Timeout | std.Malformed { .. } => std.sys.Stdio.eprintln("bloodbend: a client left without sending a whole request")
             }
@@ -41,11 +42,11 @@ pub fn serve(paths: Paths) needs { desktop.Screen, desktop.Windows, std.sys.Cloc
     }
 }
 
-priv fn answer(listener: std.os.Fd, paths: Paths) needs { desktop.Screen, desktop.Windows, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Unix, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, std.tasks.Timeout } {
+priv fn answer(listener: std.os.Fd, paths: Paths, mut state: State) needs { desktop.Screen, desktop.Session, desktop.Tree, desktop.Windows, guard.Gate, guard.Hands, std.Log, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Random, std.sys.Unix, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, std.tasks.Timeout } {
     let conn = std.sys.Unix.accept(listener)?
     defer std.sys.Net.close_quiet(move conn)
     let line = with_timeout(std.time.millis(CLIENT_TIMEOUT_MS)) { socket.read_line(conn)? }
-    let response = try { handle(std.json.decode<Request>(line)?, paths) }
+    let response = try { handle(std.json.decode<Request>(line)?, paths, mut state) }
         catch { std.json.Bad { .. } => Response.Failed("the daemon can't read this request; restart it if you upgraded bloodbend") }
     std.sys.Net.send(conn, std.bytes.of_str("${std.json.encode(response)}\n"))?
 }

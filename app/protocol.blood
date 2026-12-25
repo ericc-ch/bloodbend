@@ -1,25 +1,103 @@
 /// What the command and the daemon say to each other: one JSON line each way.
 namespace bloodbend
 
+/// Which lines of a snapshot to answer with.
+@derive(Eq, Show, std.Json)
+pub struct Filter {
+    /// Only lines with this text.
+    pub find: Option<str>
+    /// Only controls the agent can use.
+    pub interactive: bool
+    /// Only what changed since the window's last snapshot, whatever the other two say.
+    pub diff: bool
+}
+
 @derive(Eq, Show, std.Json)
 pub enum Request {
     Status
     Windows
-    /// `path` is absolute. Without one, the daemon picks a file in its own folder.
-    Screenshot { path: Option<str>, area: Option<desktop.Rect> }
+    /// `path` is absolute. Without one, the daemon picks a file in its own folder. `diff` answers
+    /// with only what changed since the last picture.
+    Screenshot { path: Option<str>, area: Option<desktop.Rect>, diff: bool }
+    Snapshot { window: u64, filter: Filter }
+    Wait(Condition)
+    Take { holder: str }
+    Release { lease: str }
+    /// Runs the steps in order and stops at the first that fails. `see` adds pictures of what
+    /// changed on screen.
+    Act { lease: str, steps: Vec<Step>, see: bool }
+    Handoff { lease: str, message: str }
 }
 
 @derive(Eq, Show, std.Json)
-pub struct Status { pub pid: u32, pub compositor: str, pub output: desktop.Output }
+pub struct Condition {
+    pub window: u64
+    /// Until this text shows up in the window.
+    pub text: Option<str>
+    /// Until this text is gone from it.
+    pub gone: Option<str>
+    /// Until the screen stops changing.
+    pub settle: bool = false
+    pub timeout_ms: u64 = 10000
+}
+
+/// One thing to do. In a steps file it's an object such as `{"do":"press","keys":"ctrl+s"}`.
+/// A step without a `window` uses the one from the step before.
+@derive(Eq, Show, std.Json)
+@std.Json(tag: "do", rename_all: "snake_case", deny_unknown_fields)
+pub enum Step {
+    Focus { window: Option<u64> }
+    /// Starts a program and waits for its window, which the next steps then use.
+    Launch { command: Vec<str> }
+    Close { window: Option<u64> }
+    /// Presses a control by its ref from a snapshot.
+    ClickRef { r#ref: str }
+    Click { window: Option<u64>, x: i32, y: i32, button: desktop.Button = desktop.Button.Left, count: u32 = 1 }
+    Fill { r#ref: str, text: str }
+    Type { window: Option<u64>, text: str }
+    Press { window: Option<u64>, keys: str }
+    Scroll { window: Option<u64>, x: i32, y: i32, down: i32 = 0, right: i32 = 0 }
+    Drag { window: Option<u64>, x: i32, y: i32, to_x: i32, to_y: i32 }
+    Wait { window: Option<u64>, text: Option<str>, gone: Option<str>, settle: bool = false, timeout_ms: u64 = 10000 }
+}
+
+@derive(Eq, Show, std.Json)
+pub struct Status {
+    pub pid: u32
+    pub compositor: str
+    pub output: desktop.Output
+    pub locked: bool
+    pub stopped: bool
+    /// Who holds the desktop.
+    pub holder: Option<str>
+}
 
 @derive(Eq, Show, std.Json)
 pub struct Shot { pub path: str, pub w: u32, pub h: u32 }
+
+/// A picture of one part of the screen that changed.
+@derive(Eq, Show, std.Json)
+pub struct Change { pub path: str, pub area: desktop.Rect }
+
+@derive(Eq, Show, std.Json)
+pub struct Report {
+    /// A line for each step that worked.
+    pub done: Vec<str>
+    /// Why the next step didn't. Nothing after it ran.
+    pub failed: Option<str>
+    /// `None` when the request didn't ask to see the changes.
+    pub changes: Option<Vec<Change>>
+}
 
 @derive(Eq, Show, std.Json)
 pub enum Response {
     Status(Status)
     Windows(Vec<desktop.Window>)
     Screenshot(Shot)
+    Changes(Vec<Change>)
+    Text(str)
+    Lease(str)
+    Report(Report)
     Failed(str)
 }
 
@@ -32,3 +110,13 @@ pub fn Paths.from_env() -> Paths needs { std.sys.Env } fails { desktop.Error } {
 }
 pub fn Paths.socket(p: Paths) -> str { "${p.root}/daemon.sock" }
 pub fn Paths.shots(p: Paths) -> str { "${p.root}/shots" }
+/// Exists while the user has the agent stopped.
+/// What `resume` renames the stop file to, so the daemon learns of a stop that came and went
+/// between two requests.
+pub fn Paths.resumed_file(p: Paths) -> str { "${p.root}/resumed" }
+pub fn Paths.stop_file(p: Paths) -> str { "${p.root}/stopped" }
+
+/// Makes the folder, which only this user can open.
+pub fn Paths.make_root(p: Paths) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if !std.sys.Fs.exists(p.root)? { std.sys.Fs.create_dir_mode(p.root, 448)? } // 0700
+}

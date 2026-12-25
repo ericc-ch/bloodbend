@@ -1,0 +1,159 @@
+namespace wayland
+
+const INPUT_TIMEOUT_MS: i64 = 3000
+const NOTCH: i32 = 15
+const DRAG_STEPS: i32 = 12
+const DRAG_STEP_MS: i64 = 12
+
+/// Mouse and keyboard through `zwlr_virtual_pointer_v1` and `zwp_virtual_keyboard_v1`.
+///
+/// niri keeps a key or button held when the program that pressed it dies. So a press and its
+/// release go out in one write, and only `drag`, which has to pause in between, releases on a
+/// separate one.
+pub layer Input.Wlr(path: str): desktop.Input needs { fds.Fds, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Unix, std.tasks.Tasks } {
+    fn click(desk: desktop.Rect, at: desktop.Point, button: desktop.Button, count: u32) fails { desktop.Error } {
+        let conn = dial(path)?
+        defer std.sys.Net.close_quiet(move conn)
+        try { with_timeout(std.time.millis(INPUT_TIMEOUT_MS)) { click_on(conn, desk, at, button, count)? } } catch { std.tasks.Timeout => fail stalled(), e => fail e }
+    }
+    fn drag(desk: desktop.Rect, from_at: desktop.Point, to_at: desktop.Point) fails { desktop.Error } {
+        let conn = dial(path)?
+        defer std.sys.Net.close_quiet(move conn)
+        try { with_timeout(std.time.millis(INPUT_TIMEOUT_MS)) { drag_on(conn, desk, from_at, to_at)? } } catch { std.tasks.Timeout => fail stalled(), e => fail e }
+    }
+    fn scroll(desk: desktop.Rect, at: desktop.Point, down: i32, right: i32) fails { desktop.Error } {
+        let conn = dial(path)?
+        defer std.sys.Net.close_quiet(move conn)
+        try { with_timeout(std.time.millis(INPUT_TIMEOUT_MS)) { scroll_on(conn, desk, at, down, right)? } } catch { std.tasks.Timeout => fail stalled(), e => fail e }
+    }
+    fn type_text(text: str) fails { desktop.Error } {
+        let batches = plan(text)
+        let conn = dial(path)?
+        defer std.sys.Net.close_quiet(move conn)
+        try { with_timeout(std.time.millis(INPUT_TIMEOUT_MS)) { strike(conn, batches)? } } catch { std.tasks.Timeout => fail stalled(), e => fail e }
+    }
+    fn press(keys: str) fails { desktop.Error } {
+        let batches: Vec<Typing> = [Typing { strokes: [parse_keys(keys)?], lent: [] }]
+        let conn = dial(path)?
+        defer std.sys.Net.close_quiet(move conn)
+        try { with_timeout(std.time.millis(INPUT_TIMEOUT_MS)) { strike(conn, batches)? } } catch { std.tasks.Timeout => fail stalled(), e => fail e }
+    }
+}
+
+priv fn stalled() -> desktop.Error { desktop.Error.Unavailable("the compositor didn't take the input in time") }
+
+priv fn millis() -> u32 needs { std.sys.Clock } { (std.sys.Clock.now() / 1_000_000 % 0x1_0000_0000).to_u32() }
+
+/// Requests queued for one write.
+priv struct Batch { out: std.bytes.Bytes }
+priv fn Batch.push(mut b: Batch, object: u32, opcode: u32, words: [u32]) {
+    let args = std.bytes.Bytes.new()
+    for w in words { args.push_u32_le(w) }
+    push_request(mut b.out, object, opcode, args)
+}
+
+/// Creates a virtual mouse that reaches the whole desktop.
+priv fn pointer(mut c: Connection) -> u32 needs { std.sys.Net } fails { desktop.Error } {
+    c.load_globals()?
+    let seat = c.bind(c.find("wl_seat", 1)?, 1)?
+    let manager = c.bind(c.find("zwlr_virtual_pointer_manager_v1", 1)?, 1)?
+    let id = c.new_id()
+    let b = Batch { out: std.bytes.Bytes.new() }
+    b.push(manager, 0, [seat, id])
+    c.send(b.out)?
+    id
+}
+
+priv fn Batch.move_to(mut b: Batch, mouse: u32, desk: desktop.Rect, at: desktop.Point) needs { std.sys.Clock } {
+    b.push(mouse, 1, [millis(), at.x.to_u32(), at.y.to_u32(), desk.w.to_u32(), desk.h.to_u32()])
+    b.push(mouse, 4, [])
+}
+priv fn Batch.button(mut b: Batch, mouse: u32, code: u32, down: bool) needs { std.sys.Clock } {
+    b.push(mouse, 2, [millis(), code, if down { 1 } else { 0 }])
+    b.push(mouse, 4, [])
+}
+priv fn code_of(b: desktop.Button) -> u32 { match b { .Left => 0x110, .Right => 0x111, .Middle => 0x112 } }
+
+priv fn click_on(conn: std.os.Fd, desk: desktop.Rect, at: desktop.Point, button: desktop.Button, count: u32) needs { std.sys.Clock, std.sys.Net } fails { desktop.Error } {
+    let c = Connection.new(conn)
+    let mouse = pointer(mut c)?
+    let b = Batch { out: std.bytes.Bytes.new() }
+    b.move_to(mouse, desk, at)
+    for _ in 0..count { b.button(mouse, code_of(button), true); b.button(mouse, code_of(button), false) }
+    c.send(b.out)?
+    let _ = c.sync()?
+}
+
+priv fn drag_on(conn: std.os.Fd, desk: desktop.Rect, from_at: desktop.Point, to_at: desktop.Point) needs { std.sys.Clock, std.sys.Net } fails { desktop.Error } {
+    let c = Connection.new(conn)
+    let mouse = pointer(mut c)?
+    let grab = Batch { out: std.bytes.Bytes.new() }
+    grab.move_to(mouse, desk, from_at)
+    grab.button(mouse, code_of(.Left), true)
+    c.send(grab.out)?
+    let drop = Batch { out: std.bytes.Bytes.new() }
+    drop.button(mouse, code_of(.Left), false)
+    errdefer c.send(drop.out) ?? ()
+    for i in 1..DRAG_STEPS + 1 {
+        std.sys.Clock.sleep(std.time.millis(DRAG_STEP_MS))
+        let step = Batch { out: std.bytes.Bytes.new() }
+        step.move_to(mouse, desk, desktop.Point { x: from_at.x + (to_at.x - from_at.x) * i / DRAG_STEPS, y: from_at.y + (to_at.y - from_at.y) * i / DRAG_STEPS })
+        c.send(step.out)?
+    }
+    std.sys.Clock.sleep(std.time.millis(DRAG_STEP_MS))
+    c.send(drop.out)?
+    let _ = c.sync()?
+}
+
+priv fn scroll_on(conn: std.os.Fd, desk: desktop.Rect, at: desktop.Point, down: i32, right: i32) needs { std.sys.Clock, std.sys.Net } fails { desktop.Error } {
+    let c = Connection.new(conn)
+    let mouse = pointer(mut c)?
+    let b = Batch { out: std.bytes.Bytes.new() }
+    b.move_to(mouse, desk, at)
+    for (axis, notches) in [(0u32, down), (1u32, right)] {
+        let step: i32 = if notches < 0 { -1 } else { 1 }
+        for _ in 0..notches * step {
+            // niri ignores a wheel source that comes before the step it belongs to. Distances are
+            // 24.8 fixed point.
+            b.push(mouse, 7, [millis(), axis, (step * NOTCH * 256).to_u32(), step.to_u32()])
+            b.push(mouse, 5, [0])
+            b.push(mouse, 4, [])
+        }
+    }
+    c.send(b.out)?
+    let _ = c.sync()?
+}
+
+/// Presses and releases every stroke, on a virtual keyboard of its own.
+priv fn strike(conn: std.os.Fd, batches: Vec<Typing>) needs { fds.Fds, std.sys.Clock, std.sys.Fs, std.sys.Net } fails { desktop.Error } {
+    let c = Connection.new(conn)
+    c.load_globals()?
+    let seat = c.bind(c.find("wl_seat", 1)?, 1)?
+    let manager = c.bind(c.find("zwp_virtual_keyboard_manager_v1", 1)?, 1)?
+    let board = c.new_id()
+    let made = Batch { out: std.bytes.Bytes.new() }
+    made.push(manager, 0, [seat, board])
+    c.send(made.out)?
+    for one in batches {
+        c.give_keymap(board, keymap(one.lent))?
+        let b = Batch { out: std.bytes.Bytes.new() }
+        for s in one.strokes {
+            b.push(board, 2, [s.modifiers, 0, 0, 0])
+            b.push(board, 1, [millis(), s.key, 1])
+            b.push(board, 1, [millis(), s.key, 0])
+        }
+        b.push(board, 2, [0, 0, 0, 0])
+        c.send(b.out)?
+        let _ = c.sync()?
+    }
+}
+
+priv fn Connection.give_keymap(c: Connection, board: u32, text: str) needs { fds.Fds, std.sys.Fs } fails { desktop.Error } {
+    let bytes = std.bytes.of_str("$text\0")
+    let memory = fds.Fds.memory(bytes.len()) catch { std.sys.IoError { kind, .. } => fail .Refused("keymap memory: $kind") }
+    defer std.sys.Fs.close_quiet(move memory)
+    std.sys.Fs.write_all(memory, bytes) catch { _ => fail .Refused("keymap memory can't be written") }
+    let args = std.bytes.Bytes.new()
+    for v in [1u32, bytes.len().to_u32()] { args.push_u32_le(v) }
+    c.request_with(board, 0, args, memory)?
+}

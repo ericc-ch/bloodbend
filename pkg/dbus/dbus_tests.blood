@@ -1,0 +1,47 @@
+namespace dbus
+
+fn round(v: Value) -> Value fails { std.Malformed } {
+    let out = std.bytes.Bytes.new()
+    v.push(mut out)
+    let r = std.bytes.Reader.new(out)
+    let back = read_all(v.signature(), mut r)?
+    assert back.len() == 1 && r.is_empty()
+    back[0].clone()
+}
+
+test "values survive a round trip, whatever their alignment" {
+    let nested: Value = .Array { of: "(yv)", items: [
+        .Struct([.Byte(1), .Variant([.Str("a")])])
+        .Struct([.Byte(2), .Variant([.Array { of: "u", items: [.U32(7), .U32(8)] }])])
+    ] }
+    let empty: Value = .Array { of: "t", items: [] }
+    for v in [nested, empty, Value.F64(1.5), Value.I32(-3), Value.Struct([.Bool(true), .U64(9), .Str("é")])] { assert round(v)? == v }
+}
+
+test "cut or lying bytes are refused, never a crash" {
+    let out = std.bytes.Bytes.new()
+    let v: Value = .Array { of: "(yv)", items: [.Struct([.Byte(1), .Variant([.Str("hello")])])] }
+    v.push(mut out)
+    for cut in 0..out.len() {
+        let r = std.bytes.Reader.new(out.view_of()[0..cut])
+        assert (try read_all("a(yv)", mut r)).is_err()
+    }
+    for at in 0..out.len() {
+        for x in [0u8, 1, 40, 97, 118, 255] {
+            let bad = out.view_of().to_vec()
+            bad[at] = x
+            let r = std.bytes.Reader.new(bad)
+            let _ = try read_all("a(yv)", mut r)
+        }
+    }
+    for sig in ["(", "a", "(s", "zz", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaay"] {
+        let r = std.bytes.Reader.new(out)
+        assert (try read_all(sig, mut r)).is_err()
+    }
+}
+
+test "a bus address gives its socket path" {
+    assert socket_path("unix:path=/run/user/1000/bus,guid=ab")? == "/run/user/1000/bus"
+    assert socket_path("tcp:host=x;unix:guid=1,path=/b")? == "/b"
+    assert (try socket_path("unix:abstract=/tmp/x")).is_err()
+}

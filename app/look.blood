@@ -1,0 +1,126 @@
+namespace bloodbend
+
+/// Pictures live in memory under `$XDG_RUNTIME_DIR`, so only the newest are kept.
+const KEPT_SHOTS: u64 = 20
+const SETTLE_STEP_MS: i64 = 60
+const TREE_STEP_MS: i64 = 250
+/// How long to wait for the screen to rest before showing what changed.
+const SEE_MS: u64 = 3000
+const MAX_WAIT_MS: u64 = 60_000
+
+pub fn now_ms() -> u64 needs { std.sys.Clock } { std.sys.Clock.now() / 1_000_000 }
+
+/// The whole focused output, one pixel for each unit that clicks and regions count in.
+pub fn take_frame() -> image.Image needs { desktop.Screen, desktop.Windows } fails { desktop.Error, image.Error } {
+    let on = desktop.Windows.focused_output()?
+    let picture = desktop.Screen.capture(on.name, .None)?
+    if picture.w == on.w.to_u32() && picture.h == on.h.to_u32() { return picture }
+    image.resize(picture, on.w.to_u32(), on.h.to_u32())?
+}
+
+pub fn screenshot(path: Option<str>, area: Option<desktop.Rect>, diff: bool, paths: Paths, mut state: State) -> Response needs { desktop.Screen, desktop.Windows, std.sys.Clock, std.sys.Fs } fails { desktop.Error, image.Error, std.sys.IoError } {
+    if area is .Some(a) {
+        if diff { fail .Invalid("use either --region or --diff") }
+        let on = desktop.Windows.focused_output()?
+        check_area(a, on)?
+        // Straight from the screen, so a region keeps every pixel of a scaled output.
+        return .Screenshot(save(desktop.Screen.capture(on.name, area)?, path, paths)?)
+    }
+    let frame = take_frame()?
+    let before = state.seen.clone()
+    state.seen = .Some(frame.clone())
+    if diff && before is .Some(b) && b.w == frame.w && b.h == frame.h { return .Changes(save_changes(b, frame, paths)?) }
+    .Screenshot(save(frame, path, paths)?)
+}
+
+priv fn check_area(a: desktop.Rect, output: desktop.Output) fails { desktop.Error } {
+    // Compared by subtraction, because `x + w` can overflow.
+    let inside = a.x >= 0 && a.y >= 0 && a.w > 0 && a.h > 0
+        && a.x < output.w && a.y < output.h && a.w <= output.w - a.x && a.h <= output.h - a.y
+    if !inside { fail .Invalid("region ${a.x},${a.y},${a.w},${a.h} is outside ${output.name} (${output.w}x${output.h})") }
+}
+
+priv fn save(picture: image.Image, path: Option<str>, paths: Paths) -> Shot needs { std.sys.Clock, std.sys.Fs } fails { image.Error, std.sys.IoError } {
+    let png = image.png_encode(picture)?
+    let target = if path is .Some(p) { p.clone() } else { "" }
+    if target.is_empty() {
+        std.sys.Fs.make_dir_all(paths.shots())?
+        // Fixed-width names, so sorting by name sorts by time.
+        target = "${paths.shots()}/${std.sys.Clock.wall().ns}.png"
+    }
+    std.sys.Fs.write_atomic(target, png)?
+    if path.is_none() { prune(paths.shots())? }
+    Shot { path: target, w: picture.w, h: picture.h }
+}
+
+priv fn prune(dir: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let names: Vec<str> = []
+    for entry in std.sys.Fs.list(dir)? { if entry.name.ends_with(".png") { names.push(entry.name.clone()) } }
+    if names.len() <= KEPT_SHOTS { return }
+    names.sort()
+    for i in 0..names.len() - KEPT_SHOTS { std.sys.Fs.remove("$dir/${names[i]}")? }
+}
+
+/// Saves a picture of each part of `after` that differs from `before`.
+priv fn save_changes(before: image.Image, after: image.Image, paths: Paths) -> Vec<Change> needs { std.sys.Clock, std.sys.Fs } fails { image.Error, std.sys.IoError } {
+    let out: Vec<Change> = []
+    for area in changed_areas(before, after) { out.push(Change { path: save(crop(after, area), .None, paths)?.path, area }) }
+    out
+}
+
+/// Waits for the screen to rest, then saves what changed since `before`. A screen that never rests,
+/// such as a video, is shown as it is after three seconds.
+pub fn see_changes(before: image.Image, paths: Paths, mut state: State) -> Vec<Change> needs { desktop.Screen, desktop.Windows, std.sys.Clock, std.sys.Fs } fails { desktop.Error, image.Error, std.sys.IoError } {
+    let after = settle(now_ms() + SEE_MS)?.frame
+    state.seen = .Some(after.clone())
+    if after.w != before.w || after.h != before.h { fail .Refused("the focus moved to another output, so there is nothing to compare; take a screenshot") }
+    save_changes(before, after, paths)?
+}
+
+priv struct Settled { frame: image.Image, rested: bool }
+
+/// Captures until three pictures in a row match, or until `deadline_ms`.
+priv fn settle(deadline_ms: u64) -> Settled needs { desktop.Screen, desktop.Windows, std.sys.Clock } fails { desktop.Error, image.Error } {
+    let last = take_frame()?
+    let still: u64 = 0
+    while still < 2 {
+        if now_ms() >= deadline_ms { return Settled { frame: move last, rested: false } }
+        std.sys.Clock.sleep(std.time.millis(SETTLE_STEP_MS))
+        let next = take_frame()?
+        still = if next.w == last.w && next.h == last.h && at_rest(last, next)? { still + 1 } else { 0 }
+        last = move next
+    }
+    Settled { frame: move last, rested: true }
+}
+
+pub fn snapshot(window: u64, filter: Filter, mut state: State) -> str needs { desktop.Tree, guard.Gate } fails { desktop.Error } {
+    let target = guard.Gate.admit(.Look, window)?
+    let text = state.outlines.write(window, desktop.Tree.read(target)?, filter)
+    if text.is_empty() { "nothing matches\n" } else { text }
+}
+
+/// Waits for the condition, and fails when it doesn't come true in time.
+pub fn wait_for(c: Condition) -> str needs { desktop.Screen, desktop.Tree, desktop.Windows, guard.Gate, std.sys.Clock } fails { desktop.Error, image.Error } {
+    if c.timeout_ms > MAX_WAIT_MS { fail .Invalid("wait at most 60 seconds") }
+    match (c.text.is_some(), c.gone.is_some(), c.settle) {
+        (true, false, false) | (false, true, false) | (false, false, true) => {}
+        _ => fail .Invalid("wait for one of: a text, a text to be gone, or the screen to settle")
+    }
+    let started = now_ms()
+    let deadline = started + c.timeout_ms
+    if c.settle {
+        if !settle(deadline)?.rested { fail .Refused("the screen was still changing after ${c.timeout_ms} ms") }
+        return "the screen is still"
+    }
+    let sought = c.text ?? c.gone ?? ""
+    let wanted = std.text.lower(sought)
+    loop {
+        // Asked again each time, so that stop and the deny list also end a wait.
+        let target = guard.Gate.admit(.Look, c.window)?
+        let there = std.text.lower(target.title).contains(wanted)
+            || std.slice.any(desktop.Tree.read(target)?, { n => std.text.lower(n.name).contains(wanted) || std.text.lower(n.text).contains(wanted) })
+        if there == c.text.is_some() { break "waited ${now_ms() - started} ms" }
+        if now_ms() >= deadline { fail .Refused(if c.text.is_some() { "\"$sought\" didn't show up in ${c.timeout_ms} ms" } else { "\"$sought\" was still there after ${c.timeout_ms} ms" }) }
+        std.sys.Clock.sleep(std.time.millis(TREE_STEP_MS))
+    }
+}

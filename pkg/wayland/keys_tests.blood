@@ -1,0 +1,27 @@
+namespace wayland
+
+test "US characters use their own keys, with Shift when needed" {
+    let t = plan("aA1! \n~")
+    assert t.len() == 1 && t[0].lent.is_empty()
+    assert t[0].strokes == [
+        Stroke { key: 30, modifiers: 0 }, Stroke { key: 30, modifiers: SHIFT }, Stroke { key: 2, modifiers: 0 }, Stroke { key: 2, modifiers: SHIFT }
+        Stroke { key: 57, modifiers: 0 }, Stroke { key: 28, modifiers: 0 }, Stroke { key: 41, modifiers: SHIFT }
+    ]
+}
+test "other characters borrow spare keys, twelve at a time" {
+    let t = plan("é😀é")
+    assert t.len() == 1 && t[0].lent == [0xE9, 0x1F600]
+    assert t[0].strokes.map { s => s.key } == [183, 184, 183]
+    assert keymap(t[0].lent).contains("<FK14> { [ U1F600 ] }")
+    let many = plan("αβγδεζηθικλμν")
+    assert many.len() == 2 && many[0].lent.len() == 12 && many[1].lent.len() == 1
+    assert plan("").is_empty()
+}
+test "key combinations" {
+    assert parse_keys("ctrl+shift+T")? == Stroke { key: 20, modifiers: CTRL | SHIFT }
+    assert parse_keys("Enter")? == Stroke { key: 28, modifiers: 0 }
+    assert parse_keys("alt+F4")? == Stroke { key: 62, modifiers: ALT }
+    assert parse_keys("T")? == Stroke { key: 20, modifiers: SHIFT }
+    assert parse_keys("ctrl+plus")? == Stroke { key: 13, modifiers: CTRL | SHIFT }
+    for bad in ["", "ctrl+", "hyper+a", "nope", "é", "ctrl+ab"] { assert (try parse_keys(bad)).is_err() }
+}

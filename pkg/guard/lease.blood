@@ -1,0 +1,24 @@
+namespace guard
+
+/// A lease that isn't used for this long is over.
+const LEASE_IDLE_MS: u64 = 300_000
+
+/// One agent's turn at the desktop.
+@derive(Eq, Show)
+pub struct Lease { pub holder: str, pub token: str, pub used_ms: u64 }
+
+pub fn Lease.live(l: Lease, now_ms: u64) -> bool { now_ms.saturating_sub(l.used_ms) < LEASE_IDLE_MS }
+
+/// Gives the desktop to `holder`, unless someone else still has it.
+pub fn take(mut held: Option<Lease>, holder: str, token: str, now_ms: u64) fails { desktop.Error } {
+    if held is .Some(l) && l.live(now_ms) { fail .Blocked("${l.holder} is using the desktop; it ends 5 minutes after their last action") }
+    held = .Some(Lease { holder: holder.clone(), token: token.clone(), used_ms: now_ms })
+}
+
+/// Confirms that `token` holds the desktop, and starts its five minutes again.
+pub fn use_lease(mut held: Option<Lease>, token: str, now_ms: u64) fails { desktop.Error } {
+    let .Some(l) = held.clone() else { fail .Blocked("this needs a lease: ask the user, then run `bloodbend take NAME`") }
+    if l.token != token { fail .Blocked("that lease isn't the current one, which belongs to ${l.holder}") }
+    if !l.live(now_ms) { held = .None; fail .Blocked("the lease ran out after 5 idle minutes; ask the user, then take a new one") }
+    held = .Some(Lease { used_ms: now_ms, ..l })
+}

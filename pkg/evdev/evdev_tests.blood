@@ -1,0 +1,17 @@
+namespace evdev
+
+fn event(secs: u8, kind: u8) -> Vec<u8> {
+    let b: Vec<u8> = Vec.filled<u8>(24, 0)
+    b[0] = secs
+    b[16] = kind
+    b
+}
+test "only keys, buttons and movement count as use" {
+    let all = event(5, 1)
+    all.push_bytes(event(7, 2))
+    all.push_bytes(event(9, 0))
+    all.push_bytes(event(11, 4))
+    assert newest_use(all) == .Some(7_000_000_000)
+    assert newest_use(event(3, 0)) is .None
+    assert newest_use([]) is .None
+}

@@ -1,22 +1,30 @@
 namespace niri
 
 layer Ipc.Fixed(reply: str): Ipc { fn ask(_request: str) -> str { reply.clone() } }
+/// Answers `Workspaces` with one active and one hidden workspace, and anything else with `windows`.
+layer Ipc.Desk(windows: str): Ipc {
+    fn ask(request: str) -> str {
+        if !request.contains("Workspaces") { return windows.clone() }
+        "{\"Ok\":{\"Workspaces\":[{\"id\":1,\"is_active\":true},{\"id\":2,\"is_active\":false}]}}"
+    }
+}
 
 test "windows keep their id, workspace and flags, and unknown fields are ignored" {
     let reply = """
         {"Ok":{"Windows":[{"id":3,"title":"A \\"b\\"","app_id":"helium","pid":13611,"workspace_id":1,"is_focused":true,"is_floating":false,"is_urgent":false,"layout":{"tile_pos_in_workspace_view":null}},{"id":4,"title":null,"app_id":null,"pid":null,"workspace_id":null,"is_focused":false,"is_floating":true}]}}
         """
-    provide { Ipc.Fixed(reply), Windows.Niri } {
+    provide { Ipc.Desk(reply), Windows.Niri } {
         let w = desktop.Windows.list()?
         assert w.len() == 2
         assert w[0].id == 3 && w[0].title == "A \"b\"" && w[0].focused && w[0].workspace == .Some(1)
         assert w[1].app_id == "" && w[1].pid.is_none() && w[1].floating
+        assert w[0].visible && !w[1].visible
     }
 }
 
 test "niri's own error comes back as Refused" {
     provide { Ipc.Fixed("{\"Err\":\"nope\"}"), Windows.Niri } {
-        assert (try desktop.Windows.version()) is .Err(desktop.Error.Refused("nope"))
+        assert (try desktop.Windows.version()) is .Err(desktop.Error.Refused("niri: nope"))
     }
 }
 
@@ -25,4 +33,9 @@ test "junk and a missing output are errors, not crashes" {
     provide { Ipc.Fixed("{\"Ok\":{\"FocusedOutput\":null}}"), Windows.Niri } {
         assert (try desktop.Windows.focused_output()) is .Err(desktop.Error.Refused(_))
     }
+}
+
+test "the desktop reaches around every output that's on" {
+    let reply = "{\"Ok\":{\"Outputs\":{\"A\":{\"name\":\"A\",\"logical\":{\"x\":-1080,\"y\":-100,\"width\":1080,\"height\":1920,\"scale\":1.0,\"transform\":\"90\"}},\"B\":{\"name\":\"B\",\"logical\":{\"x\":0,\"y\":0,\"width\":1920,\"height\":1080,\"scale\":1.0}},\"C\":{\"name\":\"C\",\"logical\":null}}}}"
+    provide { Ipc.Fixed(reply), Windows.Niri } { assert desktop.Windows.bounds()? == desktop.Rect { x: -1080, y: -100, w: 3000, h: 1920 } }
 }

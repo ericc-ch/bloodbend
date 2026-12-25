@@ -1,0 +1,2 @@
+/// `session`: the lock state from logind, and desktop notifications.
+Package { name: "session", caps: [], deps: [Dep { name: "dbus" }, Dep { name: "desktop" }] }

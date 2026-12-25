@@ -1,6 +1,7 @@
 namespace wayland
 
 const TIMEOUT_MS: i64 = 2000
+const OUTPUT_GEOMETRY: u32 = 0
 const OUTPUT_NAME: u32 = 4
 const FRAME_BUFFER: u32 = 0
 const FRAME_FLAGS: u32 = 1
@@ -17,7 +18,7 @@ pub struct Layout { pub format: u32, pub w: u32, pub h: u32, pub stride: u32 }
 /// Takes the socket's path, because Blood 0.0.23 refuses `with_timeout` in a layer that needs `Env`.
 pub layer Screen.Wlr(path: str): desktop.Screen needs { fds.Fds, std.sys.Fs, std.sys.Net, std.sys.Unix, std.tasks.Tasks } {
     fn capture(output: str, area: Option<desktop.Rect>) -> image.Image fails { desktop.Error } {
-        let conn = try { std.sys.Unix.connect(path)? } catch { std.sys.IoError { kind, .. } => fail .Unavailable("$path: $kind") }
+        let conn = dial(path)?
         defer std.sys.Net.close_quiet(move conn)
         try { with_timeout(std.time.millis(TIMEOUT_MS)) { capture_on(conn, output, area)? } } catch {
             std.tasks.Timeout => fail .Unavailable("the compositor didn't finish the capture in time")
@@ -35,7 +36,7 @@ priv fn capture_on(conn: std.os.Fd, output: str, area: Option<desktop.Rect>) -> 
 
     let frame = c.new_id()
     let args = std.bytes.Bytes.new()
-    for v in [frame, 0, target] { args.push_u32_le(v) }
+    for v in [frame, 0, target.id] { args.push_u32_le(v) }
     if area is .Some(r) {
         for v in [r.x, r.y, r.w, r.h] { args.push_u32_le(v.to_u32()) }
     }
@@ -80,21 +81,66 @@ priv fn capture_on(conn: std.os.Fd, output: str, area: Option<desktop.Rect>) -> 
     }
     let pixels = try { std.sys.Fs.read_exact_at(memory, 0, bytes)? }
         catch { _ => fail .Refused("capture memory can't be read") }
-    to_image(pixels, layout, flipped)?
+    upright(to_image(pixels, layout, flipped)?, target.transform)
 }
 
+/// A bound `wl_output`, and how the compositor turns pictures for it: a `wl_output.transform`.
+@derive(Copy)
+pub struct Target { pub id: u32, pub transform: u32 }
+
 /// Binds every output, and returns the one with this name.
-priv fn Connection.find_output(mut c: Connection, name: str) -> u32 needs { std.sys.Net } fails { desktop.Error } {
-    let bound: Vec<u32> = []
+priv fn Connection.find_output(mut c: Connection, name: str) -> Target needs { std.sys.Net } fails { desktop.Error } {
+    let bound: Vec<Target> = []
     let globals = c.globals.clone()
-    for g in globals { if g.interface == "wl_output" && g.version >= 4 { bound.push(c.bind(g, 4)?) } }
+    for g in globals { if g.interface == "wl_output" && g.version >= 4 { bound.push(Target { id: c.bind(g, 4)?, transform: 0 }) } }
+    let found: Option<u32> = .None
     for event in c.sync()? {
-        if event.opcode != OUTPUT_NAME || !bound.contains(event.object) { continue }
-        let r = std.bytes.Reader.new(event.body)
-        let found = try { read_string(mut r)? } catch { std.Malformed { .. } => fail .Protocol("bad output name") }
-        if found == name { return event.object }
+        for i in 0..bound.len() {
+            if bound[i].id != event.object { continue }
+            try {
+                if event.opcode == OUTPUT_GEOMETRY { bound[i].transform = read_transform(event)? }
+                if event.opcode == OUTPUT_NAME {
+                    let r = std.bytes.Reader.new(event.body)
+                    if read_string(mut r)? == name { found = .Some(event.object) }
+                }
+            } catch { std.Malformed { .. } => fail .Protocol("bad output description") }
+        }
     }
+    for t in bound { if found == .Some(t.id) { return t } }
     fail .Refused("no output named $name")
+}
+
+/// The last field of `wl_output.geometry`.
+priv fn read_transform(event: Event) -> u32 fails { std.Malformed } {
+    let r = std.bytes.Reader.new(event.body)
+    for _ in 0..5 { let _ = read_u32_le(mut r)? }
+    for _ in 0..2 { let _ = read_string(mut r)? }
+    read_u32_le(mut r)?
+}
+
+/// Turns a picture from the way the output scans it to the way the user sees it.
+pub fn upright(raw: image.Image, transform: u32) -> image.Image {
+    if transform == 0 { return raw.clone() }
+    let rw = raw.w.to_u64()
+    let rh = raw.h.to_u64()
+    let (w, h) = if transform % 2 == 1 { (rh, rw) } else { (rw, rh) }
+    let out: Vec<u8> = Vec.with_capacity<u8>(w * h * 4)
+    for y in 0..h {
+        for x in 0..w {
+            let (sx, sy) = match transform {
+                1 => (y, w - 1 - x)
+                2 => (w - 1 - x, h - 1 - y)
+                3 => (h - 1 - y, x)
+                4 => (w - 1 - x, y)
+                5 => (y, x)
+                6 => (x, h - 1 - y)
+                _ => (h - 1 - y, w - 1 - x)
+            }
+            let from = (sy * rw + sx) * 4
+            out.push_bytes(raw.pixels.view_of()[from..from + 4])
+        }
+    }
+    image.Image { w: w.to_u32(), h: h.to_u32(), pixels: move out }
 }
 
 priv fn parse_layout(event: Event) -> Layout fails { desktop.Error } {

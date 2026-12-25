@@ -59,3 +59,24 @@ test "an unknown format or a short buffer is refused" {
     assert (try to_image(raw, Layout { format: 5, w: 1, h: 1, stride: 4 }, false)).is_err()
     assert (try to_image(raw, Layout { format: 1, w: 1, h: 2, stride: 4 }, false)).is_err()
 }
+
+/// The red bytes of a picture whose raw pixels are 1 2 3 over 4 5 6.
+fn turned(transform: u32) -> Vec<u8> {
+    let raw: Vec<u8> = []
+    for n in 1..7u8 { raw.push_bytes([n, 0, 0, 255]) }
+    let out = upright(image.Image { w: 3, h: 2, pixels: move raw }, transform)
+    let reds: Vec<u8> = [out.w.to_u8()]
+    for i in 0..6u64 { reds.push(out.pixels[i * 4]) }
+    reds
+}
+test "turned and mirrored outputs come out upright" {
+    // Each starts with the picture's width.
+    assert turned(0) == [3, 1, 2, 3, 4, 5, 6]
+    assert turned(1) == [2, 4, 1, 5, 2, 6, 3]
+    assert turned(2) == [3, 6, 5, 4, 3, 2, 1]
+    assert turned(3) == [2, 3, 6, 2, 5, 1, 4]
+    assert turned(4) == [3, 3, 2, 1, 6, 5, 4]
+    assert turned(5) == [2, 1, 4, 2, 5, 3, 6]
+    assert turned(6) == [3, 4, 5, 6, 1, 2, 3]
+    assert turned(7) == [2, 6, 3, 5, 2, 4, 1]
+}

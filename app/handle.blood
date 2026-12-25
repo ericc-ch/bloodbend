@@ -1,56 +1,83 @@
 namespace bloodbend
 
-/// Pictures live in memory under `$XDG_RUNTIME_DIR`, so only the newest are kept.
-const KEPT_SHOTS: u64 = 20
+/// What the daemon remembers between requests.
+pub struct State {
+    pub held: Option<guard.Lease>
+    /// The last whole picture an agent got, which `--diff` compares with.
+    pub seen: Option<image.Image>
+    pub outlines: Outlines
+}
+
+pub fn State.new() -> State { State { held: .None, seen: .None, outlines: Outlines.new() } }
 
 /// Answers one request. Every failure becomes `Failed`, so it can't stop the daemon.
-pub fn handle(request: Request, paths: Paths) -> Response needs { desktop.Screen, desktop.Windows, std.sys.Clock, std.sys.Fs, std.sys.Process } {
-    try {
-        match request {
-            .Status => .Status(Status {
-                pid: std.sys.Process.pid()
-                compositor: desktop.Windows.version()?
-                output: desktop.Windows.focused_output()?
-            })
-            .Windows => .Windows(desktop.Windows.list()?)
-            .Screenshot { path, area } => .Screenshot(screenshot(path, area, paths)?)
-        }
-    } catch {
+pub fn handle(request: Request, paths: Paths, mut state: State) -> Response needs { desktop.Screen, desktop.Session, desktop.Tree, desktop.Windows, guard.Gate, guard.Hands, std.Log, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random } {
+    try { answer_to(request, paths, mut state)? } catch {
         std.sys.IoError { path, kind } => .Failed("$path: $kind")
         image.Error.Malformed | image.Error.Unsupported | image.Error.PixelLimit { .. } => .Failed("the picture can't be encoded")
         e => .Failed(e.message())
     }
 }
 
-priv fn screenshot(path: Option<str>, area: Option<desktop.Rect>, paths: Paths) -> Shot needs { desktop.Screen, desktop.Windows, std.sys.Clock, std.sys.Fs } fails { desktop.Error, image.Error, std.sys.IoError } {
-    let output = desktop.Windows.focused_output()?
-    if area is .Some(a) { check_area(a, output)? }
-    let picture = desktop.Screen.capture(output.name, area)?
-    let png = image.png_encode(picture)?
-    let target = match path {
-        .Some(p) => p.clone()
-        .None => {
-            std.sys.Fs.make_dir_all(paths.shots())?
-            // Fixed-width names, so sorting by name sorts by time.
-            "${paths.shots()}/${std.sys.Clock.wall().ns}.png"
+priv fn answer_to(request: Request, paths: Paths, mut state: State) -> Response needs { desktop.Screen, desktop.Session, desktop.Tree, desktop.Windows, guard.Gate, guard.Hands, std.Log, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random } fails { desktop.Error, image.Error, std.sys.IoError } {
+    let stopped = std.sys.Fs.exists(paths.stop_file())?
+    let resumed = std.sys.Fs.exists(paths.resumed_file())?
+    // Stop ends the lease, so after `resume` the agent has to ask again.
+    if stopped || resumed { state.held = .None }
+    if resumed { std.sys.Fs.remove(paths.resumed_file())? }
+    match request {
+        .Status => .Status(Status {
+            pid: std.sys.Process.pid()
+            compositor: desktop.Windows.version()?
+            output: desktop.Windows.focused_output()?
+            locked: desktop.Session.locked()?
+            stopped
+            holder: if state.held is .Some(l) && l.live(now_ms()) { .Some(l.holder.clone()) } else { .None }
+        })
+        .Windows => .Windows(desktop.Windows.list()?)
+        .Screenshot { path, area, diff } => screenshot(path, area, diff, paths, mut state)?
+        .Snapshot { window, filter } => .Text(snapshot(window, filter, mut state)?)
+        .Wait(condition) => .Text("${wait_for(condition)?}\n")
+        .Take { holder } => {
+            guard.Gate.open()?
+            let token = new_token()?
+            guard.take(mut state.held, holder, token, now_ms())?
+            std.Log.info("lease taken", [.Str("by", holder)])
+            tell("$holder is using your desktop", "To end it, press your stop key or run: bloodbend stop")
+            .Lease(token)
+        }
+        .Release { lease } => {
+            guard.use_lease(mut state.held, lease, now_ms())?
+            state.held = .None
+            std.Log.info("lease released", [])
+            .Text("released\n")
+        }
+        .Act { lease, steps, see } => {
+            // Stop ended the lease, and is the better reason to give.
+            guard.Gate.open()?
+            guard.use_lease(mut state.held, lease, now_ms())?
+            let report = act(steps, see, paths, mut state)?
+            // The five minutes count from the end of the work.
+            if state.held.is_some() { guard.use_lease(mut state.held, lease, now_ms())? }
+            .Report(report)
+        }
+        .Handoff { lease, message } => {
+            guard.use_lease(mut state.held, lease, now_ms())?
+            let holder = if state.held is .Some(l) { l.holder.clone() } else { "The agent" }
+            state.held = .None
+            std.Log.info("handed off", [])
+            tell("$holder needs you", message)
+            .Text("handed the desktop to the user; tell them in the chat too, and take a new lease once they say they're done\n")
         }
     }
-    std.sys.Fs.write_atomic(target, png)?
-    if path.is_none() { prune(paths.shots())? }
-    Shot { path: target, w: picture.w, h: picture.h }
 }
 
-priv fn check_area(a: desktop.Rect, output: desktop.Output) fails { desktop.Error } {
-    // Compared by subtraction, because `x + w` can overflow.
-    let inside = a.x >= 0 && a.y >= 0 && a.w > 0 && a.h > 0
-        && a.x < output.w && a.y < output.h && a.w <= output.w - a.x && a.h <= output.h - a.y
-    if !inside { fail .Invalid("region ${a.x},${a.y},${a.w},${a.h} is outside ${output.name} (${output.w}x${output.h})") }
+priv fn new_token() -> str needs { std.sys.Random } fails { desktop.Error } {
+    let bytes = std.sys.Random.bytes(4) catch { _ => fail .Unavailable("no random numbers") }
+    std.text.to_hex(bytes)
 }
 
-priv fn prune(dir: str) needs { std.sys.Fs } fails { std.sys.IoError } {
-    let names: Vec<str> = []
-    for entry in std.sys.Fs.list(dir)? { if entry.name.ends_with(".png") { names.push(entry.name.clone()) } }
-    if names.len() <= KEPT_SHOTS { return }
-    names.sort()
-    for i in 0..names.len() - KEPT_SHOTS { std.sys.Fs.remove("$dir/${names[i]}")? }
+/// Notifies the user. Without a notification service there's nobody to tell, and the work goes on.
+priv fn tell(title: str, body: str) needs { desktop.Session, std.Log } {
+    desktop.Session.notify(title, body) catch { e => std.Log.warn("notification failed", [.Str("why", e.message())]) }
 }

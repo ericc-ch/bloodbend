@@ -1,0 +1,94 @@
+namespace bloodbend
+
+/// Characters of a name or a text that the outline shows.
+const SHOWN_CHARS: u64 = 200
+
+/// A control that a snapshot gave a ref to.
+pub struct Ref { pub id: str, pub window: u64, pub handle: desktop.Handle, pub role: str, pub name: str }
+
+/// Refs keep their names for as long as their control exists, and are never given out twice.
+pub struct Outlines {
+    priv given: u64 = 0
+    priv refs: Vec<Ref> = []
+    /// The last whole outline of each window.
+    priv last: Map<u64, str> = std.Map.new()
+}
+
+pub fn Outlines.new() -> Outlines { Outlines {} }
+
+pub fn Outlines.find(o: Outlines, id: str) -> Ref fails { desktop.Error } {
+    for r in o.refs { if r.id == id { return r.clone() } }
+    fail .Refused("there is no control $id; take a new snapshot")
+}
+
+pub fn Outlines.describe(o: Outlines, id: str) -> str {
+    for r in o.refs { if r.id == id { return "$id (${r.role} ${short(r.name)})" } }
+    id.clone()
+}
+
+/// Writes the window's outline, and remembers its refs in place of the window's earlier ones.
+pub fn Outlines.write(mut o: Outlines, window: u64, nodes: Vec<desktop.Node>, filter: Filter) -> str {
+    let whole = ""
+    let picked = ""
+    let kept: Vec<Ref> = []
+    let wanted = std.text.lower(filter.find ?? "")
+    for i in 0..nodes.len() {
+        let n = nodes[i]
+        // A button's own label says nothing new.
+        if i > 0 && nodes[i - 1].control && n.role == "label" && n.depth > nodes[i - 1].depth && n.name == nodes[i - 1].name { continue }
+        let id = ""
+        if n.control {
+            id = o.id_of(window, n.handle)
+            kept.push(Ref { id: id.clone(), window, handle: n.handle.clone(), role: n.role.clone(), name: n.name.clone() })
+        }
+        let line = write_line(n, id)
+        whole.push("$line\n")
+        if (!filter.interactive || n.control) && std.text.lower(line).contains(wanted) { picked.push("$line\n") }
+    }
+    for r in o.refs { if r.window != window { kept.push(r.clone()) } }
+    o.refs = move kept
+    let before = o.last.lookup(window) ?? ""
+    o.last.insert(window, whole.clone())
+    if !filter.diff { return picked }
+    changed_lines(before, whole)
+}
+
+priv fn Outlines.id_of(mut o: Outlines, window: u64, h: desktop.Handle) -> str {
+    for r in o.refs { if r.window == window && r.handle == h { return r.id.clone() } }
+    o.given += 1
+    "e${o.given}"
+}
+
+priv fn short(text: str) -> str {
+    let out = ""
+    let n: u64 = 0
+    for c in text.chars() {
+        if n == SHOWN_CHARS { return std.json.encode("$out…") }
+        std.text.push_char(mut out, c)
+        n += 1
+    }
+    std.json.encode(out)
+}
+
+/// `- button "Save" [ref=e12] (disabled)`. Names are quoted like JSON, so an app can't fake a line.
+priv fn write_line(n: desktop.Node, id: str) -> str {
+    let line = "${std.text.repeat("  ", n.depth.to_u64())}- ${n.role}"
+    if !n.name.is_empty() { line.push(" ${short(n.name)}") }
+    if !id.is_empty() { line.push(" [ref=$id]") }
+    if !n.text.is_empty() && n.text != n.name { line.push(" text=${short(n.text)}") }
+    if !n.states.is_empty() { line.push(" (${std.text.join(n.states, ", ")})") }
+    line
+}
+
+/// The lines that went and came, marked `-` and `+`.
+pub fn changed_lines(before: str, after: str) -> str {
+    let old = before.split("\n")
+    let new = after.split("\n")
+    let out = ""
+    for e in diff.diff_lines(std.bytes.of_str(before), std.bytes.of_str(after)) {
+        if e.op is .Equal { continue }
+        for i in e.a_start..e.a_start + e.a_len { out.push("-${old[i]}\n") }
+        for i in e.b_start..e.b_start + e.b_len { out.push("+${new[i]}\n") }
+    }
+    if out.is_empty() { "nothing changed\n" } else { out }
+}

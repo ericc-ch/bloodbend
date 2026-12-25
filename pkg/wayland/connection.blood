@@ -21,6 +21,10 @@ pub fn socket_path() -> str needs { std.sys.Env } fails { desktop.Error } {
     std.path.join(runtime, display)
 }
 
+pub fn dial(path: str) -> std.os.Fd needs { std.sys.Unix } fails { desktop.Error } {
+    std.sys.Unix.connect(path) catch { std.sys.IoError { kind, .. } => fail .Unavailable("$path: $kind") }
+}
+
 pub fn Connection.new(fd: view std.os.Fd) -> Connection from { fd } {
     Connection { fd, inbox: std.bytes.Bytes.new(), last_id: REGISTRY, globals: [] }
 }
@@ -46,7 +50,12 @@ pub fn Connection.new_id(mut c: Connection) -> u32 { c.last_id += 1; c.last_id }
 pub fn Connection.request(c: Connection, object: u32, opcode: u32, args: std.bytes.Bytes) needs { std.sys.Net } fails { desktop.Error } {
     let out = std.bytes.Bytes.new()
     push_request(mut out, object, opcode, args)
-    try { std.sys.Net.send(c.fd, out)? } catch { std.sys.IoError { kind, .. } => fail .Unavailable("wayland: $kind") }
+    c.send(out)?
+}
+
+/// Sends requests that `push_request` wrote.
+pub fn Connection.send(c: Connection, requests: std.bytes.Bytes) needs { std.sys.Net } fails { desktop.Error } {
+    try { std.sys.Net.send(c.fd, requests)? } catch { std.sys.IoError { kind, .. } => fail .Unavailable("wayland: $kind") }
 }
 
 /// Like `request`, with a descriptor attached.

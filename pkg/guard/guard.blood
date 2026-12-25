@@ -1,0 +1,178 @@
+namespace guard
+
+/// How long the real mouse and keyboard must rest before the agent may use its own.
+const HUMAN_MS: u64 = 1000
+/// Characters typed between two checks.
+const CHUNK: u64 = 24
+const FOCUS_TRIES: u64 = 20
+const FOCUS_WAIT_MS: i64 = 25
+
+/// Windows the agent may never touch or read. Upper and lower case don't matter.
+pub struct Rules {
+    /// Whole app ids.
+    pub apps: Vec<str>
+    /// Parts of titles.
+    pub titles: Vec<str>
+}
+
+/// Always denied, whatever the user's own list says.
+const ALWAYS: [str; 14] = [
+    "org.keepassxc.keepassxc", "bitwarden", "com.bitwarden.desktop", "1password", "com.onepassword.onepassword"
+    "org.gnome.world.secrets", "org.gnome.seahorse.application", "proton pass", "gcr-prompter"
+    "polkit-gnome-authentication-agent-1", "org.kde.polkit-kde-authentication-agent-1"
+    // Path of Exile and its sequel ban automated input.
+    "steam_app_238960", "steam_app_2694490", "pathofexile"
+]
+
+pub fn Rules.denies(r: Rules, w: desktop.Window) -> bool {
+    let app = std.text.lower(w.app_id)
+    let title = std.text.lower(w.title)
+    std.slice.any(ALWAYS, { a => app == a })
+        || std.slice.any(r.apps, { a => app == std.text.lower(a) })
+        || std.slice.any(r.titles, { t => !t.is_empty() && title.contains(std.text.lower(t)) })
+}
+
+/// What an action needs from the desktop.
+@derive(Copy, Eq, Show)
+pub enum Use {
+    /// Reads the window's outline.
+    Look
+    /// Acts through the accessibility bus, which moves neither the mouse nor the focus.
+    Background
+    /// Changes the focus.
+    Focus
+    /// Types into the window.
+    Keys
+    /// Moves the mouse. niri doesn't say where tiled windows are, so a click could land on any
+    /// window that's on screen.
+    Pointer
+}
+
+pub service Gate {
+    /// Fails `Blocked` when the user pressed stop, or the screen is locked.
+    fn open() fails { desktop.Error };
+    /// Fails `Blocked` unless `window` may be used this way right now.
+    fn admit(how: Use, window: u64) -> desktop.Window fails { desktop.Error };
+}
+
+/// `stop_file` exists while the user has the agent stopped. A file, so that `bloodbend stop` works
+/// even while the daemon is busy or stuck.
+pub layer Gate.Live(rules: Rules, stop_file: str): Gate needs { desktop.Human, desktop.Session, desktop.Windows, std.sys.Fs } {
+    fn open() fails { desktop.Error } { check_open(stop_file)? }
+    fn admit(how: Use, window: u64) -> desktop.Window fails { desktop.Error } {
+        check_open(stop_file)?
+        let all = desktop.Windows.list()?
+        let target = all.find({ w => w.id == window }) ?? fail .Refused("there is no window $window")
+        if rules.denies(target) { fail .Blocked("${target.app_id} is on the deny list") }
+        if how is .Look | .Background { return target }
+        if desktop.Human.idle_ms()? is .Some(ms) && ms < HUMAN_MS { fail .Blocked("someone is using the mouse or keyboard; wait a moment and try again") }
+        if how is .Focus { return target }
+        if !target.focused {
+            let now = if all.find({ w => w.focused }) is .Some(f) { "window ${f.id} (${f.app_id})" } else { "no window" }
+            fail .Blocked("the focus is on $now, not $window; run `bloodbend focus $window` first")
+        }
+        if how is .Pointer {
+            for w in all { if w.visible && rules.denies(w) { fail .Blocked("${w.app_id} is on the deny list and on this screen, so a click could land on it") } }
+        }
+        target
+    }
+}
+
+priv fn check_open(stop_file: str) needs { desktop.Session, std.sys.Fs } fails { desktop.Error } {
+    let stopped = std.sys.Fs.exists(stop_file) catch { std.sys.IoError { kind, .. } => fail .Unavailable("$stop_file: $kind") }
+    if stopped { fail .Blocked("the user pressed stop; ask them, and they can run `bloodbend resume`") }
+    if desktop.Session.locked()? { fail .Blocked("the screen is locked") }
+}
+
+/// Everything an agent can do to the desktop, each checked first.
+pub service Hands {
+    fn focus(window: u64) fails { desktop.Error };
+    fn close(window: u64) fails { desktop.Error };
+    fn launch(command: Vec<str>) fails { desktop.Error };
+    fn click(window: u64, at: desktop.Point, button: desktop.Button, count: u32) fails { desktop.Error };
+    fn drag(window: u64, from_at: desktop.Point, to_at: desktop.Point) fails { desktop.Error };
+    fn scroll(window: u64, at: desktop.Point, down: i32, right: i32) fails { desktop.Error };
+    fn type_text(window: u64, text: str) fails { desktop.Error };
+    fn press(window: u64, keys: str) fails { desktop.Error };
+    fn press_control(window: u64, at: desktop.Handle) fails { desktop.Error };
+    fn fill_control(window: u64, at: desktop.Handle, text: str) fails { desktop.Error };
+}
+
+pub layer Hands.Guarded: Hands needs { Gate, desktop.Input, desktop.Tree, desktop.Windows, std.sys.Clock } {
+    fn focus(window: u64) fails { desktop.Error } {
+        let _ = Gate.admit(.Focus, window)?
+        desktop.Windows.focus(window)?
+        for _ in 0..FOCUS_TRIES {
+            if desktop.find_window(window)?.focused { return }
+            std.sys.Clock.sleep(std.time.millis(FOCUS_WAIT_MS))
+        }
+        fail .Refused("window $window didn't get the focus")
+    }
+    fn close(window: u64) fails { desktop.Error } { let _ = Gate.admit(.Focus, window)?; desktop.Windows.close(window)? }
+    fn launch(command: Vec<str>) fails { desktop.Error } {
+        if command.is_empty() { fail .Invalid("launch needs a command") }
+        Gate.open()?
+        desktop.Windows.launch(command)?
+    }
+    fn click(window: u64, at: desktop.Point, button: desktop.Button, count: u32) fails { desktop.Error } {
+        if count == 0 || count > 3 { fail .Invalid("--count is 1, 2 or 3") }
+        let _ = Gate.admit(.Pointer, window)?
+        desktop.Input.click(desktop.Windows.bounds()?, on_desk(at)?, button, count)?
+    }
+    fn drag(window: u64, from_at: desktop.Point, to_at: desktop.Point) fails { desktop.Error } {
+        let _ = Gate.admit(.Pointer, window)?
+        desktop.Input.drag(desktop.Windows.bounds()?, on_desk(from_at)?, on_desk(to_at)?)?
+    }
+    fn scroll(window: u64, at: desktop.Point, down: i32, right: i32) fails { desktop.Error } {
+        if down < -50 || down > 50 || right < -50 || right > 50 { fail .Invalid("scroll at most 50 notches at a time") }
+        let _ = Gate.admit(.Pointer, window)?
+        desktop.Input.scroll(desktop.Windows.bounds()?, on_desk(at)?, down, right)?
+    }
+    fn type_text(window: u64, text: str) fails { desktop.Error } { type_into(window, text)? }
+    fn press(window: u64, keys: str) fails { desktop.Error } { press_in(window, keys)? }
+    fn press_control(window: u64, at: desktop.Handle) fails { desktop.Error } { let _ = Gate.admit(.Background, window)?; desktop.Tree.press(at)? }
+    fn fill_control(window: u64, at: desktop.Handle, text: str) fails { desktop.Error } {
+        let _ = Gate.admit(.Background, window)?
+        if desktop.Tree.fill(at, text)? { return }
+        // Chromium apps can't replace a field's text, so this does what a person would.
+        if text.contains("\n") { fail .Invalid("this field can only be filled by typing, and a line break would press Enter; use `type` if you mean that") }
+        let _ = Gate.admit(.Keys, window)?
+        desktop.Tree.grab(at)?
+        press_in(window, "ctrl+a")?
+        if text.is_empty() { press_in(window, "Delete")? } else { type_into(window, text)? }
+    }
+}
+
+priv fn type_into(window: u64, text: str) needs { Gate, desktop.Input } fails { desktop.Error } {
+    for c in text.chars() {
+        let code: u32 = c
+        if (code < 32 && code != '\n' && code != '\t') || (code >= 127 && code < 160) { fail .Invalid("the text holds a control character ($code) that no key types") }
+    }
+    for part in chunks(text) { let _ = Gate.admit(.Keys, window)?; desktop.Input.type_text(part)? }
+}
+priv fn press_in(window: u64, keys: str) needs { Gate, desktop.Input } fails { desktop.Error } {
+    let _ = Gate.admit(.Keys, window)?
+    desktop.Input.press(keys)?
+}
+
+/// Turns a point of the focused output into one that counts from the corner of the whole desktop.
+priv fn on_desk(p: desktop.Point) -> desktop.Point needs { desktop.Windows } fails { desktop.Error } {
+    let on = desktop.Windows.focused_output()?
+    if p.x < 0 || p.y < 0 || p.x >= on.w || p.y >= on.h { fail .Invalid("${p.x},${p.y} is outside ${on.name} (${on.w}x${on.h})") }
+    let desk = desktop.Windows.bounds()?
+    desktop.Point { x: on.x - desk.x + p.x, y: on.y - desk.y + p.y }
+}
+
+/// Cuts text into pieces short enough to type between two checks.
+pub fn chunks(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let part = ""
+    let n: u64 = 0
+    for c in text.chars() {
+        std.text.push_char(mut part, c)
+        n += 1
+        if n == CHUNK { out.push(move part); part = ""; n = 0 }
+    }
+    if n > 0 { out.push(move part) }
+    out
+}

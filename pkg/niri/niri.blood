@@ -39,6 +39,10 @@ priv struct VersionReply { @std.Json(rename: "Version") version: str }
 @derive(std.Json)
 priv struct WindowsReply { @std.Json(rename: "Windows") windows: Vec<RawWindow> }
 @derive(std.Json)
+priv struct WorkspacesReply { @std.Json(rename: "Workspaces") workspaces: Vec<RawWorkspace> }
+@derive(Copy, std.Json)
+priv struct RawWorkspace { id: u64, is_active: bool }
+@derive(std.Json)
 priv struct OutputReply { @std.Json(rename: "FocusedOutput") output: Option<RawOutput> }
 @derive(std.Json)
 priv struct RawWindow {
@@ -46,14 +50,16 @@ priv struct RawWindow {
     workspace_id: Option<u64>, is_focused: bool, is_floating: bool
 }
 @derive(std.Json)
+priv struct OutputsReply { @std.Json(rename: "Outputs") outputs: Map<str, RawOutput> }
+@derive(std.Json)
 priv struct RawOutput { name: str, logical: Option<RawLogical> }
 @derive(Copy, std.Json)
-priv struct RawLogical { width: i32, height: i32, scale: f64 }
+priv struct RawLogical { x: i32, y: i32, width: i32, height: i32, scale: f64 }
 
 priv fn query<T: std.Json>(request: str) -> T needs { Ipc } fails { desktop.Error } {
     let reply = try { std.json.decode<Reply<T>>(Ipc.ask(request)?)? }
         catch { std.json.Bad { .. } => fail .Protocol("$request got a reply bloodbend can't read"), e => fail e }
-    if reply.err is .Some(message) { fail .Refused(message) }
+    if reply.err is .Some(message) { fail .Refused("niri: $message") }
     reply.ok ?? fail .Protocol("$request got an empty reply")
 }
 
@@ -64,15 +70,42 @@ pub layer Windows.Niri: desktop.Windows needs { Ipc } {
     }
     fn list() -> Vec<desktop.Window> fails { desktop.Error } {
         let r: WindowsReply = query("\"Windows\"")?
+        let on_screen: Vec<u64> = []
+        let all: WorkspacesReply = query("\"Workspaces\"")?
+        for w in all.workspaces { if w.is_active { on_screen.push(w.id) } }
         r.windows.map { w => desktop.Window {
             id: w.id, title: w.title.clone() ?? "", app_id: w.app_id.clone() ?? "", pid: w.pid
             workspace: w.workspace_id, focused: w.is_focused, floating: w.is_floating
+            visible: if w.workspace_id is .Some(id) { on_screen.contains(id) } else { false }
         } }
     }
     fn focused_output() -> desktop.Output fails { desktop.Error } {
         let r: OutputReply = query("\"FocusedOutput\"")?
         let output = r.output ?? fail .Refused("no output is focused")
         let logical = output.logical ?? fail .Refused("output ${output.name} is off")
-        desktop.Output { name: output.name, w: logical.width, h: logical.height, scale: logical.scale }
+        desktop.Output { name: output.name, x: logical.x, y: logical.y, w: logical.width, h: logical.height, scale: logical.scale }
     }
+    fn bounds() -> desktop.Rect fails { desktop.Error } {
+        let r: OutputsReply = query("\"Outputs\"")?
+        let (x0, y0) = (std.i32.MAX, std.i32.MAX)
+        let (x1, y1) = (std.i32.MIN, std.i32.MIN)
+        for name in r.outputs.keys() {
+            // An output that's off has no place.
+            let l = (r.outputs.get(name) ?? continue).logical ?? continue
+            x0 = std.num.min(x0, l.x)
+            y0 = std.num.min(y0, l.y)
+            x1 = std.num.max(x1, l.x + l.width)
+            y1 = std.num.max(y1, l.y + l.height)
+        }
+        if x0 > x1 { fail .Refused("every output is off") }
+        desktop.Rect { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }
+    }
+    fn focus(id: u64) fails { desktop.Error } { act("{\"FocusWindow\":{\"id\":$id}}")? }
+    fn close(id: u64) fails { desktop.Error } { act("{\"CloseWindow\":{\"id\":$id}}")? }
+    fn launch(command: Vec<str>) fails { desktop.Error } { act("{\"Spawn\":{\"command\":${std.json.encode(command)}}}")? }
+}
+
+/// niri answers an action with the bare string `"Handled"`.
+priv fn act(action: str) needs { Ipc } fails { desktop.Error } {
+    let _: str = query("{\"Action\":$action}")?
 }

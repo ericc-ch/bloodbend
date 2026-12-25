@@ -36,12 +36,12 @@ let
     '';
     dontFixup = true;
     outputHashMode = "recursive";
-    outputHash = "sha256-xxSOt3Yl+S1aVFg7M1l3es5UL1WeIZWIpNpEIIeqyI8=";
+    outputHash = "sha256-AyCGbhfHzCWn9KM2NPZ/ldNMB5AIwZTY6ogsgP68oG0=";
   };
 in
 stdenvNoCC.mkDerivation {
   pname = "bloodbend";
-  version = "0.1.0";
+  version = "0.2.0";
   inherit src;
 
   nativeBuildInputs = [ blood ];

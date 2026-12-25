@@ -1,0 +1,88 @@
+namespace bloodbend
+
+/// Changes are found in squares of this many pixels, so far-apart ones stay separate pictures.
+const TILE: u32 = 32
+/// A color that moved by less than this is the same color.
+const TOLERANCE: u8 = 8
+/// Pictures of changes in one answer. Past this, the closest ones are joined.
+const MAX_CHANGES: u64 = 4
+
+@derive(Copy)
+priv struct Box { x0: u32, y0: u32, x1: u32, y1: u32 }
+
+priv fn Box.join(a: Box, b: Box) -> Box { Box { x0: std.num.min(a.x0, b.x0), y0: std.num.min(a.y0, b.y0), x1: std.num.max(a.x1, b.x1), y1: std.num.max(a.y1, b.y1) } }
+priv fn Box.area(b: Box) -> u64 { (b.x1 - b.x0).to_u64() * (b.y1 - b.y0).to_u64() }
+/// Whether the boxes overlap or share an edge.
+priv fn Box.touches(a: Box, b: Box) -> bool { a.x0 <= b.x1 && b.x0 <= a.x1 && a.y0 <= b.y1 && b.y0 <= a.y1 }
+
+/// Where two pictures of the same size differ, as a few separate boxes.
+pub fn changed_areas(a: image.Image, b: image.Image) -> Vec<desktop.Rect> {
+    let boxes: Vec<Box> = []
+    let y: u32 = 0
+    while y < b.h {
+        let x: u32 = 0
+        while x < b.w {
+            let tile = Box { x0: x, y0: y, x1: std.num.min(x + TILE, b.w), y1: std.num.min(y + TILE, b.h) }
+            if differs(a, b, tile) { boxes.push(tile) }
+            x += TILE
+        }
+        y += TILE
+    }
+    join_touching(mut boxes)
+    while boxes.len() > MAX_CHANGES { join_closest(mut boxes); join_touching(mut boxes) }
+    boxes.map { b => desktop.Rect { x: b.x0.to_i32(), y: b.y0.to_i32(), w: (b.x1 - b.x0).to_i32(), h: (b.y1 - b.y0).to_i32() } }
+}
+
+priv fn differs(a: image.Image, b: image.Image, t: Box) -> bool {
+    for y in t.y0..t.y1 {
+        let from = (y.to_u64() * b.w.to_u64() + t.x0.to_u64()) * 4
+        for i in from..from + (t.x1 - t.x0).to_u64() * 4 { if std.num.max(a.pixels[i], b.pixels[i]) - std.num.min(a.pixels[i], b.pixels[i]) > TOLERANCE { return true } }
+    }
+    false
+}
+
+priv fn join_touching(mut boxes: Vec<Box>) {
+    let i: u64 = 0
+    while i < boxes.len() {
+        let joined = for j in i + 1..boxes.len() {
+            if boxes[i].touches(boxes[j]) { boxes[i] = boxes[i].join(boxes[j]); remove(mut boxes, j); break true }
+        } else { false }
+        // A box that grew may touch one it already passed.
+        i = if joined { 0 } else { i + 1 }
+    }
+}
+
+priv fn remove(mut boxes: Vec<Box>, at: u64) {
+    boxes[at] = boxes[boxes.len() - 1]
+    boxes.truncate(boxes.len() - 1)
+}
+
+/// Joins the two boxes whose union wastes the fewest pixels.
+priv fn join_closest(mut boxes: Vec<Box>) {
+    let best = (0u64, 1u64)
+    let least = std.u64.MAX
+    for i in 0..boxes.len() {
+        for j in i + 1..boxes.len() {
+            let waste = boxes[i].join(boxes[j]).area() - std.num.min(boxes[i].area() + boxes[j].area(), boxes[i].join(boxes[j]).area())
+            if waste < least { least = waste; best = (i, j) }
+        }
+    }
+    let (i, j) = best
+    boxes[i] = boxes[i].join(boxes[j])
+    remove(mut boxes, j)
+}
+
+/// Whether so little differs that the screen is at rest. A blinking cursor or a clock is fine.
+pub fn at_rest(a: image.Image, b: image.Image) -> bool fails { image.Error } {
+    let r = image.diff(a, b, image.DiffOptions.within(TOLERANCE))?
+    r.mismatched * 200 <= r.total_pixels()
+}
+
+pub fn crop(source: image.Image, to: desktop.Rect) -> image.Image {
+    let out: Vec<u8> = []
+    for y in 0..to.h {
+        let from = ((to.y + y).to_u64() * source.w.to_u64() + to.x.to_u64()) * 4
+        out.push_bytes(source.pixels.view_of()[from..from + to.w.to_u64() * 4])
+    }
+    image.Image { w: to.w.to_u32(), h: to.h.to_u32(), pixels: move out }
+}
