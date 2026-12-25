@@ -14,6 +14,8 @@ Package {
         Dep { name: "image", source: .Blood, caps: [] }
         Dep { name: "log", source: .Blood, caps: [.Clock, .Env, .Fs, .Stdio] }
         Dep { name: "niri" }
+        // WORKAROUND: normally `blood pkg add github:anomalyco/psychoscript@REVISION` installs a package,
+        // but that fails for this one. nix/vendor.nix copies it to vendor/ instead, and says why.
         Dep { name: "psychoscript", caps: [] }
         Dep { name: "session" }
         Dep { name: "socket" }

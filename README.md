@@ -41,14 +41,14 @@ A snapshot is the cheapest way to look. When an app doesn't describe itself, use
 | `click REF`, `fill REF TEXT` | presses a control or replaces a field's text, mostly without moving the mouse or the focus |
 | `focus ID`, `launch -- COMMAND`, `close ID` | manages windows |
 | `type TEXT`, `press KEYS` | uses the keyboard, in the focused window given by `--window` |
-| `click`, `scroll`, `drag` with positions | uses the mouse, in pixels of a whole screenshot |
+| `click`, `hover`, `scroll`, `drag` with positions | uses the mouse, in pixels of a whole screenshot. `click --holding ctrl` is a ctrl+click |
 | `handoff MESSAGE` | notifies the user that they have to do something |
 
-`--see` waits for the screen to rest, then saves a picture of each part that changed. Every command except `serve`, `stop` and `resume` takes `--json`.
+`--show-changes` waits until the screen is still, then saves a picture of each part that looks different. Every command except `serve`, `stop` and `resume` takes `--json`.
 
 ## Execute
 
-`execute --code JS` or `--file PATH` runs a JavaScript program, in which every command above is a function: `tools.click({ ref: "e7" })`. A tool that fails throws. It prints what the program logs and returns, so an agent can loop, decide and filter without a round trip for each step. `bloodbend --help` lists the inputs.
+`execute --code JS` or `--file PATH` runs a JavaScript program, in which every command above is a function: `tools.click({ ref: "e7" })`. A tool that fails throws. It prints what the program logs and returns, so an agent can loop, decide and filter without a round trip for each step. `bloodbend execute --help` has the type of each one.
 
 The program runs in [Psychoscript](https://github.com/anomalyco/psychoscript), inside the command. It has no files, network or processes of its own, only `tools`.
 

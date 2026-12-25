@@ -70,7 +70,8 @@ pub service Screen {
 }
 
 /// A spot in logical pixels.
-@derive(Copy, Eq, Show)
+@derive(Copy, Eq, Show, std.Json)
+@std.Json(deny_unknown_fields)
 pub struct Point { pub x: i32, pub y: i32 }
 
 @derive(Copy, Eq, Show, std.Json)
@@ -83,7 +84,10 @@ pub fn Button.name(b: Button) -> str { match b { .Left => "left", .Right => "rig
 pub service Input {
     /// `desk` is the rectangle around every output, and points count from its corner. A mouse of
     /// one output won't do: niri turns its points along with a rotated output.
-    fn click(desk: Rect, at: Point, button: Button, count: u32) fails { Error };
+    /// `holding` is the keys to hold meanwhile, such as `ctrl` or `ctrl+shift`, or empty.
+    fn click(desk: Rect, at: Point, button: Button, count: u32, holding: str) fails { Error };
+    /// Moves the mouse there and leaves it.
+    fn hover(desk: Rect, at: Point) fails { Error };
     fn drag(desk: Rect, from_at: Point, to_at: Point) fails { Error };
     /// Positive notches scroll down and right.
     fn scroll(desk: Rect, at: Point, down: i32, right: i32) fails { Error };

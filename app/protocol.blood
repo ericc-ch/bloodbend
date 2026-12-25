@@ -21,8 +21,8 @@ pub enum Request {
     Screenshot { path: Option<str>, area: Option<desktop.Rect>, diff: bool }
     Snapshot { window: u64, filter: Filter }
     Wait(Condition)
-    /// `see` adds pictures of what changed on screen.
-    Act { step: Step, see: bool }
+    /// `show_changes` adds pictures of what changed on screen.
+    Act { step: Step, show_changes: bool }
     Handoff { message: str }
 }
 
@@ -49,12 +49,13 @@ pub enum Step {
     Close { window: u64 }
     /// Presses a control by its ref from a snapshot.
     ClickRef { r#ref: str }
-    Click { window: u64, x: i32, y: i32, button: desktop.Button = desktop.Button.Left, count: u32 = 1 }
+    Click { window: u64, x: i32, y: i32, button: desktop.Button = desktop.Button.Left, count: u32 = 1, holding: str = "" }
+    Hover { window: u64, x: i32, y: i32 }
     Fill { r#ref: str, text: str }
     Type { window: u64, text: str }
     Press { window: u64, keys: str }
     Scroll { window: u64, x: i32, y: i32, down: i32 = 0, right: i32 = 0 }
-    Drag { window: u64, x: i32, y: i32, to_x: i32, to_y: i32 }
+    Drag { window: u64, from: desktop.Point, to: desktop.Point }
 }
 
 @derive(Eq, Show, std.Json)

@@ -14,10 +14,16 @@ const DRAG_STEP_MS: i64 = 12
 /// WORKAROUND: takes the socket's path, because a layer that needs `Env` can't use `with_timeout` yet.
 /// https://github.com/anomalyco/blood/issues/5610
 pub layer Input.Wlr(path: str): desktop.Input needs { fds.Fds, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Unix, std.tasks.Tasks } {
-    fn click(desk: desktop.Rect, at: desktop.Point, button: desktop.Button, count: u32) fails { desktop.Error } {
+    fn click(desk: desktop.Rect, at: desktop.Point, button: desktop.Button, count: u32, holding: str) fails { desktop.Error } {
+        let modifiers = parse_holding(holding)?
         let conn = dial(path)?
         defer std.sys.Net.close_quiet(move conn)
-        try { with_timeout(std.time.millis(INPUT_TIMEOUT_MS)) { click_on(conn, desk, at, button, count)? } } catch { std.tasks.Timeout => fail stalled(), e => fail e }
+        try { with_timeout(std.time.millis(INPUT_TIMEOUT_MS)) { click_on(conn, desk, at, button, count, modifiers)? } } catch { std.tasks.Timeout => fail stalled(), e => fail e }
+    }
+    fn hover(desk: desktop.Rect, at: desktop.Point) fails { desktop.Error } {
+        let conn = dial(path)?
+        defer std.sys.Net.close_quiet(move conn)
+        try { with_timeout(std.time.millis(INPUT_TIMEOUT_MS)) { hover_on(conn, desk, at)? } } catch { std.tasks.Timeout => fail stalled(), e => fail e }
     }
     fn drag(desk: desktop.Rect, from_at: desktop.Point, to_at: desktop.Point) fails { desktop.Error } {
         let conn = dial(path)?
@@ -77,12 +83,24 @@ priv fn Batch.button(mut b: Batch, mouse: u32, code: u32, down: bool) needs { st
 }
 priv fn code_of(b: desktop.Button) -> u32 { match b { .Left => 0x110, .Right => 0x111, .Middle => 0x112 } }
 
-priv fn click_on(conn: std.os.Fd, desk: desktop.Rect, at: desktop.Point, button: desktop.Button, count: u32) needs { std.sys.Clock, std.sys.Net } fails { desktop.Error } {
+priv fn hover_on(conn: std.os.Fd, desk: desktop.Rect, at: desktop.Point) needs { std.sys.Clock, std.sys.Net } fails { desktop.Error } {
     let c = Connection.new(conn)
     let mouse = pointer(mut c)?
     let b = Batch { out: std.bytes.Bytes.new() }
     b.move_to(mouse, desk, at)
+    c.send(b.out)?
+    let _ = c.sync()?
+}
+
+priv fn click_on(conn: std.os.Fd, desk: desktop.Rect, at: desktop.Point, button: desktop.Button, count: u32, modifiers: u32) needs { fds.Fds, std.sys.Clock, std.sys.Fs, std.sys.Net } fails { desktop.Error } {
+    let c = Connection.new(conn)
+    let mouse = pointer(mut c)?
+    let b = Batch { out: std.bytes.Bytes.new() }
+    b.move_to(mouse, desk, at)
+    let board: Option<u32> = if modifiers == 0 { .None } else { .Some(keyboard(mut c)?) }
+    if board is .Some(k) { c.give_keymap(k, keymap([]))?; b.push(k, 2, [modifiers, 0, 0, 0]) }
     for _ in 0..count { b.button(mouse, code_of(button), true); b.button(mouse, code_of(button), false) }
+    if board is .Some(k) { b.push(k, 2, [0, 0, 0, 0]) }
     c.send(b.out)?
     let _ = c.sync()?
 }
@@ -127,16 +145,22 @@ priv fn scroll_on(conn: std.os.Fd, desk: desktop.Rect, at: desktop.Point, down: 
     let _ = c.sync()?
 }
 
+/// Creates a virtual keyboard. The connection must have loaded its globals.
+priv fn keyboard(mut c: Connection) -> u32 needs { std.sys.Net } fails { desktop.Error } {
+    let seat = c.bind(c.find("wl_seat", 1)?, 1)?
+    let manager = c.bind(c.find("zwp_virtual_keyboard_manager_v1", 1)?, 1)?
+    let id = c.new_id()
+    let b = Batch { out: std.bytes.Bytes.new() }
+    b.push(manager, 0, [seat, id])
+    c.send(b.out)?
+    id
+}
+
 /// Presses and releases every stroke, on a virtual keyboard of its own.
 priv fn strike(conn: std.os.Fd, batches: Vec<Typing>) needs { fds.Fds, std.sys.Clock, std.sys.Fs, std.sys.Net } fails { desktop.Error } {
     let c = Connection.new(conn)
     c.load_globals()?
-    let seat = c.bind(c.find("wl_seat", 1)?, 1)?
-    let manager = c.bind(c.find("zwp_virtual_keyboard_manager_v1", 1)?, 1)?
-    let board = c.new_id()
-    let made = Batch { out: std.bytes.Bytes.new() }
-    made.push(manager, 0, [seat, board])
-    c.send(made.out)?
+    let board = keyboard(mut c)?
     for one in batches {
         c.give_keymap(board, keymap(one.lent))?
         let b = Batch { out: std.bytes.Bytes.new() }

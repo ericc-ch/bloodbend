@@ -5,8 +5,8 @@ const LAUNCH_STEP_MS: i64 = 100
 const PRESS_MS: i64 = 300
 
 /// Does one step. The log says what happened, but never what was typed.
-pub fn act(step: Step, see: bool, paths: Paths, mut state: State) -> Done needs { desktop.Screen, desktop.Tree, desktop.Windows, guard.Hands, std.Log, std.sys.Clock, std.sys.Fs } fails { desktop.Error, image.Error, std.sys.IoError } {
-    let before: Option<image.Image> = if see { .Some(take_frame()?) } else { .None }
+pub fn act(step: Step, show_changes: bool, paths: Paths, mut state: State) -> Done needs { desktop.Screen, desktop.Tree, desktop.Windows, guard.Hands, std.Log, std.sys.Clock, std.sys.Fs } fails { desktop.Error, image.Error, std.sys.IoError } {
+    let before: Option<image.Image> = if show_changes { .Some(take_frame()?) } else { .None }
     let what = step.describe(state.outlines)
     let done = perform(step, state) catch { e => {
         std.Log.warn("failed", [.Str("action", what), .Str("why", e.message())])
@@ -24,12 +24,13 @@ pub fn Step.describe(s: Step, known: Outlines) -> str {
         .Launch { command } => "launch ${if command.is_empty() { "nothing" } else { command[0] }}"
         .Close { window } => "close window $window"
         .ClickRef { r#ref } => "click ${known.describe(r#ref)}"
-        .Click { window, x, y, button, count } => "${button.name()} click x$count at $x,$y in window $window"
+        .Click { window, x, y, button, count, holding } => "${button.name()} click x$count at $x,$y in window $window${if holding.is_empty() { "" } else { " holding $holding" }}"
+        .Hover { window, x, y } => "hover at $x,$y in window $window"
         .Fill { r#ref, text } => "fill ${known.describe(r#ref)} with ${text.char_count()} characters"
         .Type { window, text } => "type ${text.char_count()} characters in window $window"
         .Press { window, keys } => "press ${if keys.contains("+") || keys.len() > 1 { keys } else { "one character" }} in window $window"
         .Scroll { window, x, y, down, right } => "scroll $down down and $right right at $x,$y in window $window"
-        .Drag { window, x, y, to_x, to_y } => "drag $x,$y to $to_x,$to_y in window $window"
+        .Drag { window, from, to } => "drag ${from.x},${from.y} to ${to.x},${to.y} in window $window"
     }
 }
 
@@ -55,11 +56,12 @@ priv fn perform(step: Step, state: State) -> Done needs { desktop.Tree, desktop.
             guard.Hands.fill_control(r.window, r.handle, text)?
             "filled ${r.id}"
         }
-        .Click { window, x, y, button, count } => { guard.Hands.click(window, desktop.Point { x, y }, button, count)?; "clicked $x,$y" }
+        .Click { window, x, y, button, count, holding } => { guard.Hands.click(window, desktop.Point { x, y }, button, count, holding)?; "clicked $x,$y" }
+        .Hover { window, x, y } => { guard.Hands.hover(window, desktop.Point { x, y })?; "moved the mouse to $x,$y" }
         .Type { window, text } => { guard.Hands.type_text(window, text)?; "typed ${text.char_count()} characters" }
         .Press { window, keys } => { guard.Hands.press(window, keys)?; "pressed $keys" }
         .Scroll { window, x, y, down, right } => { guard.Hands.scroll(window, desktop.Point { x, y }, down, right)?; "scrolled" }
-        .Drag { window, x, y, to_x, to_y } => { guard.Hands.drag(window, desktop.Point { x, y }, desktop.Point { x: to_x, y: to_y })?; "dragged to $to_x,$to_y" }
+        .Drag { window, from, to } => { guard.Hands.drag(window, from, to)?; "dragged to ${to.x},${to.y}" }
     }
     Done { text, window: opened, changes: .None }
 }

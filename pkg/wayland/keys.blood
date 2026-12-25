@@ -86,19 +86,28 @@ const NAMED: [(str, u32); 40] = [
     ("backslash", 43), ("semicolon", 39), ("pause", 119)
 ]
 
+priv fn modifier(name: str) -> u32 fails { desktop.Error } {
+    match std.text.lower(name.trim()) {
+        "ctrl" | "control" => CTRL
+        "shift" => SHIFT
+        "alt" => ALT
+        "super" | "mod" | "meta" | "win" => SUPER
+        _ => fail .Invalid("'$name' can't be held: use ctrl, shift, alt or super")
+    }
+}
+
+/// Reads keys to hold during a click, such as `ctrl` or `ctrl+shift`.
+pub fn parse_holding(text: str) -> u32 fails { desktop.Error } {
+    let modifiers: u32 = 0
+    if !text.is_empty() { for name in text.split("+") { modifiers = modifiers | modifier(name)? } }
+    modifiers
+}
+
 /// Reads a combination such as `ctrl+shift+t`, `Enter` or `alt+F4`.
 pub fn parse_keys(text: str) -> Stroke fails { desktop.Error } {
     let parts = text.split("+")
     let modifiers: u32 = 0
-    for i in 0..parts.len() - 1 {
-        modifiers = modifiers | match std.text.lower(parts[i].trim()) {
-            "ctrl" | "control" => CTRL
-            "shift" => SHIFT
-            "alt" => ALT
-            "super" | "mod" | "meta" | "win" => SUPER
-            _ => fail .Invalid("'${parts[i]}' in '$text' isn't a modifier: use ctrl, shift, alt or super")
-        }
-    }
+    for i in 0..parts.len() - 1 { modifiers = modifiers | modifier(parts[i])? }
     let last = parts[parts.len() - 1].trim()
     let name = std.text.lower(last)
     for (known, code) in NAMED {

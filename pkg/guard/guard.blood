@@ -57,7 +57,8 @@ pub service Hands {
     fn focus(window: u64) fails { desktop.Error };
     fn close(window: u64) fails { desktop.Error };
     fn launch(command: Vec<str>) fails { desktop.Error };
-    fn click(window: u64, at: desktop.Point, button: desktop.Button, count: u32) fails { desktop.Error };
+    fn click(window: u64, at: desktop.Point, button: desktop.Button, count: u32, holding: str) fails { desktop.Error };
+    fn hover(window: u64, at: desktop.Point) fails { desktop.Error };
     fn drag(window: u64, from_at: desktop.Point, to_at: desktop.Point) fails { desktop.Error };
     fn scroll(window: u64, at: desktop.Point, down: i32, right: i32) fails { desktop.Error };
     fn type_text(window: u64, text: str) fails { desktop.Error };
@@ -82,10 +83,14 @@ pub layer Hands.Guarded: Hands needs { Gate, desktop.Input, desktop.Tree, deskto
         Gate.open()?
         desktop.Windows.launch(command)?
     }
-    fn click(window: u64, at: desktop.Point, button: desktop.Button, count: u32) fails { desktop.Error } {
-        if count == 0 || count > 3 { fail .Invalid("--count is 1, 2 or 3") }
+    fn hover(window: u64, at: desktop.Point) fails { desktop.Error } {
         let _ = Gate.admit(.Input, window)?
-        desktop.Input.click(desktop.Windows.bounds()?, on_desk(at)?, button, count)?
+        desktop.Input.hover(desktop.Windows.bounds()?, on_desk(at)?)?
+    }
+    fn click(window: u64, at: desktop.Point, button: desktop.Button, count: u32, holding: str) fails { desktop.Error } {
+        if count == 0 || count > 3 { fail .Invalid("count is 1, 2 or 3") }
+        let _ = Gate.admit(.Input, window)?
+        desktop.Input.click(desktop.Windows.bounds()?, on_desk(at)?, button, count, holding)?
     }
     fn drag(window: u64, from_at: desktop.Point, to_at: desktop.Point) fails { desktop.Error } {
         let _ = Gate.admit(.Input, window)?

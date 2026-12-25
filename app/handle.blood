@@ -31,7 +31,7 @@ priv fn answer_to(request: Request, paths: Paths, mut state: State) -> Response 
         .Screenshot { path, area, diff } => screenshot(path, area, diff, paths, mut state)?
         .Snapshot { window, filter } => .Text(snapshot(window, filter, mut state)?)
         .Wait(condition) => .Text("${wait_for(condition)?}\n")
-        .Act { step, see } => .Done(act(step, see, paths, mut state)?)
+        .Act { step, show_changes } => .Done(act(step, show_changes, paths, mut state)?)
         .Handoff { message } => {
             desktop.Session.notify("Your agent needs you", message)?
             std.Log.info("handed off", [])

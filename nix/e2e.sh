@@ -52,15 +52,24 @@ for _ in $(seq 25); do does screenshot --region 0,0,5,5; done
 [ "$(find "$work/run/bloodbend/shots" -name '*.png' | wc -l)" = 20 ] || fail "only the newest pictures stay" ""
 does screenshot
 has "nothing changed on screen" "nothing changed on screen" b screenshot --diff
-has "seeing what an action changed" "changed at" b type 123 --window "$calc" --see
+has "seeing what an action changed" "changed at" b type 123 --window "$calc" --show-changes
 
-echo "<button onclick=\"document.title='pressed'\">Save me</button>" > "$work/page.html"
+cat > "$work/page.html" <<'X'
+<html style="height: 100%" onclick="if (event.ctrlKey) document.title = 'ctrl was held'" onmousemove="if (event.clientY > 300) document.title = 'hovered'">
+<button onclick="document.title = 'pressed'">Save me</button>
+X
 page=$(opened chromium --user-data-dir="$work/chromium" --no-first-run --ozone-platform=wayland "$work/page.html")
 does wait "$page" --text "Save me"
 does focus "$calc"
 does click "$(ref "$page" "Save me")"
 does wait "$page" --text pressed
 has "Chromium needs no flag, and keeps to the background" "$calc org.gnome.Calculator" sh -c "bloodbend windows | grep focused"
+does focus "$page"
+does hover --window "$page" --x 1000 --y 600
+does wait "$page" --text hovered
+does click --window "$page" --x 1000 --y 600 --holding ctrl
+does wait "$page" --text "ctrl was held"
+no "a key that can't be held" "'x' can't be held" b click --window "$page" --x 1000 --y 600 --holding x
 does close "$page"
 
 dialog=$(opened zenity --entry --title=Ask --text="Your name")
@@ -110,12 +119,14 @@ has "a program uses the mouse" "clicked 1000,600" js "await tools.focus({ window
   return (await tools.click({ window: $viewer, x: 1000, y: 600, button: 'middle' })).text"
 sleep 0.3
 count "middle clicks" 'button: 274 .*pressed' 1
+has "a program sees what it changed" 'shots/' js "await tools.focus({ window: $calc });
+  return (await tools.type({ window: $calc, text: '1', show_changes: true })).changes"
 has "a program can catch a failed tool" "caught: there is no window 999" js 'try { await tools.focus({ window: 999 }) } catch (e) { return "caught: " + e.message }'
 no "a failed tool ends the program" "no window 999" js 'await tools.focus({ window: 999 })'
 no "a tool that doesn't exist" "there is no tools.clik" js 'await tools.clik({})'
-no "input a tool can't use" "can't use this input" js 'await tools.focus({ windw: 1 })'
+no "input a tool can't use" "tools.focus({ window: number })" js 'await tools.focus({ windw: 1 })'
 no "a program that isn't JavaScript" "bloodbend:" js 'return ('
-no "a program that never ends" "bloodbend:" js 'while (true) {}' --timeout 300
+no "a program that never ends" "bloodbend:" js 'while (true) {}' --timeout-ms 300
 no "a failed program as JSON" '"logs":["hi"]' js 'console.log("hi"); throw new Error("boom")' --json
 
 (sleep 1; b stop) > /dev/null &
