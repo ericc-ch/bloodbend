@@ -54,6 +54,15 @@ does screenshot
 has "nothing changed on screen" "nothing changed on screen" b screenshot --diff
 has "seeing what an action changed" "changed at" b type 123 --window "$calc" --see
 
+echo "<button onclick=\"document.title='pressed'\">Save me</button>" > "$work/page.html"
+page=$(opened chromium --user-data-dir="$work/chromium" --no-first-run --ozone-platform=wayland "$work/page.html")
+does wait "$page" --text "Save me"
+does focus "$calc"
+does click "$(ref "$page" "Save me")"
+does wait "$page" --text pressed
+has "Chromium needs no flag, and keeps to the background" "$calc org.gnome.Calculator" sh -c "bloodbend windows | grep focused"
+does close "$page"
+
 dialog=$(opened zenity --entry --title=Ask --text="Your name")
 does wait "$dialog" --text Cancel
 does fill "$(ref "$dialog" "text box")" 'Zoë "q" 😀'

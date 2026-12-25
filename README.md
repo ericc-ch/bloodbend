@@ -80,7 +80,7 @@ Snapshots and refs need accessibility, which NixOS turns off by default:
 services.gnome.at-spi2-core.enable = true;
 ```
 
-Log in again afterwards. GTK and Qt apps then describe themselves. Chromium and Electron apps also have to be started with `--force-renderer-accessibility`: on Linux they otherwise stay silent unless a screen reader runs.
+Log in again afterwards. The daemon tells apps to describe themselves. Chromium and Electron apps need no flags, but only look when they start, so restart those that were open before the daemon.
 
 ## A desktop of its own
 

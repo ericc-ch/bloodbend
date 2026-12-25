@@ -73,6 +73,7 @@
           runtimeInputs = [
             bloodbend
             (desktopWith bloodbend)
+            pkgs.chromium
             pkgs.gnome-calculator
             pkgs.wev
             pkgs.zenity

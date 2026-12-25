@@ -11,6 +11,10 @@ const ACT_TIMEOUT_MS: i64 = 3000
 /// Longer text fields are cut to this many characters.
 const MAX_TEXT: i32 = 1000
 
+/// How often, and how long apart, to look again at a window that describes nothing yet.
+const WAKE_TRIES: u64 = 20
+const WAKE_WAIT_MS: i64 = 50
+
 const REGISTRY: str = "org.a11y.atspi.Registry"
 const ROOT: str = "/org/a11y/atspi/accessible/root"
 const ACCESSIBLE: str = "org.a11y.atspi.Accessible"
@@ -24,6 +28,13 @@ const PRESS_NAMES: [str; 6] = ["click", "press", "activate", "toggle", "jump", "
 /// WORKAROUND: takes the session bus's socket path, because a layer that needs `Env` can't use `with_timeout` yet.
 /// https://github.com/anomalyco/blood/issues/5610
 pub layer Tree.Live(session_bus: str): desktop.Tree needs { std.sys.Clock, std.sys.Net, std.sys.Unix, std.tasks.Tasks } {
+    fn enable() fails { desktop.Error } {
+        let set = dbus.Call {
+            to: "org.a11y.Bus", path: "/org/a11y/bus", interface: "org.freedesktop.DBus.Properties", method: "Set"
+            args: [.Str("org.a11y.Status"), .Str("IsEnabled"), .Variant([.Bool(true)])]
+        }
+        let _ = dbus.call_once(session_bus, set, std.time.millis(ACT_TIMEOUT_MS)) catch { e => fail .Unavailable("accessibility: ${e.message()}") }
+    }
     fn read(of: desktop.Window) -> Vec<desktop.Node> fails { desktop.Error } {
         let conn = connect(session_bus)?
         defer std.sys.Net.close_quiet(move conn)
@@ -98,9 +109,23 @@ priv fn handles_in(v: Option<dbus.Value>) -> Vec<desktop.Handle> {
 
 priv struct Found { handle: desktop.Handle, depth: u32, role: str, name: str, text: str, states: u32, children: Vec<u64> }
 
-priv fn read_window(conn: std.os.Fd, of: desktop.Window) -> Vec<desktop.Node> needs { std.sys.Net } fails { desktop.Error } {
+priv fn read_window(conn: std.os.Fd, of: desktop.Window) -> Vec<desktop.Node> needs { std.sys.Clock, std.sys.Net } fails { desktop.Error } {
     let bus = start(conn)?
-    let found = read_tree(mut bus, frames_of(mut bus, of)?)?
+    let frames = frames_of(mut bus, of)?
+    // Chromium and Electron describe only the bare window until someone asks for attributes, which
+    // is how they notice a screen reader. They fill in the rest a moment later.
+    let _ = ask_all(mut bus, frames.map { f => method(f, ACCESSIBLE, "GetAttributes") })?
+    let out = outline_of(mut bus, frames)?
+    for _ in 0..WAKE_TRIES {
+        if out.len() > frames.len() { break }
+        std.sys.Clock.sleep(std.time.millis(WAKE_WAIT_MS))
+        out = outline_of(mut bus, frames)?
+    }
+    out
+}
+
+priv fn outline_of(mut bus: dbus.Bus, frames: Vec<desktop.Handle>) -> Vec<desktop.Node> needs { std.sys.Net } fails { desktop.Error } {
+    let found = read_tree(mut bus, frames)?
     let out: Vec<desktop.Node> = []
     for i in 0..found.len() { if found[i].depth == 0 { outline(found, i, 0, mut out) } }
     out

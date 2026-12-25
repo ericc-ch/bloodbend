@@ -125,6 +125,8 @@ pub struct Node {
 
 /// What a window says about itself through the accessibility bus.
 pub service Tree {
+    /// Tells apps to describe themselves. Some only look when they start.
+    fn enable() fails { Error };
     fn read(of: Window) -> Vec<Node> fails { Error };
     /// The control's role and name now, or `None` when it's gone.
     fn look(at: Handle) -> Option<(str, str)> fails { Error };

@@ -16,6 +16,8 @@ pub fn serve(paths: Paths) needs { desktop.Human, desktop.Screen, desktop.Sessio
     // Input devices only report what happens after they are opened, so this opens them now. It also
     // stops the daemon when none can be read.
     let _ = desktop.Human.idle_ms()?
+    // Without it, screenshots, the mouse and the keyboard still work.
+    desktop.Tree.enable() catch { e => std.sys.Stdio.eprintln("bloodbend: ${e.message()}") }
     let signals = std.sys.Signals.open([.Int, .Term, .Hup])?
     defer std.sys.Signals.close(move signals)?
     paths.create_root()?

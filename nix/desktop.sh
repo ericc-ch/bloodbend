@@ -43,10 +43,6 @@ done
 # The socket is called niri.<display>.<pid>.sock.
 display=$(basename "$socket" | cut -d. -f2)
 export NIRI_SOCKET=$socket WAYLAND_DISPLAY=$display
-# Chromium only describes itself while this is on.
-dbus-send --session --print-reply --dest=org.a11y.Bus /org/a11y/bus org.freedesktop.DBus.Properties.Set \
-  string:org.a11y.Status string:IsEnabled variant:boolean:true > /dev/null
-
 XDG_STATE_HOME=$state bloodbend serve --input-devices "$input_devices" 9>&- &
 started+=($!)
 for _ in $(seq 100); do bloodbend status > /dev/null 2>&1 && break; sleep 0.05; done
