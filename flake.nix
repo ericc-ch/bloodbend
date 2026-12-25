@@ -22,10 +22,55 @@
       pkgs = nixpkgs.legacyPackages.${system};
       blood = pkgs.callPackage ./nix/blood.nix { inherit blood-src; };
       bloodbend = pkgs.callPackage ./nix/bloodbend.nix { inherit blood; };
+      desktop = pkgs.writeShellApplication {
+        name = "bloodbend-desktop";
+        runtimeInputs = [
+          bloodbend
+          pkgs.cage
+          pkgs.dbus
+          pkgs.niri
+          pkgs.gnugrep
+          pkgs.util-linux
+        ];
+        runtimeEnv = {
+          BUS_CONFIG = pkgs.writeText "bus.conf" ''
+            <!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN" "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
+            <busconfig>
+              <type>session</type>
+              <!-- bloodbend-desktop says where to listen. -->
+              <listen>unix:tmpdir=/tmp</listen>
+              <servicedir>${pkgs.at-spi2-core}/share/dbus-1/services</servicedir>
+              <policy context="default">
+                <allow send_destination="*" eavesdrop="true"/>
+                <allow eavesdrop="true"/>
+                <allow own="*"/>
+              </policy>
+            </busconfig>
+          '';
+          NIRI_CONFIG = ./nix/desktop.kdl;
+        };
+        text = builtins.readFile ./nix/desktop.sh;
+      };
+      e2e = pkgs.writeShellApplication {
+        name = "bloodbend-e2e";
+        runtimeInputs = [
+          bloodbend
+          desktop
+          pkgs.gnome-calculator
+          pkgs.wev
+          pkgs.zenity
+        ];
+        text = builtins.readFile ./nix/e2e.sh;
+      };
     in
     {
       packages.${system} = {
-        inherit blood bloodbend;
+        inherit
+          blood
+          bloodbend
+          desktop
+          e2e
+          ;
         default = bloodbend;
       };
 
