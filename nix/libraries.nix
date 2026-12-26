@@ -45,7 +45,7 @@ runCommand "bloodbend-libraries"
 
     cp -r --no-preserve=mode $consumer project
     substituteInPlace project/package.blood --replace-fail @repository@ file://$PWD/clone
-    for name in dbus fds niri evdev atspi; do
+    for name in dbus fds niri atspi; do
       awk -v file=project/$name '/^```blood$/{code=1;n++;next} /^```$/{code=0} code{print > (file n ".blood")}' clone/pkg/$name/README.md
     done
     flags=$(sed -n 's/^blood pkg add github:ericc-ch\/bloodbend@COMMIT //p' clone/pkg/dbus/README.md)
@@ -69,14 +69,10 @@ runCommand "bloodbend-libraries"
     run example_signal
     grep -q ' appeared or went$' output
 
-    mkdir input
-    printf '\1\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\1\0\36\0\1\0\0\0' > input/event0
     blood build example_atspi.main -o example_atspi
     ./example_atspi 2>&1 | tee output
     grep -qx "accessibility is off" output
-    export INPUT_DIR=$PWD/input
     run consumer
     grep -qx 'fds: shared' output
-    grep -qx 'evdev: saw input' output
     touch $out
   ''

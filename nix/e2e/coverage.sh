@@ -1,5 +1,5 @@
 
-has "the version" "version" sh -c 'bloodbend --version | grep -qE "^[0-9]+\.[0-9]+\.[0-9]+$" && echo version'
+has "the version" "version" sh -c 'bloodbend --version | grep -qE "^[0-9]+\.[0-9]+\.[0-9]+\+[0-9a-z-]+$" && echo version'
 has "the desktop's environment finds its bloodbend" "/bin/bloodbend" env PATH=/nowhere "$BASH" -c "source '$work/run/env'; command -v bloodbend"
 printf 'return 6 * 7\n' > "$work/program.js"
 has "a program from a file" "42" b execute --file "$work/program.js"
@@ -18,7 +18,7 @@ does keyboard type --window "$calc" --text 8
 does screen wait-until-still
 has "what changed on screen" "changed at" b screen read-changes --since "$shot"
 
-mako > "$work/mako.log" 2>&1 8>&- &
+mako > "$work/mako.log" 2>&1 &
 mako=$!
 for _ in $(seq 100); do makoctl list > /dev/null 2>&1 && break; sleep 0.05; done
 has "notifying the user" "notified the user" b notify-user --message "your turn"

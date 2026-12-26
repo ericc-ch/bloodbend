@@ -21,7 +21,7 @@ Each does one thing, takes named values, and fails when it can't do what it was 
 
 | Group | Commands | Works |
 |---|---|---|
-| `window` | `list`, `read`, `read-changes`, `wait-for-text`, `wait-for-text-gone`, `screenshot`, `focus`, `close` | in the background, apart from `focus`. `close` waits until you rest, and `screenshot` replaces your clipboard |
+| `window` | `list`, `read`, `read-changes`, `wait-for-text`, `wait-for-text-gone`, `screenshot`, `focus`, `close` | in the background, apart from `focus`. `screenshot` replaces your clipboard |
 | `control` | `read`, `click`, `fill`, `focus`, by the refs that `window read` prints | in the background, apart from `focus` |
 | `mouse` | `click`, `move`, `scroll`, `drag` | in the focused window, with your mouse |
 | `keyboard` | `type`, `insert`, `press` | in the focused window, with your keyboard |
@@ -47,7 +47,7 @@ The program runs in [Psychoscript](https://github.com/anomalyco/psychoscript), i
 
 - `bloodbend stop` stops every agent, even in the middle of a program: waits end and queued actions are dropped, even if you `resume` at once. Until `bloodbend resume`, nothing can act, and `window read`, `window wait-for-text`, `window screenshot` and `screen wait-until-still` fail. `window list`, `screen screenshot`, `screen read-changes` and `status` still work.
 - Looking and waiting never wait in line. Actions run one at a time, and a command that is killed never acts later.
-- An action that needs your mouse, keyboard or focus waits until you haven't used them, touchpad, touchscreen and pen included, for 1 second, for at most 10 seconds, and then fails as blocked, with nothing done. A long `keyboard type` or `insert` pauses while you use them, and once it has waited 10 seconds in all, stops and says how far it got.
+- The mouse, keyboard and focus are the ones you use. bloodbend doesn't wait until you're idle, so if you use them at the same time, your input and the agent's mix.
 - A click that lands on another window than the one named fails, and says which.
 - Typing only goes to the window the agent named, and only while that window has the focus.
 - A locked screen blocks the same things as `stop`.
@@ -57,7 +57,7 @@ This catches mistakes. It doesn't contain a hostile agent: one that has a shell 
 
 ## Set up on NixOS with niri
 
-Add the flake's `homeModules.default` to Home Manager. It installs the command and runs the daemon with niri. Your user must be in the `input` group, so bloodbend can tell when you use the mouse or keyboard.
+Add the flake's `homeModules.default` to Home Manager. It installs the command and runs the daemon with niri.
 
 In niri's config:
 
@@ -107,7 +107,7 @@ There are no unit tests. Every test runs the real command against real programs:
 | `nix/e2e/*.sh` | GTK apps and Chromium on a private desktop: reading, refs, mouse, keyboard, screenshots, programs, stopping. One script: `flake.nix` joins the files in the order it lists them |
 | `pkg/dbus-test` | the D-Bus library against a private bus and a peer written with another library, and the examples in its README |
 | `pkg/wayland-test` | the Wayland library against a headless sway, and the examples in its README |
-| `nix/vm.nix` | a login session in a virtual machine: a real key press holds the agent back, a real lock screen blocks it. Then runs the e2e checks there. Uses a build that stops at the first memory error. Needs KVM |
+| `nix/vm.nix` | a login session in a virtual machine: a real lock screen blocks the agent until the password is typed. Then runs the e2e checks there. Uses a build that stops at the first memory error. Needs KVM |
 
 One Blood workspace. `nix develop` puts Psychoscript in `vendor/`, because Blood can't fetch it yet; `nix/vendor.nix` says why.
 
@@ -115,13 +115,12 @@ One Blood workspace. `nix develop` puts Psychoscript in `vendor/`, because Blood
 |---|---|
 | `app` | the command, the daemon and what they say to each other |
 | `pkg/desktop` | the services every adapter provides |
-| `pkg/guard` | who may act, and when. The only way to the mouse and keyboard |
+| `pkg/guard` | whether an agent may act. The only way to the mouse and keyboard |
 | `pkg/niri` | windows, over niri's JSON socket |
 | `pkg/wayland` | a Wayland client library for screenshots and virtual input; see [its README](pkg/wayland/README.md) |
 | `pkg/wayland-desktop` | bloodbend's screenshots, mouse and keyboard, on top of `pkg/wayland` |
 | `pkg/atspi` | a typed AT-SPI client library; see [its README](pkg/atspi/README.md) |
 | `pkg/accessibility` | reading and pressing an app's controls, on top of it |
-| `pkg/evdev` | noticing a real mouse, keyboard, touchpad or pen |
 | `pkg/session` | the screen lock and notifications |
 | `pkg/dbus` | a typed D-Bus client library; see [its README](pkg/dbus/README.md) |
 | `pkg/socket` | reading one line from a socket |
@@ -131,7 +130,7 @@ One Blood workspace. `nix develop` puts Psychoscript in `vendor/`, because Blood
 
 Other Blood projects can use the packages under `pkg/` through a Git dependency with `path:`. Nothing is published
 elsewhere, and their APIs can change. The libraries are [`dbus`](pkg/dbus/README.md), [`fds`](pkg/fds/README.md),
-[`niri`](pkg/niri/README.md), [`evdev`](pkg/evdev/README.md), [`wayland`](pkg/wayland/README.md) and [`atspi`](pkg/atspi/README.md).
+[`niri`](pkg/niri/README.md), [`wayland`](pkg/wayland/README.md) and [`atspi`](pkg/atspi/README.md).
 
 ```text
 Dep { name: "fds", source: .Git { url: "https://github.com/ericc-ch/bloodbend.git", rev: "COMMIT", path: "pkg/fds" }, caps: [.Fs, .Net], allow_ffi: true }

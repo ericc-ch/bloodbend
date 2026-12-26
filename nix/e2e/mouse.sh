@@ -34,17 +34,32 @@ uneven "human-like clicks are held" 'button: 272' "$like" 3
 uneven "human-like typing is uneven" 'state: [01]' "$like" 10
 [ "$(grep -c 'button: 272 .*pressed' <<< "$like")" = "$(grep -c 'button: 272 .*released' <<< "$like")" ] || fail "a human-like click lets go" "$like"
 
-human
-has "a person at the mouse comes first, and is waited for" "pressed a" b keyboard press --window "$viewer" --keys a
-touch_moved "$(($(date +%s) + 2))"
-started=$(date +%s%N)
-does keyboard press --window "$viewer" --keys a
-[ $((($(date +%s%N) - started) / 1000000)) -ge 1500 ] || fail "so is a finger on a touchpad" ""
-
 over=$(opened zenity --info --text=Covering)
 does window focus --window "$viewer"
 no "a click on a covering window says so" "the click landed on window $over (zenity)" b mouse click --window "$viewer" --x 636 --y 344
 does window close --window "$over"
+does window focus --window "$viewer"
+
+pressed_at() { seen | awk '/x, y: /{ at = $(NF-1) $NF } /button: 272 .*pressed/{ print at }'; }
+switch_and_click() {
+  does window focus --window "$aside"
+  mark
+  does window focus --window "$viewer"
+  does mouse click --window "$viewer" --x 1000 --y 600
+  sleep 0.2
+}
+printf 'animations { horizontal-view-movement { spring damping-ratio=1.0 stiffness=400 epsilon=0.0001; }; }\n' > "$work/slow.kdl"
+aside=$(opened zenity --info --text=Aside)
+for one in "$viewer" "$aside"; do niri msg action move-window-to-tiling --id "$one"; niri msg action set-window-width --id "$one" 100%; done
+switch_and_click
+still=$(pressed_at)
+[ -n "$still" ] || fail "a click after a focus" "$(seen)"
+niri msg action load-config-file --path "$work/slow.kdl"
+switch_and_click
+[ "$(pressed_at)" = "$still" ] || fail "a click right after a focus waits for the window to slide in: $(pressed_at), not $still" "$(seen)"
+checks=$((checks + 1))
+niri msg action load-config-file
+does window close --window "$aside"
 does window focus --window "$viewer"
 
 words=$(opened zenity --entry --title=Drag --text=x --entry-text=x)

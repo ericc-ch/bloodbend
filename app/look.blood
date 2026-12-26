@@ -91,7 +91,7 @@ priv fn save_picture(picture: image.Image, path: Option<str>, paths: Paths) -> P
 }
 
 pub fn screenshot_window(window: u64, save_to: Option<str>, paths: Paths) -> Picture needs { desktop.Windows, guard.Gate, std.sys.Clock, std.sys.Fs } fails { desktop.Error, image.Error, std.sys.IoError } {
-    let _ = guard.Gate.admit(.Look, window)?
+    let _ = guard.Gate.admit(window)?
     save_picture(desktop.Windows.picture(window)?, save_to, paths)?
 }
 
@@ -126,6 +126,13 @@ pub fn see_changes(before: Seen, paths: Paths) -> Vec<Change> needs { desktop.Sc
     save_changes(before.frame, after, monitor, paths)?
 }
 
+pub fn has_settled(deadline_ms: u64) -> bool needs { desktop.Screen, desktop.Windows, std.sys.Clock, std.tasks.Tasks } fails { desktop.Error } {
+    try { settle(SEE_STILL_MS, deadline_ms)?.rested } catch {
+        image.Error.Malformed | image.Error.Unsupported | image.Error.PixelLimit { .. } => fail .Protocol("two pictures of the screen can't be compared")
+        e => fail e
+    }
+}
+
 priv struct Settled { frame: image.Image, rested: bool }
 
 priv fn settle(quiet_ms: u64, deadline_ms: u64) -> Settled needs { desktop.Screen, desktop.Windows, std.sys.Clock, std.tasks.Tasks } fails { desktop.Error, image.Error } {
@@ -153,7 +160,7 @@ priv fn read_tree(of: desktop.Window) -> Vec<desktop.Node> needs { desktop.Tree,
 }
 
 pub fn read_window(window: u64, containing: Option<str>, only_controls: bool, state: std.sync.Mutex<State>) -> Read needs { desktop.Tree, desktop.Windows, guard.Gate } fails { desktop.Error } {
-    let target = guard.Gate.admit(.Look, window)?
+    let target = guard.Gate.admit(window)?
     let nodes = read_tree(target)?
     let outline = state.with({ mut s => s.outlines.write(window, nodes.clone(), containing.clone() ?? "", only_controls) })
     Read { id: outline.id, text: outline.picked }
@@ -162,7 +169,7 @@ pub fn read_window(window: u64, containing: Option<str>, only_controls: bool, st
 pub fn read_window_changes(since: str, state: std.sync.Mutex<State>) -> Read needs { desktop.Tree, desktop.Windows, guard.Gate } fails { desktop.Error } {
     let kept: std.Result<Outline, desktop.Error> = state.with({ mut s => try s.outlines.earlier(since) })
     let before = match kept { .Ok(found) => found.clone(), .Err(e) => fail e.clone() }
-    let target = guard.Gate.admit(.Look, before.window)?
+    let target = guard.Gate.admit(before.window)?
     let nodes = read_tree(target)?
     let now = state.with({ mut s => s.outlines.write(before.window, nodes.clone(), "", false) })
     Read { id: now.id, text: changed_lines(before, now) }
@@ -170,7 +177,7 @@ pub fn read_window_changes(since: str, state: std.sync.Mutex<State>) -> Read nee
 
 pub fn read_control(id: str, state: std.sync.Mutex<State>) -> Control needs { desktop.Tree, desktop.Windows, guard.Gate } fails { desktop.Error } {
     let r = found(state, id)?
-    let target = guard.Gate.admit(.Look, r.window)?
+    let target = guard.Gate.admit(r.window)?
     let _ = same_control(r)?
     let node = read_tree(target)?.find({ n => n.handle == r.handle }) ?? fail .Refused("$id still exists, but window ${r.window} doesn't show it now")
     Control { r#ref: id.clone(), role: node.role.clone(), name: node.name.clone(), text: node.text.clone(), states: node.states.clone() }
@@ -191,7 +198,7 @@ pub fn wait_for_text(window: u64, text: str, present: bool, timeout_ms: u64) -> 
     let started = now_ms()
     let wanted = std.text.lower(text)
     loop {
-        let target = guard.Gate.admit(.Look, window)?
+        let target = guard.Gate.admit(window)?
         let nodes = read_tree(target)?
         let there = std.text.lower(target.title).contains(wanted)
             || std.slice.any(nodes, { n => std.text.lower(n.name).contains(wanted) || std.text.lower(n.text).contains(wanted) })

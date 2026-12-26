@@ -1,5 +1,3 @@
-input_devices=
-if [ "${1:-}" = --input-devices ]; then input_devices=$(realpath "$2"); shift 2; fi
 dir=$(realpath -m "${1:-$XDG_RUNTIME_DIR/bloodbend-desktop}")
 mkdir -p "$dir"; chmod 700 "$dir"
 exec 9> "$dir/lock"
@@ -33,7 +31,7 @@ done
 [ -n "$socket" ] || { echo "niri didn't start; see $dir/niri.log" >&2; exit 1; }
 display=$(basename "$socket" | cut -d. -f2)
 export NIRI_SOCKET=$socket WAYLAND_DISPLAY=$display
-BLOODBEND_DESKTOP=$dir XDG_STATE_HOME=$state bloodbend daemon start --background --input-devices "$input_devices" 9>&-
+BLOODBEND_DESKTOP=$dir XDG_STATE_HOME=$state bloodbend daemon start --background 9>&-
 
 cat > "$dir/env.new" <<X
 export PATH='$(dirname "$(command -v bloodbend)")':"\$PATH"

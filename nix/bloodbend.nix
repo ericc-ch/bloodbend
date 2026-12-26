@@ -4,6 +4,7 @@
   cacert,
   blood,
   vendor,
+  commit,
 }:
 let
   src = lib.fileset.toSource {
@@ -46,6 +47,10 @@ stdenvNoCC.mkDerivation {
   inherit src;
 
   nativeBuildInputs = [ blood ];
+
+  postPatch = ''
+    substituteInPlace app/main.blood --replace-fail 'COMMIT: str = "unknown"' 'COMMIT: str = "${commit}"'
+  '';
 
   configurePhase = ''
     cp -r ${vendor} vendor

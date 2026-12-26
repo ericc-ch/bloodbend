@@ -8,10 +8,7 @@ keys=$(grep -c 'key: ' "$events")
 no "typing that is stopped says how far it got" "of 10000 characters before that" b keyboard type --window "$viewer" --text "$many"
 wait $!
 does resume
-keys=$(grep -c 'key: ' "$events")
-(until [ "$(grep -c 'key: ' "$events")" -gt $((keys + 200)) ]; do sleep 0.02; done; human) &
-has "typing goes on after a nudge" "typed 10000 characters" b keyboard type --window "$viewer" --text "$many"
-wait $!
+has "a long text arrives whole" "typed 10000 characters" b keyboard type --window "$viewer" --text "$many"
 
 keys=$(grep -c 'key: ' "$events")
 no "a window with no text field takes no insert" "nothing was inserted; use \`keyboard type\`" b keyboard insert --window "$viewer" --text x

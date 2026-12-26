@@ -20,6 +20,7 @@ priv fn answer_to(request: Request, paths: Paths, desk: Desk, conn: std.os.Fd, s
     match request {
         .Status {} => .Status(Status {
             pid: std.sys.Process.pid()
+            version: build()
             compositor: desktop.Windows.version()?
             output: desktop.Windows.focused_output()?
             locked: desktop.Session.locked()?

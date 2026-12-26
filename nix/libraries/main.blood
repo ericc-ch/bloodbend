@@ -1,9 +1,7 @@
 namespace consumer
 
-priv fn run() needs { fds.Fds, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { desktop.Error, std.sys.IoError } {
-    let devices = std.sys.Env.var("INPUT_DIR") ?? ""
+priv fn run() needs { fds.Fds, std.sys.Fs, std.sys.Stdio } fails { desktop.Error, std.sys.IoError } {
     std.sys.Stdio.write_out("fds: ${through_memory("shared")?}\n")?
-    std.sys.Stdio.write_out("evdev: ${if idle(devices)?.is_some() { "saw input" } else { "saw nothing" }}\n")?
 }
 
 pub fn main() needs { std.sys.Env, std.sys.Stdio } {

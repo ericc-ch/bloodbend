@@ -81,10 +81,6 @@ pub service Input {
     fn press(keys: str, human_like: bool) fails { Error };
 }
 
-pub shareable service Human {
-    fn idle_ms() -> Option<u64> fails { Error };
-}
-
 pub service Session {
     fn locked() -> bool fails { Error };
     fn notify(title: str, body: str) fails { Error };

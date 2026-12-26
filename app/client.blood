@@ -50,7 +50,8 @@ pub fn Response.render(response: Response) -> str {
         .Status(s) => {
             let lock = if s.locked { "locked" } else { "unlocked" }
             let stopped = if s.stopped { ", stopped by the user" } else { "" }
-            "running (pid ${s.pid})\n${s.compositor}\noutput ${s.output.name} ${s.output.w}x${s.output.h} scale ${s.output.scale}\n$lock$stopped\n"
+            let other = if s.version == build() { "" } else { ", but this command is ${build()}: restart the daemon" }
+            "running (pid ${s.pid})\nversion ${s.version}$other\n${s.compositor}\noutput ${s.output.name} ${s.output.w}x${s.output.h} scale ${s.output.scale}\n$lock$stopped\n"
         }
         .Windows(windows) => {
             let out = ""

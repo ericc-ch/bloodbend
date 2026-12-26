@@ -42,7 +42,6 @@ testers.runNixOSTest {
       users.users.alice = {
         isNormalUser = true;
         password = "secret";
-        extraGroups = [ "input" ];
       };
       fonts.packages = [ pkgs.dejavu_fonts ];
       environment.etc."niri/config.kdl".text = ''
@@ -76,17 +75,10 @@ testers.runNixOSTest {
     alice("systemd-run --user -E NIRI_SOCKET -E WAYLAND_DISPLAY bloodbend daemon start")
     machine.wait_until_succeeds("test -S /run/user/1000/bloodbend/daemon.sock")
 
-    with subtest("a real key press holds the agent back"):
-        alice("bloodbend launch -- zenity --entry --title=Ask --text=x")
-        ask = json.loads(alice("bloodbend window list --json"))[0]["id"]
-        alice(f"bloodbend window wait-for-text --window {ask} --text Cancel")
-        alice(f"bloodbend window focus --window {ask}")
-        machine.send_key("b")
-        lines = alice(f"date +%s%N; bloodbend keyboard type --window {ask} --text a; date +%s%N").split()
-        waited = (int(lines[-1]) - int(lines[0])) / 1e9
-        assert waited > 0.5, f"typed {waited}s after the key press"
-        out = alice(f"bloodbend window read --window {ask}")
-        assert 'text="ba"' in out, out
+    alice("bloodbend launch -- zenity --entry --title=Ask --text=x")
+    ask = json.loads(alice("bloodbend window list --json"))[0]["id"]
+    alice(f"bloodbend window wait-for-text --window {ask} --text Cancel")
+    alice(f"bloodbend window focus --window {ask}")
 
     with subtest("a locked screen blocks everything until the password is typed"):
         alice("systemd-run --user -E WAYLAND_DISPLAY swaylock -c 000000")
@@ -99,7 +91,7 @@ testers.runNixOSTest {
         machine.sleep(2)
         alice(f"bloodbend keyboard type --window {ask} --text c")
         out = alice(f"bloodbend window read --window {ask}")
-        assert 'text="bac"' in out, out
+        assert 'text="c"' in out, out
 
     with subtest("real apps on a private desktop"):
         print(alice("systemd-run --user --wait --pipe -E WLR_RENDERER=pixman bloodbend-e2e"))

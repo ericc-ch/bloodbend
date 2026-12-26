@@ -29,5 +29,6 @@ goes away once someone else fixes their code, on one line with a GitHub link:
 
 ## Versions
 
+- bloodbend stays at 0.0.x: raise only the last number, until the owner says to raise the minor one. The owner is its only user, so nothing has to stay compatible.
 - A new Blood version goes into the `blood-src` tag in `flake.nix`, `nix/blood.nix` and `toolchain` in `workspace.blood`.
 - After `package.lock` changes, set `outputHash` in `nix/bloodbend.nix` to `lib.fakeHash` and copy the hash that the next build prints.

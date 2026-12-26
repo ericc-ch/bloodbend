@@ -1,6 +1,8 @@
 namespace bloodbend
 
 const PRESS_MS: i64 = 300
+const MOVING_MS: u64 = 1000
+const MAY_MOVE: str = "; the screen is still changing, so it may still be moving: look before you use the mouse"
 const NOT_SHOWN: str = "; that is done, but what it changed can't be shown: "
 
 pub fn act(step: Step, show_changes: bool, paths: Paths, state: std.sync.Mutex<State>) -> Done needs { desktop.Screen, desktop.Tree, desktop.Windows, guard.Hands, std.Log, std.sys.Clock, std.sys.Fs, std.tasks.Tasks } fails { desktop.Error, image.Error } {
@@ -41,10 +43,13 @@ pub fn Step.describe(s: Step, known: Outlines) -> str {
     }
 }
 
-priv fn perform(step: Step, paths: Paths, state: std.sync.Mutex<State>) -> Done needs { desktop.Tree, desktop.Windows, guard.Hands, std.Log, std.sys.Clock, std.sys.Fs, std.tasks.Tasks } fails { desktop.Error } {
+priv fn perform(step: Step, paths: Paths, state: std.sync.Mutex<State>) -> Done needs { desktop.Screen, desktop.Tree, desktop.Windows, guard.Hands, std.Log, std.sys.Clock, std.sys.Fs, std.tasks.Tasks } fails { desktop.Error } {
     let opened: Option<u64> = .None
     let text = match step {
-        .FocusWindow { window } => { guard.Hands.focus(window)?; "focused window $window" }
+        .FocusWindow { window } => { 
+            guard.Hands.focus(window)?
+            "focused window $window${if has_settled(now_ms() + MOVING_MS)? { "" } else { MAY_MOVE }}"
+        }
         .Launch { command, directory, background } => {
             let Launched { window: w, had_focus } = launch(command, directory, background, paths)?
             opened = .Some(w.id)

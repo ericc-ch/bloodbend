@@ -4,12 +4,11 @@ const READY_MS: u64 = 5000
 const READY_STEP_MS: i64 = 25
 const ENDED_SECONDS: i64 = 5
 
-pub fn start_in_background(input_devices: Option<str>, paths: Paths) -> u32 needs { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, std.sys.IoError } {
+pub fn start_in_background(paths: Paths) -> u32 needs { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, std.sys.IoError } {
     paths.create_root()?
     if is_running(paths)? { fail .Invalid("the daemon is already running") }
     let command = std.sys.command(std.path.resolve("/proc/self/exe")?)
     command.args = ["daemon", "start"]
-    if input_devices is .Some(folder) { command.args.push("--input-devices=$folder") }
     let child = std.sys.spawn_io(command, std.sys.SpawnOptions {
         stdin: .Null
         stdout: .Null

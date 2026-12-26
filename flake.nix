@@ -15,6 +15,7 @@
 
   outputs =
     {
+      self,
       nixpkgs,
       blood-src,
       psychoscript-src,
@@ -25,7 +26,10 @@
       pkgs = nixpkgs.legacyPackages.${system};
       blood = pkgs.callPackage ./nix/blood.nix { inherit blood-src; };
       vendor = pkgs.callPackage ./nix/vendor.nix { inherit blood-src psychoscript-src; };
-      bloodbend = pkgs.callPackage ./nix/bloodbend.nix { inherit blood vendor; };
+      bloodbend = pkgs.callPackage ./nix/bloodbend.nix {
+        inherit blood vendor;
+        commit = self.shortRev or self.dirtyShortRev or "unknown";
+      };
       lint-comments = pkgs.callPackage ./nix/lint-comments.nix { inherit blood blood-src; };
       sanitized = bloodbend.overrideAttrs {
         pname = "bloodbend-asan";

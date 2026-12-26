@@ -31,8 +31,7 @@ HOW TO WORK
 BACKGROUND: window (except focus and close), control click, control fill and launch --background don't disturb
   the user. Prefer them. Only `window screenshot` replaces their clipboard.
 FOREGROUND: mouse, keyboard and control focus use the user's own. Run `window focus` first.
-  An action that needs the mouse, keyboard or focus waits until the user hasn't used them for 1
-  second, for at most 10 seconds, then fails as blocked with nothing done.
+  Nothing waits for the user to be idle: if they use them too, their input and yours mix.
 POSITIONS are pixels from the top left of the focused monitor.
 
 RULES
@@ -85,7 +84,7 @@ pub enum Cmd {
       tools.screen.wait_until_still({ timeout_ms?: number }): Promise<string>
       tools.launch({ command: string[], background?: boolean }): Promise<Done>   // window is the new one's id. Your directory, the desktop's environment
       tools.notify_user({ message: string }): Promise<string>
-      tools.status(): Promise<{ pid: number, compositor: string, output: object, locked: boolean, stopped: boolean }>
+      tools.status(): Promise<{ pid: number, version: string, compositor: string, output: object, locked: boolean, stopped: boolean }>
 
     Every tool that returns Done also takes `show_changes: true`, which fills in `changes`. It's
     --show-changes on the command line. Each command's own --help says what it does.
@@ -156,11 +155,11 @@ pub enum Cmd {
     @cli.Command(help: """
     Show whether bloodbend works right now
 
-    Prints the daemon's process id, the compositor, the focused monitor and its size, whether the
+    Prints the daemon's process id and version, the compositor, the focused monitor and its size, whether the
     screen is locked, and whether the user pressed stop. In both cases nothing can act or read a
     window, but `window list`, `screen screenshot`, `screen read-changes` and `status` still work.
     """)
-    Status { @cli.Command(help: "Print JSON: { pid, compositor, output, locked, stopped }") json: bool }
+    Status { @cli.Command(help: "Print JSON: { pid, version, compositor, output, locked, stopped }") json: bool }
     @cli.Command(help: """
     For the user: stop every agent at once, until `resume`
 
@@ -174,7 +173,7 @@ pub enum Cmd {
     Daemon(DaemonCmd)
 }
 
-@derive(cli.Command)
+@derive(Copy, cli.Command)
 pub enum DaemonCmd {
     @cli.Command(help: """
     Start the daemon
@@ -183,7 +182,6 @@ pub enum DaemonCmd {
     """)
     Start {
         @cli.Command(help: "Return once the daemon is ready, and leave it running") background: bool
-        @cli.Command(help: "Watch the input devices in this folder instead of /dev/input. Empty watches none, for a desktop that no person uses", value_name: "FOLDER") input_devices: Option<str>
     }
     @cli.Command(help: """
     Stop the daemon
@@ -294,7 +292,9 @@ pub enum WindowCmd {
     @cli.Command(help: """
     Bring a window to the front and give it the keyboard
 
-    Needed before every mouse and keyboard command, and before `control focus`.
+    Needed before every mouse and keyboard command, and before `control focus`. Returns once the window has
+    stopped sliding into view: it takes pictures of the screen until several in a row are the same. If the
+    screen keeps changing for a second, as with a video, it says so.
 
     Example:
       bloodbend window focus --window 12
@@ -303,7 +303,7 @@ pub enum WindowCmd {
     @cli.Command(help: """
     Ask a window to close, as its close button does
 
-    The app may still ask whether to save. As closing can move the focus, it waits until the user rests.
+    The app may still ask whether to save. Closing can move the focus.
 
     Example:
       bloodbend window close --window 12
@@ -554,7 +554,7 @@ pub enum ScreenCmd {
     }
 }
 
-pub fn command_line() -> cli.Spec { cli.with_wrap(cli.with_version(cli.describe<Cmd>("bloodbend"), VERSION), 0) }
+pub fn command_line() -> cli.Spec { cli.with_wrap(cli.with_version(cli.describe<Cmd>("bloodbend"), build()), 0) }
 
 pub fn help_page(asked: cli.Usage) -> str {
     let spec = command_line()

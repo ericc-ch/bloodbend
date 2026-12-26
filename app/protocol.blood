@@ -40,6 +40,7 @@ pub enum Step {
 @derive(Eq, Show, std.Json)
 pub struct Status {
     pub pid: u32
+    pub version: str
     pub compositor: str
     pub output: desktop.Output
     pub locked: bool

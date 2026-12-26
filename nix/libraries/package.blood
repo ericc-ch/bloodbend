@@ -5,7 +5,6 @@ Package {
         Dep { name: "accessibility", source: .Git { url: "@repository@", branch: "main", path: "pkg/accessibility" }, caps: [.Clock, .Env, .Fs, .Net] }
         Dep { name: "atspi", source: .Git { url: "@repository@", branch: "main", path: "pkg/atspi" }, caps: [.Clock, .Env, .Net] }
         Dep { name: "desktop", source: .Git { url: "@repository@", branch: "main", path: "pkg/desktop" }, caps: [] }
-        Dep { name: "evdev", source: .Git { url: "@repository@", branch: "main", path: "pkg/evdev" }, caps: [.Clock, .Fs] }
         Dep { name: "fds", source: .Git { url: "@repository@", branch: "main", path: "pkg/fds" }, caps: [.Fs, .Net], allow_ffi: true }
         Dep { name: "guard", source: .Git { url: "@repository@", branch: "main", path: "pkg/guard" }, caps: [.Clock, .Fs] }
         Dep { name: "niri", source: .Git { url: "@repository@", branch: "main", path: "pkg/niri" }, caps: [.Clock, .Env, .Fs, .Net, .Scheduler] }
