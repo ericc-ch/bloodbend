@@ -31,7 +31,7 @@ same_help() {
   for child in $(b "$@" --help | sed -n '/^Commands:/,/^$/s/^  \([a-z-]*\) .*/\1/p'); do same_help "$@" "$child"; done
 }
 same_help
-[ $pages = 34 ] || fail "every command has help: $pages" ""
+[ $pages = 35 ] || fail "every command has help: $pages" ""
 
 calc=$(opened gnome-calculator)
 does window wait-for-text --window "$calc" --text Undo
@@ -78,6 +78,13 @@ hidden=$(b launch --background -- zenity --entry --title=Quiet --text=x | grep -
 has "a background launch keeps the focus where it was" "$calc org.gnome.Calculator" sh -c "bloodbend window list | grep focused"
 has "its window is hidden" "hidden" sh -c "bloodbend window list | grep '^$hidden '"
 does window wait-for-text --window "$hidden" --text Cancel
+does control fill --ref "$(ref "$hidden" "text box")" --text changed
+has "a picture of a hidden window" "hidden.png" b window screenshot --window "$hidden" --save-to "$work/hidden.png"
+[ "$(head -c 4 "$work/hidden.png" | tail -c 3)" = PNG ] || fail "the picture is a PNG" ""
+sleep 2.5
+does window screenshot --window "$hidden" --save-to "$work/later.png"
+cmp "$work/hidden.png" "$work/later.png" || fail "the picture is up to date" ""
+no "a picture of no window" "there is no window 999999" b window screenshot --window 999999
 does window close --window "$hidden"
 has "a program can launch in the background" "$calc" b execute --code "const { window } = await tools.launch({ command: ['zenity', '--info', '--text=hi'], background: true }); await tools.window.close({ window }); return (await tools.window.list()).find(w => w.focused).id"
 does window focus --window "$page"
@@ -181,4 +188,4 @@ no "stopping it twice" "isn't running" b daemon stop
 no "a daemon that can't start" "WAYLAND_DISPLAY" env -u WAYLAND_DISPLAY bloodbend daemon start --background
 has "starting it again" "running in the background" env BLOODBEND_DESKTOP="$work/run" bloodbend daemon start --background --input-devices "$work/input"
 does window list
-echo "ok: $((checks + 5)) checks"
+echo "ok: $((checks + 7)) checks"

@@ -16,11 +16,11 @@ pub fn take_frame() -> image.Image needs { desktop.Screen, desktop.Windows } fai
     image.resize(picture, on.w.to_u32(), on.h.to_u32())?
 }
 
-priv struct Picture { id: str, monitor: str, frame: image.Image }
+priv struct KeptPicture { id: str, monitor: str, frame: image.Image }
 
 pub struct Gallery {
     priv given: u64 = 0
-    priv kept: Vec<Picture> = []
+    priv kept: Vec<KeptPicture> = []
 }
 
 pub fn Gallery.new() -> Gallery { Gallery {} }
@@ -29,7 +29,7 @@ priv fn Gallery.add(mut g: Gallery, monitor: str, move frame: image.Image) -> st
     g.given += 1
     let id = "s${g.given}"
     if g.kept.len() == KEPT_PICTURES { g.kept.drop_front(1) }
-    g.kept.push(Picture { id: id.clone(), monitor: monitor.clone(), frame: move frame })
+    g.kept.push(KeptPicture { id: id.clone(), monitor: monitor.clone(), frame: move frame })
     id
 }
 
@@ -62,6 +62,11 @@ priv fn check_area(a: desktop.Rect, output: desktop.Output) fails { desktop.Erro
 }
 
 priv fn save(picture: image.Image, id: Option<str>, monitor: str, path: Option<str>, paths: Paths) -> Shot needs { std.sys.Clock, std.sys.Fs } fails { image.Error, std.sys.IoError } {
+    let saved = save_picture(picture, path, paths)?
+    Shot { id: id.clone(), monitor: monitor.clone(), path: saved.path, w: saved.w, h: saved.h }
+}
+
+priv fn save_picture(picture: image.Image, path: Option<str>, paths: Paths) -> Picture needs { std.sys.Clock, std.sys.Fs } fails { image.Error, std.sys.IoError } {
     let png = image.png_encode(picture)?
     let target = if path is .Some(p) { p.clone() } else { "" }
     if target.is_empty() {
@@ -70,7 +75,12 @@ priv fn save(picture: image.Image, id: Option<str>, monitor: str, path: Option<s
     }
     std.sys.Fs.write_atomic(target, png)?
     if path.is_none() { prune(paths.shots())? }
-    Shot { id: id.clone(), monitor: monitor.clone(), path: target, w: picture.w, h: picture.h }
+    Picture { path: target, w: picture.w, h: picture.h }
+}
+
+pub fn screenshot_window(window: u64, save_to: Option<str>, paths: Paths) -> Picture needs { desktop.Windows, guard.Gate, std.sys.Clock, std.sys.Fs } fails { desktop.Error, image.Error, std.sys.IoError } {
+    let _ = guard.Gate.admit(.Look, window)?
+    save_picture(desktop.Windows.picture(window)?, save_to, paths)?
 }
 
 priv fn prune(dir: str) needs { std.sys.Fs } fails { std.sys.IoError } {

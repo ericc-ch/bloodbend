@@ -1,6 +1,9 @@
 namespace niri
 
 const TIMEOUT_MS: i64 = 2000
+const UNFOCUSED_REDRAW_MS: i64 = 2100
+const PICTURE_TRIES: u64 = 200
+const PICTURE_STEP_MS: i64 = 10
 
 pub service Ipc { fn ask(request: str) -> str fails { desktop.Error }; }
 
@@ -61,7 +64,7 @@ priv fn query<T: std.Json>(request: str) -> T needs { Ipc } fails { desktop.Erro
     reply.ok ?? fail .Protocol("$request got an empty reply")
 }
 
-pub layer Windows.Niri: desktop.Windows needs { Ipc } {
+pub layer Windows.Niri(picture_file: str): desktop.Windows needs { Ipc, std.sys.Clock, std.sys.Fs } {
     fn version() -> str fails { desktop.Error } {
         let r: VersionReply = query("\"Version\"")?
         "niri ${r.version}"
@@ -98,12 +101,37 @@ pub layer Windows.Niri: desktop.Windows needs { Ipc } {
         desktop.Rect { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }
     }
     fn focus(id: u64) fails { desktop.Error } { act("{\"FocusWindow\":{\"id\":$id}}")? }
+    fn picture(id: u64) -> image.Image fails { desktop.Error } {
+        let r: WindowsReply = query("\"Windows\"")?
+        if r.windows.any({ w => w.id == id && !w.is_focused }) { std.sys.Clock.sleep(std.time.millis(UNFOCUSED_REDRAW_MS)) }
+        try { std.sys.Fs.write(picture_file, [])? } catch { std.sys.IoError { kind, .. } => fail .Unavailable("$picture_file: $kind") }
+        act("{\"ScreenshotWindow\":{\"id\":$id,\"write_to_disk\":true,\"show_pointer\":false,\"path\":${std.json.encode(picture_file)}}}")?
+        for _ in 0..PICTURE_TRIES {
+            if finished_picture(picture_file) is .Some(png) {
+                return image.decode(png, image.Caps {}) catch { _ => fail .Protocol("niri's picture of window $id can't be read") }
+            }
+            std.sys.Clock.sleep(std.time.millis(PICTURE_STEP_MS))
+        }
+        fail .Unavailable("niri didn't take a picture of window $id in time")
+    }
     fn hide(id: u64) fails { desktop.Error } {
         let empty = last_workspace(id)?
         act("{\"MoveWindowToWorkspace\":{\"window_id\":$id,\"reference\":{\"Id\":$empty},\"focus\":false}}")?
     }
     fn close(id: u64) fails { desktop.Error } { act("{\"CloseWindow\":{\"id\":$id}}")? }
     fn launch(command: Vec<str>) fails { desktop.Error } { act("{\"Spawn\":{\"command\":${std.json.encode(command)}}}")? }
+}
+
+const PNG_END: str = "IEND"
+const PNG_CHECKSUM_BYTES: u64 = 4
+
+priv fn finished_picture(path: str) -> Option<Vec<u8>> needs { std.sys.Fs } {
+    let png = std.sys.Fs.read(path) catch { std.sys.IoError { .. } => return .None }
+    let tail = PNG_END.len() + PNG_CHECKSUM_BYTES
+    if png.len() < tail { return .None }
+    let at = png.len() - tail
+    if png.slice(at, at + PNG_END.len()) != std.bytes.of_str(PNG_END) { return .None }
+    .Some(png)
 }
 
 priv fn last_workspace(window: u64) -> u64 needs { Ipc } fails { desktop.Error } {

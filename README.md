@@ -19,7 +19,7 @@ Each does one thing, takes named values, and fails when it can't do what it was 
 
 | Group | Commands | Works |
 |---|---|---|
-| `window` | `list`, `read`, `read-changes`, `wait-for-text`, `wait-for-text-gone`, `focus`, `close` | in the background, apart from `focus` |
+| `window` | `list`, `read`, `read-changes`, `wait-for-text`, `wait-for-text-gone`, `screenshot`, `focus`, `close` | in the background, apart from `focus` |
 | `control` | `click`, `fill`, `focus`, by the refs that `window read` prints | in the background, apart from `focus` |
 | `mouse` | `click`, `move`, `scroll`, `drag` | in the focused window, with your mouse |
 | `keyboard` | `type`, `press` | in the focused window, with your keyboard |

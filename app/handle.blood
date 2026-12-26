@@ -28,6 +28,7 @@ priv fn answer_to(request: Request, paths: Paths, mut state: State) -> Response 
         .ReadWindow { window, containing, only_controls } => .Read(read_window(window, containing, only_controls, mut state)?)
         .ReadWindowChanges { since } => .WindowChanges(read_window_changes(since, mut state)?)
         .Screenshot { save_to, r#region } => .Screenshot(screenshot(save_to, r#region, paths, mut state)?)
+        .ScreenshotWindow { window, save_to } => .WindowScreenshot(screenshot_window(window, save_to, paths)?)
         .ReadScreenChanges { since } => .ScreenChanges(read_screen_changes(since, paths, mut state)?)
         .WaitForText { window, text, timeout_ms } => .Text("${wait_for_text(window, text, true, timeout_ms)?}\n")
         .WaitForTextGone { window, text, timeout_ms } => .Text("${wait_for_text(window, text, false, timeout_ms)?}\n")

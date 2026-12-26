@@ -60,6 +60,7 @@ pub enum Cmd {
       tools.window.read_changes({ since: string }): Promise<{ id: string, text: string }>
       tools.window.wait_for_text({ window: number, text: string, timeout_ms?: number }): Promise<string>
       tools.window.wait_for_text_gone({ window: number, text: string, timeout_ms?: number }): Promise<string>
+      tools.window.screenshot({ window: number, save_to?: string }): Promise<{ path: string, w: number, h: number }>
       tools.window.focus({ window: number }): Promise<Done>
       tools.window.close({ window: number }): Promise<Done>
       tools.control.click({ ref: string }): Promise<Done>
@@ -246,6 +247,25 @@ pub enum WindowCmd {
         @cli.Command(help: "The text that has to go", value_name: "TEXT") text: str
         @cli.Command(help: "Fail after this many milliseconds, at most 60000", value_name: "MS", default: "10000") timeout_ms: u64
         @cli.Command(help: "Print JSON: { text }") json: bool
+    }
+    @cli.Command(help: """
+    Save a picture of one window, even a hidden one
+
+    For windows that `window read` can't describe. It overwrites the user's clipboard with the picture and
+    shows them a notification, so use `window read` when you can. Positions in the picture aren't positions
+    for the mouse: those count from the monitor's corner.
+
+    Takes two seconds when the window doesn't have the focus, because hidden windows rarely redraw.
+
+    Prints the PNG's path and size. Open the file to see it.
+
+    Example:
+      bloodbend window screenshot --window 12
+    """)
+    Screenshot {
+        @cli.Command(help: "The window's id, from `bloodbend window list`", value_name: "ID") window: u64
+        @cli.Command(help: "Where to save it. By default a new file, of which the last 20 are kept", value_name: "PATH") save_to: Option<str>
+        @cli.Command(help: "Print JSON: { path, w, h }") json: bool
     }
     @cli.Command(help: """
     Bring a window to the front and give it the keyboard

@@ -1,6 +1,6 @@
 namespace bloodbend
 
-const VERSION: str = "0.7.0"
+const VERSION: str = "0.8.0"
 const SYSTEM_BUS: str = "/run/dbus/system_bus_socket"
 
 priv fn numbers(text: str, count: u64, wanted: str) -> Vec<i32> fails { desktop.Error } {
@@ -68,7 +68,7 @@ priv fn run_daemon(input_devices: str) needs { fds.Fds, std.sys.Clock, std.sys.E
     let session_bus = dbus.socket_path(address) catch { e => fail .Invalid(e.message()) }
     provide { std.Log.Null } { provide {
         log.File(log.File.Config { path: log_path, max_bytes: 5_000_000, keep: 2, create_parent_dir: true })
-        niri.Ipc.Live(niri_socket), niri.Windows.Niri
+        niri.Ipc.Live(niri_socket), niri.Windows.Niri("${paths.root}/window.png")
         wayland.Screen.Wlr(wayland_socket), wayland.Input.Wlr(wayland_socket)
         session.Session.Live(SYSTEM_BUS, session_bus), atspi.Tree.Live(session_bus), evdev.Human.Live(input_devices)
         guard.Gate.Live(paths.stop_file()), guard.Hands.Guarded
@@ -87,13 +87,17 @@ priv fn daemon(cmd: DaemonCmd) -> u8 needs { fds.Fds, std.sys.Clock, std.sys.Env
     0
 }
 
-priv fn window(cmd: WindowCmd) -> u8 needs { std.sys.Env, std.sys.Net, std.sys.Stdio, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, std.sys.IoError } {
+priv fn window(cmd: WindowCmd) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Stdio, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, std.sys.IoError } {
     match cmd {
         .List { json } => send(.ListWindows {}, json)?
         .Read { window, containing, only_controls, json } => send(.ReadWindow { window, containing: containing.clone(), only_controls }, json)?
         .ReadChanges { since, json } => send(.ReadWindowChanges { since: since.clone() }, json)?
         .WaitForText { window, text, timeout_ms, json } => send(.WaitForText { window, text: text.clone(), timeout_ms }, json)?
         .WaitForTextGone { window, text, timeout_ms, json } => send(.WaitForTextGone { window, text: text.clone(), timeout_ms }, json)?
+        .Screenshot { window, save_to, json } => {
+            let path: Option<str> = if save_to is .Some(p) { .Some(absolute(p)?) } else { .None }
+            send(.ScreenshotWindow { window, save_to: path }, json)?
+        }
         .Focus { window, acting } => send_step(.FocusWindow { window }, acting)?
         .Close { window, acting } => send_step(.CloseWindow { window }, acting)?
     }

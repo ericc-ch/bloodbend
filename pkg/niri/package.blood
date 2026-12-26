@@ -1,5 +1,5 @@
 Package {
     name: "niri"
     caps: []
-    deps: [Dep { name: "desktop" }, Dep { name: "socket" }]
+    deps: [Dep { name: "desktop" }, Dep { name: "image", source: .Blood, caps: [] }, Dep { name: "socket" }]
 }

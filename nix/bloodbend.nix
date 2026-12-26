@@ -40,7 +40,7 @@ let
 in
 stdenvNoCC.mkDerivation {
   pname = "bloodbend";
-  version = "0.7.0";
+  version = "0.8.0";
   inherit src;
 
   nativeBuildInputs = [ blood ];

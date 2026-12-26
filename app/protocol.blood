@@ -8,6 +8,7 @@ pub enum Request {
     ReadWindow { window: u64, containing: Option<str>, only_controls: bool = false }
     ReadWindowChanges { since: str }
     Screenshot { save_to: Option<str>, r#region: Option<desktop.Rect> }
+    ScreenshotWindow { window: u64, save_to: Option<str> }
     ReadScreenChanges { since: str }
     WaitForText { window: u64, text: str, timeout_ms: u64 = 10000 }
     WaitForTextGone { window: u64, text: str, timeout_ms: u64 = 10000 }
@@ -53,6 +54,13 @@ pub struct Shot {
 }
 
 @derive(Eq, Show, std.Json)
+pub struct Picture {
+    pub path: str
+    pub w: u32
+    pub h: u32
+}
+
+@derive(Eq, Show, std.Json)
 pub struct Read {
     pub id: str
     pub text: str
@@ -81,6 +89,7 @@ pub enum Response {
     Read(Read)
     WindowChanges(Read)
     Screenshot(Shot)
+    WindowScreenshot(Picture)
     ScreenChanges(ScreenChanges)
     Text(str)
     Done(Done)

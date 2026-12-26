@@ -41,6 +41,7 @@ pub service Windows {
     fn focused_output() -> Output fails { Error };
     fn bounds() -> Rect fails { Error };
     fn focus(id: u64) fails { Error };
+    fn picture(id: u64) -> image.Image fails { Error };
     fn hide(id: u64) fails { Error };
     fn close(id: u64) fails { Error };
     fn launch(command: Vec<str>) fails { Error };

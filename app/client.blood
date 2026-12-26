@@ -31,6 +31,7 @@ pub fn Response.to_json(response: Response) -> str {
         .Status(s) => std.json.encode(s)
         .Windows(w) => std.json.encode(w)
         .Screenshot(s) => std.json.encode(s)
+        .WindowScreenshot(p) => std.json.encode(p)
         .Read(r) | .WindowChanges(r) => std.json.encode(r)
         .ScreenChanges(c) => std.json.encode(c)
         .Text(t) => std.json.encode(TextReply { text: t.clone() })
@@ -62,6 +63,7 @@ pub fn Response.render(response: Response) -> str {
         .Read(r) => "id: ${r.id}\n${if r.text.is_empty() { "nothing matches\n" } else { r.text.clone() }}"
         .WindowChanges(r) => "id: ${r.id}\n${if r.text.is_empty() { "nothing changed\n" } else { r.text.clone() }}"
         .Screenshot(s) => "${if s.id is .Some(id) { "id: $id\n" } else { "" }}monitor: ${s.monitor}\n${s.path} ${s.w}x${s.h}\n"
+        .WindowScreenshot(p) => "${p.path} ${p.w}x${p.h}\n"
         .ScreenChanges(c) => "id: ${c.id}\n${render_changes(c.changes)}"
         .Text(t) => t.clone()
         .Done(d) => "${d.text}\n${if d.changes is .Some(c) { render_changes(c) } else { "" }}"

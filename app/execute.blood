@@ -12,6 +12,7 @@ priv fn find_tool(name: str) -> Option<Tool> {
         Tool { name: "window.read_changes", request: "read_window_changes", acts: false }
         Tool { name: "window.wait_for_text", request: "wait_for_text", acts: false }
         Tool { name: "window.wait_for_text_gone", request: "wait_for_text_gone", acts: false }
+        Tool { name: "window.screenshot", request: "screenshot_window", acts: false }
         Tool { name: "window.focus", request: "focus_window", acts: true }
         Tool { name: "window.close", request: "close_window", acts: true }
         Tool { name: "control.click", request: "click_control", acts: true }
@@ -38,6 +39,7 @@ priv fn request_for(tool: Tool, input: str, show_changes: bool) -> Request needs
     let named = "{\"do\":\"${tool.request}\"${if input == "{}" { "}" } else { ",${input[1..input.len()]}" }}"
     if tool.acts { return .Act { step: std.json.decode<Step>(named)?, show_changes } }
     match std.json.decode<Request>(named)? {
+        .ScreenshotWindow { window, save_to: .Some(p) } => .ScreenshotWindow { window, save_to: .Some(absolute(p)?) }
         .Screenshot { save_to: .Some(p), r#region } => .Screenshot { save_to: .Some(absolute(p)?), r#region }
         other => other
     }
