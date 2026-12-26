@@ -1,6 +1,6 @@
 namespace bloodbend
 
-const VERSION: str = "0.8.0"
+const VERSION: str = "0.9.0"
 
 priv fn coordinates(count: u64, texts: Vec<str>, expected: str) -> [i32; 4] fails { cli.ValueError } {
     let text = std.text.join(texts, " ")
