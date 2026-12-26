@@ -130,12 +130,14 @@ fn Client.read_labels(mut c: Client, mut nodes: Vec<Node>) needs { std.sys.Clock
             for label in objects_in(.Some(fields[1].clone()))? {
                 labelled.push(unnamed[i])
                 calls.push(c.property(label, c.names.accessible, "Name"))
+                calls.push(c.call(label, c.names.get_text, [.Int32(0), .Int32(-1)], [.Str]))
             }
         }
     }
     let labels = c.ask_all(calls)?
     for i in 0..labelled.len() {
-        let text = string_in(labels[i])
+        let name = string_in(labels[i * 2])
+        let text = if name.is_empty() { string_in(labels[i * 2 + 1]) } else { name }
         if text.is_empty() { continue }
         let at = labelled[i]
         nodes[at].name = if nodes[at].name.is_empty() { text } else { "${nodes[at].name} $text" }
