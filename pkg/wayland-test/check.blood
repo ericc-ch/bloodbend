@@ -1,0 +1,88 @@
+namespace wayland_check
+
+const KEYMAP: str = """
+    xkb_keymap {
+    xkb_keycodes { include "evdev+aliases(qwerty)" };
+    xkb_types { include "complete" };
+    xkb_compatibility { include "complete" };
+    xkb_symbols { include "pc+us+inet(evdev)" };
+    };
+    """
+
+const CAPTURES: u64 = 20
+const SETTLE_MS: i64 = 300
+const KEY_B: u32 = 48
+const SHIFT: u32 = 1
+
+priv fn ppm(picture: image.Image) -> Vec<u8> {
+    let out = std.bytes.of_str("P6\n${picture.w} ${picture.h}\n255\n")
+    let pixels = picture.pixels.view_of()
+    for i in 0..pixels.len() / 4 { out.push_bytes(pixels[i * 4..i * 4 + 3]) }
+    out
+}
+
+priv fn number(text: str) -> i32 { (std.num.parse_i64(text) ?? 0).to_i32() }
+
+priv fn shoot(fd: std.os.Fd, args: Vec<str>) -> image.Image needs { fds.Fds, std.sys.Fs, std.sys.Net } fails { wayland.Error } {
+    let c = wayland.Connection.new(fd)
+    c.load_globals()?
+    let screencopy = wayland.Screencopy.bind(mut c)?
+    let output = screencopy.output(args[1])?
+    let part: Option<wayland.Region> = if args.len() > 3 { .Some(wayland.Region { x: number(args[3]), y: number(args[4]), w: number(args[5]), h: number(args[6]) }) } else { .None }
+    let picture = screencopy.capture(mut c, output.clone(), part, .Hidden)?
+    for _ in 1..CAPTURES { picture = screencopy.capture(mut c, output.clone(), part, .Hidden)? }
+    picture
+}
+
+priv fn act(fd: std.os.Fd, args: Vec<str>) needs { fds.Fds, std.sys.Clock, std.sys.Fs, std.sys.Net } fails { wayland.Error } {
+    let c = wayland.Connection.new(fd)
+    c.load_globals()?
+    let pointer = wayland.VirtualPointer.create(mut c)?
+    let keyboard = wayland.VirtualKeyboard.create(mut c)?
+    keyboard.set_keymap(c, KEYMAP)?
+    let _ = c.sync()?
+    std.sys.Clock.sleep(std.time.millis(SETTLE_MS))
+
+    let out = wayland.Requests.new()
+    pointer.motion_absolute(mut out, 0, number(args[1]).to_u32(), number(args[2]).to_u32(), number(args[3]).to_u32(), number(args[4]).to_u32())
+    pointer.frame(mut out)
+    pointer.button(mut out, 0, .Right, .Pressed)
+    pointer.frame(mut out)
+    pointer.button(mut out, 0, .Right, .Released)
+    pointer.frame(mut out)
+    pointer.wheel(mut out, 0, .Horizontal, -15, -1)
+    pointer.frame(mut out)
+    keyboard.modifiers(mut out, SHIFT, 0, 0, 0)
+    keyboard.key(mut out, 0, KEY_B, .Pressed)
+    keyboard.key(mut out, 0, KEY_B, .Released)
+    keyboard.modifiers(mut out, 0, 0, 0, 0)
+    pointer.destroy(mut out)
+    keyboard.destroy(mut out)
+    c.send(out.bytes)?
+    let _ = c.sync()?
+}
+
+priv fn run(args: Vec<str>) needs { fds.Fds, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Stdio, std.sys.Unix } fails { wayland.Error, std.sys.IoError } {
+    let fd = wayland.connect_env()?
+    defer std.sys.Net.close_quiet(move fd)
+    if args[0] == "globals" {
+        let c = wayland.Connection.new(fd)
+        c.load_globals()?
+        std.sys.Stdio.write_out("${c.globals.len()} globals\n")?
+    } else if args[0] == "input" {
+        act(fd, args)?
+    } else {
+        std.sys.Fs.write(args[2], ppm(shoot(fd, args)?))?
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, fds.Sys, fds.Fds.Live } {
+        let args: Vec<str> = []
+        for a in std.os.args() { args.push(a.clone()) }
+        try { run(args)?; 0 } catch {
+            std.sys.IoError { path, kind } => { std.sys.Stdio.eprintln("$path: $kind"); 1 }
+            e => { std.sys.Stdio.eprintln(e.message()); 1 }
+        }
+    }
+}

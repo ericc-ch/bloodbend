@@ -1,0 +1,10 @@
+Package {
+    name: "wayland_check"
+    entry: "wayland_check.main"
+    caps: [.Clock, .Env, .Fs, .Net, .Process, .Stdio]
+    deps: [
+        Dep { name: "fds", allow_ffi: true }
+        Dep { name: "image", source: .Blood, caps: [] }
+        Dep { name: "wayland", allow_ffi: true }
+    ]
+}
