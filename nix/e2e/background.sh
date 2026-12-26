@@ -1,0 +1,29 @@
+cat > "$work/page.html" <<'X'
+<html style="height: 100%" onclick="if (event.ctrlKey) document.title = 'ctrl was held'" onmousemove="if (event.clientY > 300) document.title = 'hovered'">
+<button onclick="document.title = 'pressed'">Save me</button><input aria-label="Your name">
+X
+page=$(opened chromium --user-data-dir="$work/chromium" --no-first-run --ozone-platform=wayland "$work/page.html")
+does window wait-for-text --window "$page" --text "Save me"
+does window focus --window "$calc"
+does control click --ref "$(ref "$page" "Save me")"
+does window wait-for-text --window "$page" --text pressed
+has "Chromium needs no flag, and keeps to the background" "$calc org.gnome.Calculator" sh -c "bloodbend window list | grep focused"
+
+hidden=$(b launch --background -- zenity --entry --title=Quiet --text=x | grep -o 'window [0-9]*' | cut -d' ' -f2)
+has "a background launch keeps the focus where it was" "$calc org.gnome.Calculator" sh -c "bloodbend window list | grep focused"
+has "its window is hidden" "hidden" sh -c "bloodbend window list | grep '^$hidden '"
+does window wait-for-text --window "$hidden" --text Cancel
+does control fill --ref "$(ref "$hidden" "text box")" --text changed
+has "a picture of a hidden window" "hidden.png" b window screenshot --window "$hidden" --save-to "$work/hidden.png"
+[ "$(head -c 4 "$work/hidden.png" | tail -c 3)" = PNG ] || fail "the picture is a PNG" ""
+sleep 2.5
+does window screenshot --window "$hidden" --save-to "$work/later.png"
+cmp "$work/hidden.png" "$work/later.png" || fail "the picture is up to date" ""
+no "a picture of no window" "there is no window 999999" b window screenshot --window 999999
+does window close --window "$hidden"
+has "a program can launch in the background" "$calc" b execute --code "const { window } = await tools.launch({ command: ['zenity', '--info', '--text=hi'], background: true }); await tools.window.close({ window }); return (await tools.window.list()).find(w => w.focused).id"
+does window focus --window "$page"
+no "a program that does not exist" "there is no program nothing-here" b launch -- nothing-here
+no "launch only vouches for its own window" "can't tell which window" b launch -- chromium --user-data-dir="$work/chromium" --ozone-platform=wayland --new-window about:blank
+does window close --window "$(b window list | grep about:blank | cut -d' ' -f1)"
+

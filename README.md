@@ -94,9 +94,9 @@ There are no unit tests. Every test runs the real command against real programs:
 
 | Test | Covers |
 |---|---|
-| `nix/e2e.sh` | GTK apps and Chromium on a private desktop: reading, refs, mouse, keyboard, screenshots, programs, stopping |
+| `nix/e2e/*.sh` | GTK apps and Chromium on a private desktop: reading, refs, mouse, keyboard, screenshots, programs, stopping. One script: `flake.nix` joins the files in the order it lists them |
 | `pkg/dbus-test` | the D-Bus library against a private bus and a peer written with another library, and the examples in its README |
-| `nix/vm.nix` | a login session in a virtual machine: a real key press holds the agent back, a real lock screen blocks it. Then runs `e2e.sh` there. Uses a build that stops at the first memory error. Needs KVM |
+| `nix/vm.nix` | a login session in a virtual machine: a real key press holds the agent back, a real lock screen blocks it. Then runs the e2e checks there. Uses a build that stops at the first memory error. Needs KVM |
 
 One Blood workspace. `nix develop` puts Psychoscript in `vendor/`, because Blood can't fetch it yet; `nix/vendor.nix` says why.
 

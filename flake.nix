@@ -76,7 +76,19 @@
             pkgs.zenity
           ];
           excludeShellChecks = [ "SC1091" ];
-          text = builtins.readFile ./nix/e2e.sh;
+          text = pkgs.lib.concatMapStrings (topic: builtins.readFile ./nix/e2e/${topic}.sh) [
+            "setup"
+            "help"
+            "calculator"
+            "background"
+            "launch"
+            "chromium"
+            "typing"
+            "mouse"
+            "execute"
+            "stop"
+            "daemon"
+          ];
         };
     in
     {
