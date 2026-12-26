@@ -1,6 +1,6 @@
 namespace bloodbend
 
-const VERSION: str = "0.5.0"
+const VERSION: str = "0.6.0"
 const SYSTEM_BUS: str = "/run/dbus/system_bus_socket"
 
 priv fn numbers(text: str, count: u64, wanted: str) -> Vec<i32> fails { desktop.Error } {
@@ -58,7 +58,7 @@ priv fn action_log_path() -> str needs { std.sys.Env } fails { desktop.Error } {
     "$home/.local/state/bloodbend/actions.jsonl"
 }
 
-priv fn start_daemon(input_devices: str) needs { fds.Fds, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Signals, std.sys.Stdio, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, std.sys.IoError } {
+priv fn run_daemon(input_devices: str) needs { fds.Fds, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Signals, std.sys.Stdio, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, std.sys.IoError } {
     let paths = Paths.from_env()?
     let log_path = action_log_path()?
     // WORKAROUND: the layers below should read these paths themselves. https://github.com/anomalyco/blood/issues/5610
@@ -73,6 +73,18 @@ priv fn start_daemon(input_devices: str) needs { fds.Fds, std.sys.Clock, std.sys
         session.Session.Live(SYSTEM_BUS, session_bus), atspi.Tree.Live(session_bus), evdev.Human.Live(input_devices)
         guard.Gate.Live(paths.stop_file()), guard.Hands.Guarded
     } { serve(paths)? } }
+}
+
+priv fn daemon(cmd: DaemonCmd) -> u8 needs { fds.Fds, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Signals, std.sys.Stdio, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, std.sys.IoError } {
+    match cmd {
+        .Start { background: true, input_devices } => std.sys.Stdio.write_out("running in the background (pid ${start_in_background(input_devices, Paths.from_env()?)?})\n")?
+        .Start { background: false, input_devices } => run_daemon(input_devices ?? "/dev/input")?
+        .Stop => {
+            stop_daemon(Paths.from_env()?)?
+            std.sys.Stdio.write_out("stopped the daemon\n")?
+        }
+    }
+    0
 }
 
 priv fn window(cmd: WindowCmd) -> u8 needs { std.sys.Env, std.sys.Net, std.sys.Stdio, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, std.sys.IoError } {
@@ -123,7 +135,7 @@ priv fn screen(cmd: ScreenCmd) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Ne
 priv fn run(cmd: Cmd) -> u8 needs { fds.Fds, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Signals, std.sys.Stdio, std.sys.Unix, std.tasks.Tasks } {
     try {
         match cmd {
-            .Serve { input_devices } => { start_daemon(input_devices ?? "/dev/input")?; 0 }
+            .Daemon(c) => daemon(c)?
             .Status { json } => send(.Status {}, json)?
             .Window(c) => window(c)?
             .Control(c) => control(c)?

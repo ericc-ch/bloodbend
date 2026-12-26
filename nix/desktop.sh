@@ -33,10 +33,7 @@ done
 [ -n "$socket" ] || { echo "niri didn't start; see $dir/niri.log" >&2; exit 1; }
 display=$(basename "$socket" | cut -d. -f2)
 export NIRI_SOCKET=$socket WAYLAND_DISPLAY=$display
-XDG_STATE_HOME=$state bloodbend serve --input-devices "$input_devices" 9>&- &
-started+=($!)
-for _ in $(seq 100); do bloodbend status > /dev/null 2>&1 && break; sleep 0.05; done
-bloodbend status > /dev/null
+BLOODBEND_DESKTOP=$dir XDG_STATE_HOME=$state bloodbend daemon start --background --input-devices "$input_devices" 9>&-
 
 cat > "$dir/env.new" <<X
 export XDG_RUNTIME_DIR='$dir' DBUS_SESSION_BUS_ADDRESS='$DBUS_SESSION_BUS_ADDRESS' NIRI_SOCKET='$NIRI_SOCKET' WAYLAND_DISPLAY='$WAYLAND_DISPLAY'

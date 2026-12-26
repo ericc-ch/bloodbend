@@ -14,6 +14,7 @@ pub enum Request {
     WaitUntilStill { timeout_ms: u64 = 10000 }
     Act { step: Step, show_changes: bool }
     NotifyUser { message: str }
+    StopDaemon {}
 }
 
 @derive(Eq, Show, std.Json)
@@ -94,6 +95,7 @@ pub fn Paths.from_env() -> Paths needs { std.sys.Env } fails { desktop.Error } {
 }
 pub fn Paths.socket(p: Paths) -> str { "${p.root}/daemon.sock" }
 pub fn Paths.shots(p: Paths) -> str { "${p.root}/shots" }
+pub fn Paths.daemon_log(p: Paths) -> str { "${p.root}/daemon.log" }
 pub fn Paths.stop_file(p: Paths) -> str { "${p.root}/stopped" }
 
 pub fn Paths.create_root(p: Paths) needs { std.sys.Fs } fails { std.sys.IoError } {

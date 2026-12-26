@@ -31,7 +31,7 @@ same_help() {
   for child in $(b "$@" --help | sed -n '/^Commands:/,/^$/s/^  \([a-z-]*\) .*/\1/p'); do same_help "$@" "$child"; done
 }
 same_help
-[ $pages = 32 ] || fail "every command has help: $pages" ""
+[ $pages = 34 ] || fail "every command has help: $pages" ""
 
 calc=$(opened gnome-calculator)
 does window wait-for-text --window "$calc" --text Undo
@@ -158,7 +158,7 @@ does window close --window "$dialog"
 sleep 0.3
 no "a control that's gone" "is gone; read the window again" b control click --ref "$cancel"
 no "scrolling nowhere" "how far to scroll" b mouse scroll --window "$viewer" --x 1000 --y 600
-no "a second daemon" "already" b serve --input-devices "$work/input"
+no "a second daemon" "already" b daemon start --background --input-devices "$work/input"
 does window focus --window "$calc"
 does window close --window "$calc"
 no "handing off without a way to notify" "bloodbend:" b notify-user --message "your turn"
@@ -166,4 +166,11 @@ no "handing off without a way to notify" "bloodbend:" b notify-user --message "y
 log=$XDG_STATE_HOME/bloodbend-desktop/bloodbend/actions.jsonl
 grep -q '"action":"type 3 characters in window' "$log" || fail "the log has the actions" ""
 if grep -qE 'Zoë|日本|6\*7' "$log"; then fail "the log must never hold what was typed" ""; fi
+
+does daemon stop
+no "a daemon that stopped" "daemon start --background" b window list
+no "stopping it twice" "isn't running" b daemon stop
+no "a daemon that can't start" "WAYLAND_DISPLAY" env -u WAYLAND_DISPLAY bloodbend daemon start --background
+has "starting it again" "running in the background" env BLOODBEND_DESKTOP="$work/run" bloodbend daemon start --background --input-devices "$work/input"
+does window list
 echo "ok: $((checks + 5)) checks"

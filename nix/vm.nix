@@ -68,7 +68,7 @@ testers.runNixOSTest {
 
     machine.wait_for_file("/run/user/1000/bus")
     machine.wait_until_succeeds("ls /run/user/1000/niri.*.sock /run/user/1000/wayland-1")
-    alice("systemd-run --user -E NIRI_SOCKET -E WAYLAND_DISPLAY bloodbend serve")
+    alice("systemd-run --user -E NIRI_SOCKET -E WAYLAND_DISPLAY bloodbend daemon start")
     machine.wait_until_succeeds("test -S /run/user/1000/bloodbend/daemon.sock")
 
     with subtest("a real key press holds the agent back"):

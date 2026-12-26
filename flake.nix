@@ -147,7 +147,7 @@
             After = [ "niri.service" ];
           };
           Service = {
-            ExecStart = "${bloodbend}/bin/bloodbend serve";
+            ExecStart = "${bloodbend}/bin/bloodbend daemon start";
             Restart = "on-failure";
           };
           Install.WantedBy = [ "niri.service" ];

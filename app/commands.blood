@@ -143,8 +143,27 @@ pub enum Cmd {
     Stop
     @cli.Command(help: "For the user, never for agents: let agents act again after `stop`")
     Resume
-    @cli.Command(help: "For the user: run the background daemon, which the other commands need")
-    Serve { @cli.Command(help: "Watch the input devices in this folder instead of /dev/input. Empty watches none, for a desktop that no person uses", value_name: "FOLDER") input_devices: Option<str> }
+    @cli.Command(help: "For the user: start and stop the daemon, which the other commands need")
+    Daemon(DaemonCmd)
+}
+
+@derive(cli.Command)
+pub enum DaemonCmd {
+    @cli.Command(help: """
+    Start the daemon
+
+    Runs in this terminal until Ctrl+C, unless you add --background.
+    """)
+    Start {
+        @cli.Command(help: "Return once the daemon is ready, and leave it running") background: bool
+        @cli.Command(help: "Watch the input devices in this folder instead of /dev/input. Empty watches none, for a desktop that no person uses", value_name: "FOLDER") input_devices: Option<str>
+    }
+    @cli.Command(help: """
+    Stop the daemon
+
+    No command works until it starts again. To stop only the agents, use `bloodbend stop`.
+    """)
+    Stop
 }
 
 @derive(cli.Command)

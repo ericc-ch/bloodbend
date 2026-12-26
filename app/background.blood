@@ -1,0 +1,59 @@
+namespace bloodbend
+
+const READY_MS: u64 = 5000
+const READY_STEP_MS: i64 = 25
+const ENDED_SECONDS: i64 = 5
+
+pub fn start_in_background(input_devices: Option<str>, paths: Paths) -> u32 needs { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, std.sys.IoError } {
+    paths.create_root()?
+    if is_running(paths)? { fail .Invalid("the daemon is already running") }
+    let command = std.sys.command(std.path.resolve("/proc/self/exe")?)
+    command.args = ["daemon", "start"]
+    if input_devices is .Some(folder) { command.args.push("--input-devices=$folder") }
+    let child = std.sys.spawn_io(command, std.sys.SpawnOptions {
+        stdin: .Null
+        stdout: .Null
+        stderr: .File { path: paths.daemon_log() }
+        own_group: true
+        reset_sigpipe: true
+        detached: true
+    })?
+    let problem = wait_until_ready(mut child, paths) catch { e => { std.sys.IoChild.abort(move child); fail e } }
+    if problem is .Some(why) {
+        std.sys.IoChild.abort(move child)
+        fail .Unavailable(why)
+    }
+    match std.sys.IoChild.detach(move child) {
+        .Ok(pid) => pid
+        .Err(std.sys.IoDetachError { child: kept, error }) => { std.sys.IoChild.abort(move kept); fail error }
+    }
+}
+
+priv fn wait_until_ready(mut child: std.sys.IoChild, paths: Paths) -> Option<str> needs { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Unix, std.tasks.Tasks } fails { std.sys.IoError } {
+    let deadline = now_ms() + READY_MS
+    while now_ms() < deadline {
+        if child.try_wait()? is .Some(_) { return .Some(daemon_error(paths)?) }
+        if ask(.Status {}, paths) is .Status(s) && s.pid == child.pid() { return .None }
+        std.sys.Clock.sleep(std.time.millis(READY_STEP_MS))
+    }
+    .Some("the daemon didn't get ready in time; see ${paths.daemon_log()}")
+}
+
+pub fn stop_daemon(paths: Paths) needs { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, std.sys.IoError } {
+    paths.create_root()?
+    if !is_running(paths)? { fail .Invalid("the daemon isn't running") }
+    if ask(.StopDaemon {}, paths) is .Failed(why) { fail .Unavailable(why.clone()) }
+    std.sys.Fs.Lock.release(std.sys.Fs.lock_path_within(paths.socket(), std.time.seconds(ENDED_SECONDS))?)
+}
+
+priv fn is_running(paths: Paths) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    match std.sys.Fs.try_lock_path(paths.socket())? {
+        .Some(lock) => { std.sys.Fs.Lock.release(move lock); false }
+        .None => true
+    }
+}
+
+priv fn daemon_error(paths: Paths) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let text = std.sys.Fs.read_text(paths.daemon_log()) catch { std.Malformed { .. } => "the daemon ended; see ${paths.daemon_log()}", std.sys.IoError { path, kind } => fail std.sys.IoError { path, kind } }
+    text.trim().replace("bloodbend: ", "")
+}

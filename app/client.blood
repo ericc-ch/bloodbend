@@ -12,8 +12,8 @@ pub fn ask(request: Request, paths: Paths) -> Response needs { std.sys.Net, std.
         }
         std.json.decode<Response>(reply)?
     } catch {
-        std.sys.IoError { kind: .NotFound, .. } => .Failed("the daemon isn't running; start it with `bloodbend serve`")
-        std.sys.IoError { kind: .Other { code }, .. } if code == std.os.ECONNREFUSED => .Failed("the daemon isn't running; start it with `bloodbend serve`")
+        std.sys.IoError { kind: .NotFound, .. } => .Failed("the daemon isn't running; start it with `bloodbend daemon start --background`")
+        std.sys.IoError { kind: .Other { code }, .. } if code == std.os.ECONNREFUSED => .Failed("the daemon isn't running; start it with `bloodbend daemon start --background`")
         std.sys.IoError { kind, .. } => .Failed("daemon: $kind")
         std.tasks.Timeout => .Failed("the daemon didn't answer in time")
         std.Malformed { .. } => .Failed("the daemon closed the connection without answering")

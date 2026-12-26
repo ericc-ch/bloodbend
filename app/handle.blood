@@ -38,5 +38,6 @@ priv fn answer_to(request: Request, paths: Paths, mut state: State) -> Response 
             std.Log.info("notified the user", [])
             .Text("notified the user; tell them in the chat too, and wait until they say they're done\n")
         }
+        .StopDaemon {} => .Text("stopped the daemon\n")
     }
 }

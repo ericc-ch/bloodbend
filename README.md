@@ -25,7 +25,7 @@ Each does one thing, takes named values, and fails when it can't do what it was 
 | `keyboard` | `type`, `press` | in the focused window, with your keyboard |
 | `screen` | `screenshot`, `read-changes`, `wait-until-still` | on the focused monitor |
 | | `execute`, `launch`, `notify-user`, `status` | |
-| for you | `stop`, `resume`, `serve` | |
+| for you | `stop`, `resume`, `daemon start [--background]`, `daemon stop` | |
 
 `window read` is the cheapest way to look. When an app doesn't describe itself, use `screen screenshot`.
 
