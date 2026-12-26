@@ -36,6 +36,7 @@ export NIRI_SOCKET=$socket WAYLAND_DISPLAY=$display
 BLOODBEND_DESKTOP=$dir XDG_STATE_HOME=$state bloodbend daemon start --background --input-devices "$input_devices" 9>&-
 
 cat > "$dir/env.new" <<X
+export PATH='$(dirname "$(command -v bloodbend)")':"\$PATH"
 export XDG_RUNTIME_DIR='$dir' DBUS_SESSION_BUS_ADDRESS='$DBUS_SESSION_BUS_ADDRESS' NIRI_SOCKET='$NIRI_SOCKET' WAYLAND_DISPLAY='$WAYLAND_DISPLAY'
 unset DISPLAY NO_AT_BRIDGE GTK_A11Y
 X

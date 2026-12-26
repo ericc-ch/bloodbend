@@ -12,8 +12,8 @@ pub struct Acting {
 
 @derive(cli.Command)
 @cli.Command(about: "Lets an agent see and use a Wayland desktop.", after_help: """
-PREFER EXECUTE when you need more than one step. It runs JavaScript in which every command is a
-function, so you act, wait and check in one call, and get back only what you return:
+PREFER EXECUTE when you need more than one step. It runs JavaScript in which the commands are
+functions, so you act, wait and check in one call, and get back only what you return:
 
   bloodbend execute --file - <<'JS'
   const before = await tools.window.read({ window: 12 });
@@ -29,10 +29,10 @@ HOW TO WORK
   3. Check what changed before you decide the next steps. Never guess a ref or a position.
 
 BACKGROUND: window (except focus), control click, control fill and launch --background don't disturb
-  the user. Prefer them.
-FOREGROUND: mouse, keyboard and control focus use the user's own. Run `window focus` first. These, and
-  window focus and close, wait until the user's mouse and keyboard have rested for a second, and fail
-  after 10 seconds of waiting.
+  the user. Prefer them. Only `window screenshot` replaces their clipboard.
+FOREGROUND: mouse, keyboard and control focus use the user's own. Run `window focus` first.
+  An action that needs the mouse, keyboard or focus waits until the user hasn't used them for 1
+  second, for at most 10 seconds, then fails as blocked with nothing done.
 POSITIONS are pixels from the top left of the focused monitor.
 
 RULES
@@ -43,7 +43,7 @@ pub enum Cmd {
     @cli.Command(help: """
     Run JavaScript that does several steps in one call
 
-    Every other command is a function here: tools.GROUP.COMMAND({ ... }). It prints what the
+    Every other command but stop, resume and daemon is a function here: tools.GROUP.COMMAND({ ... }). It prints what the
     program logs with console.log and then what it returns: text as it is, the rest as JSON. A tool that
     fails throws an Error, and one that nothing catches ends the program with exit code 1.
     Await every promise: a rejection that nothing awaits can go unnoticed. The returned value must have
@@ -153,10 +153,16 @@ pub enum Cmd {
     Show whether bloodbend works right now
 
     Prints the daemon's process id, the compositor, the focused monitor and its size, whether the
-    screen is locked, and whether the user pressed stop. Nothing works on a locked screen.
+    screen is locked, and whether the user pressed stop. In both cases nothing can act or read a
+    window, but `window list`, `screen screenshot`, `screen read-changes` and `status` still work.
     """)
     Status { @cli.Command(help: "Print JSON: { pid, compositor, output, locked, stopped }") json: bool }
-    @cli.Command(help: "For the user: stop every agent at once, until `resume`")
+    @cli.Command(help: """
+    For the user: stop every agent at once, until `resume`
+
+    Nothing can act or read a window. `window list`, `screen screenshot`, `screen read-changes` and
+    `status` still work.
+    """)
     Stop
     @cli.Command(help: "For the user, never for agents: let agents act again after `stop`")
     Resume
@@ -489,9 +495,10 @@ pub enum ScreenCmd {
         @cli.Command(help: "Print JSON: { id, changes: [{ path, area: { x, y, w, h } }] }") json: bool
     }
     @cli.Command(help: """
-    Wait until nothing on the focused monitor moves, such as after an animation
+    Wait until the focused monitor stops changing, such as after an animation
 
-    Fails when the time runs out. A video never gets still.
+    Changes to less than 0.5% of it, such as a blinking cursor, don't count. Fails when the time runs
+    out, as it does during a full-screen video.
 
     Example:
       bloodbend screen wait-until-still

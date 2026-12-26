@@ -5,13 +5,15 @@ Lets an agent see and use a Wayland desktop from the command line. Written in [B
 ```sh
 bloodbend execute --file - <<'JS'
 const { window } = await tools.launch({ command: ["gnome-calculator"] });
+await tools.window.wait_for_text({ window, text: "Undo" });
 await tools.keyboard.type({ window, text: "6*7" });
 await tools.keyboard.press({ window, keys: "Enter" });
+await tools.window.wait_for_text({ window, text: "42" });
 return (await tools.window.read({ window })).text;
 JS
 ```
 
-An agent does several steps in one call, and gets back only what it returns. Every function is a command too, such as `bloodbend window read --window 12`.
+An agent does several steps in one call, and gets back only what it returns. Each function is a command too, such as `bloodbend window read --window 12`.
 
 ## Commands
 
@@ -19,7 +21,7 @@ Each does one thing, takes named values, and fails when it can't do what it was 
 
 | Group | Commands | Works |
 |---|---|---|
-| `window` | `list`, `read`, `read-changes`, `wait-for-text`, `wait-for-text-gone`, `screenshot`, `focus`, `close` | in the background, apart from `focus` |
+| `window` | `list`, `read`, `read-changes`, `wait-for-text`, `wait-for-text-gone`, `screenshot`, `focus`, `close` | in the background, apart from `focus`. `screenshot` replaces your clipboard |
 | `control` | `click`, `fill`, `focus`, by the refs that `window read` prints | in the background, apart from `focus` |
 | `mouse` | `click`, `move`, `scroll`, `drag` | in the focused window, with your mouse |
 | `keyboard` | `type`, `insert`, `press` | in the focused window, with your keyboard |
@@ -31,21 +33,21 @@ Each does one thing, takes named values, and fails when it can't do what it was 
 
 `keyboard type` presses a key for each character. `keyboard insert` puts text into the focused text field in one piece, as a paste does, over the compositor's input method protocol.
 
-Commands that act take `--show-changes`, which waits until the screen is still, then saves a picture of each part that looks different. Every command except those for you takes `--json`.
+Commands that act take `--show-changes`, which waits until the screen is still, for at most 3 seconds, then saves a picture of each part that looks different. Every command except those for you takes `--json`.
 
 ## Execute
 
-`execute --code JS` or `--file PATH` runs a JavaScript program, in which every command above is a function: `tools.control.click({ ref: "e7" })`. A tool that fails throws. It prints what the program logs and returns, so an agent can loop, decide and filter without a round trip for each step. `bloodbend execute --help` has the type of each one.
+`execute --code JS` or `--file PATH` runs a JavaScript program, in which every command above but `execute` and yours is a function: `tools.control.click({ ref: "e7" })`. A tool that fails throws. It prints what the program logs and returns, so an agent can loop, decide and filter without a round trip for each step. `bloodbend execute --help` has the type of each one.
 
 The program runs in [Psychoscript](https://github.com/anomalyco/psychoscript), inside the command. It has no files, network or processes of its own, only `tools`.
 
 ## Safety
 
-- `bloodbend stop` stops every agent, even in the middle of a program. Nothing can act until `bloodbend resume`.
-- The agent's mouse and keyboard wait until yours, touchpad, touchscreen and pen included, have rested for a second. `window focus` and `close` wait too. After 10 seconds of waiting the action fails.
+- `bloodbend stop` stops every agent, even in the middle of a program, until `bloodbend resume`. Nothing can act, and `window read`, `window wait-for-text`, `window screenshot` and `screen wait-until-still` fail. `window list`, `screen screenshot`, `screen read-changes` and `status` still work.
+- An action that needs your mouse, keyboard or focus waits until you haven't used them, touchpad, touchscreen and pen included, for 1 second, for at most 10 seconds, and then fails as blocked, with nothing done. A long `keyboard type` that you interrupt for that long stops and says how much it typed.
 - A click that lands on another window than the one named fails, and says which.
 - Typing only goes to the window the agent named, and only while that window has the focus.
-- While the screen is locked, the agent can't act or read what a window holds.
+- A locked screen blocks the same things as `stop`.
 - `~/.local/state/bloodbend/actions.jsonl` records every action, but never what was typed.
 
 This catches mistakes. It doesn't contain a hostile agent: one that has a shell can go around it.
@@ -76,11 +78,13 @@ Log in again afterwards. The daemon tells apps to describe themselves. Chromium 
 
 ```sh
 nix run .#desktop &
-source $XDG_RUNTIME_DIR/bloodbend-desktop/env
+env=$XDG_RUNTIME_DIR/bloodbend-desktop/env
+until [ -f "$env" ]; do sleep 0.1; done
+source "$env"
 bloodbend window list
 ```
 
-Apps there use your files and settings like any other. Only the screen, mouse, keyboard, clipboard and D-Bus are separate. A browser that is already open needs its own `--user-data-dir`. Without a GPU, set `WLR_RENDERER=pixman` first.
+The last two lines go in every shell that works there. Apps there use your files and settings like any other. Only the screen, mouse, keyboard, clipboard, D-Bus and runtime folder are separate. The screen lock is yours: while your screen is locked, the agent there is blocked too. A browser that is already open needs its own `--user-data-dir`. Without a GPU, set `WLR_RENDERER=pixman` first.
 
 ## Develop
 
@@ -89,7 +93,7 @@ nix develop          # the pinned compiler and Clang
 blood pkg fetch      # once, and after package.lock changes
 blood check          # types; the inner loop
 blood lint --dead app pkg/*  # style, names and functions nobody calls
-nix run .#e2e        # drives real apps on a private desktop, in seconds
+nix run .#e2e        # drives real apps on a private desktop, in about a minute
 nix flake check      # everything; GitHub runs this on every push to main and pull request
 ```
 
