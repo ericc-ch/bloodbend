@@ -68,13 +68,14 @@ pub fn keymap(lent: Vec<u32>) -> str {
     """
 }
 
-const NAMED: [(str, u32); 40] = [
+const NAMED: [(str, u32); 49] = [
     ("escape", 1), ("esc", 1), ("backspace", 14), ("tab", 15), ("enter", 28), ("return", 28), ("space", 57)
     ("capslock", 58), ("home", 102), ("up", 103), ("pageup", 104), ("left", 105), ("right", 106), ("end", 107)
     ("down", 108), ("pagedown", 109), ("insert", 110), ("delete", 111), ("menu", 127), ("print", 99)
     ("f1", 59), ("f2", 60), ("f3", 61), ("f4", 62), ("f5", 63), ("f6", 64), ("f7", 65), ("f8", 66), ("f9", 67)
     ("f10", 68), ("f11", 87), ("f12", 88), ("plus", 13), ("minus", 12), ("comma", 51), ("period", 52), ("slash", 53)
-    ("backslash", 43), ("semicolon", 39), ("pause", 119)
+    ("backslash", 43), ("semicolon", 39), ("pause", 119), ("del", 111), ("page_up", 104), ("page_down", 109)
+    ("pgup", 104), ("pgdn", 109), ("arrowup", 103), ("arrowdown", 108), ("arrowleft", 105), ("arrowright", 106)
 ]
 
 priv fn modifier(name: str) -> u32 fails { desktop.Error } {
@@ -95,6 +96,10 @@ pub fn parse_holding(text: str) -> u32 fails { desktop.Error } {
 
 pub fn parse_keys(text: str) -> Stroke fails { desktop.Error } {
     let parts = text.split("+")
+    for part in parts {
+        if part.trim().is_empty() && text.contains("+") { fail .Invalid("'$text' has nothing between its + signs: write the plus key as plus, as in ctrl+plus") }
+        if part.trim().contains(" ") { fail .Invalid("'$text' is more than one shortcut: press one per call") }
+    }
     let modifiers: u32 = 0
     for i in 0..parts.len() - 1 { modifiers = modifiers | modifier(parts[i])? }
     let last = parts[parts.len() - 1].trim()
@@ -103,6 +108,8 @@ pub fn parse_keys(text: str) -> Stroke fails { desktop.Error } {
         if known == name { return Stroke { key: code, modifiers: if name == "plus" { modifiers | SHIFT } else { modifiers } } }
     }
     let c = if modifiers != 0 { name } else { last }
-    if !c.is_empty() && std.text.scalar_len(c.byte(0)) == c.len() && on_us_keyboard(c) is .Some(s) { return Stroke { key: s.key, modifiers: modifiers | s.modifiers } }
-    fail .Invalid("'$last' isn't a key: use a character, or a name such as Enter, Tab, Escape, F5, Left or PageDown")
+    let one = !c.is_empty() && std.text.scalar_len(c.byte(0)) == c.len()
+    if one && on_us_keyboard(c) is .Some(s) { return Stroke { key: s.key, modifiers: modifiers | s.modifiers } }
+    if one { fail .Invalid("'$last' is not on the US keyboard: use keyboard type") }
+    fail .Invalid("'$last' isn't a key: use a character, or one of Enter, Escape, Tab, Space, Backspace, Delete, Insert, Home, End, PageUp, PageDown, Up, Down, Left, Right, CapsLock, Menu, Print, Pause, F1 to F12, Plus, Minus, Comma, Period, Slash, Backslash, Semicolon")
 }

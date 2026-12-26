@@ -433,7 +433,7 @@ pub enum KeyboardCmd {
     """)
     Press {
         @cli.Command(help: "The window you mean. Fails if it doesn't have the focus", value_name: "ID") window: u64
-        @cli.Command(help: "A character or a name (Enter, Tab, Escape, Backspace, Delete, Up, PageDown, F5), after any of ctrl+, shift+, alt+ and super+", value_name: "KEYS") keys: str
+        @cli.Command(help: "One character of the US keyboard, or a name (Enter, Tab, Escape, Backspace, Delete, Up, PageDown, F5; plus for +), after any of ctrl+, shift+, alt+ and super+", value_name: "KEYS") keys: str
         acting: Acting
     }
 }

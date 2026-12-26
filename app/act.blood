@@ -63,7 +63,11 @@ priv fn perform(step: Step, paths: Paths, state: State) -> Done needs { desktop.
         }
         .ClickMouse { window, x, y, button, count, holding } => { guard.Hands.click(window, desktop.Point { x, y }, button, count, holding)?; "clicked $x,$y" }
         .MoveMouse { window, x, y } => { guard.Hands.hover(window, desktop.Point { x, y })?; "moved the mouse to $x,$y" }
-        .TypeText { window, text } => { guard.Hands.type_text(window, text)?; "typed ${text.char_count()} characters" }
+        .TypeText { window, text } => {
+            guard.Hands.type_text(window, text)?
+            let n = text.char_count()
+            "typed $n character${if n == 1 { "" } else { "s" }}"
+        }
         .PressKeys { window, keys } => { guard.Hands.press(window, keys)?; "pressed $keys" }
         .ScrollMouse { window, x, y, down, right } => { guard.Hands.scroll(window, desktop.Point { x, y }, down, right)?; "scrolled" }
         .DragMouse { window, from, to } => { guard.Hands.drag(window, from, to)?; "dragged to ${to.x},${to.y}" }
