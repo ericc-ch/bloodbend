@@ -335,6 +335,9 @@ pub enum MouseCmd {
     @cli.Command(help: """
     Click at a position
 
+    Fails if the click lands on another window that covers that point, and says which. That click still
+    happened.
+
     Examples:
       bloodbend mouse click --window 12 --x 400 --y 220
       bloodbend mouse click --window 12 --x 400 --y 220 --button right
@@ -352,7 +355,7 @@ pub enum MouseCmd {
     @cli.Command(help: """
     Move the mouse to a position without clicking
 
-    Opens tooltips and hover menus.
+    Opens tooltips and hover menus. The window on top at that point gets it.
 
     Example:
       bloodbend mouse move --window 12 --x 400 --y 220 --show-changes
@@ -366,7 +369,8 @@ pub enum MouseCmd {
     @cli.Command(help: """
     Turn the mouse wheel at a position
 
-    Takes --down, --right or both.
+    Takes --down, --right or both. The window on top at that point gets it, so look at the screen if
+    something may cover your window.
 
     Example:
       bloodbend mouse scroll --window 12 --x 400 --y 300 --down 5
@@ -381,6 +385,8 @@ pub enum MouseCmd {
     }
     @cli.Command(help: """
     Drag with the left button from one position to another
+
+    The window on top at each position gets it, so look at the screen if something may cover your window.
 
     Example:
       bloodbend mouse drag --window 12 --from 100,200 --to 400,200

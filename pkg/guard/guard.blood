@@ -88,7 +88,9 @@ pub layer Hands.Guarded: Hands needs { Gate, desktop.Input, desktop.Tree, deskto
     fn click(window: u64, at: desktop.Point, button: desktop.Button, count: u32, holding: str) fails { desktop.Error } {
         if count == 0 || count > 3 { fail .Invalid("count is 1, 2 or 3") }
         let _ = Gate.admit(.Input, window)?
+        let before = desktop.Windows.list()?
         desktop.Input.click(desktop.Windows.bounds()?, on_desk(at)?, button, count, holding)?
+        landed_on(window, before)?
     }
     fn drag(window: u64, from_at: desktop.Point, to_at: desktop.Point) fails { desktop.Error } {
         let _ = Gate.admit(.Input, window)?
@@ -111,6 +113,13 @@ pub layer Hands.Guarded: Hands needs { Gate, desktop.Input, desktop.Tree, deskto
         let _ = Gate.admit(.Input, window)?
         desktop.Tree.grab(at)?
     }
+}
+
+priv fn landed_on(window: u64, before: Vec<desktop.Window>) needs { desktop.Windows } fails { desktop.Error } {
+    let after = desktop.Windows.list()?
+    if !after.any({ w => w.id == window && !w.focused }) { return }
+    let other = after.find({ w => w.focused }) ?? return
+    if before.any({ w => w.id == other.id }) { fail .Refused("the click landed on window ${other.id} (${other.app_id}), which covers that point") }
 }
 
 priv fn type_into(window: u64, text: str) needs { Gate, desktop.Input } fails { desktop.Error } {
