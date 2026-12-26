@@ -5,6 +5,7 @@ const KEY_CHUNK: u64 = 24
 const HUMAN_KEY_CHUNK: u64 = 6
 const INSERT_CHUNK: u64 = 1000
 const KEY_TEXT_MAX: u64 = 10_000
+const HUMAN_KEY_TEXT_MAX: u64 = 300
 const FOCUS_TRIES: u64 = 20
 const FOCUS_WAIT_MS: i64 = 25
 
@@ -45,9 +46,9 @@ pub service Hands {
     fn hover(window: u64, at: desktop.Point, pace: desktop.Pace) -> desktop.Point fails { desktop.Error };
     fn drag(window: u64, from_at: desktop.Point, to_at: desktop.Point, pace: desktop.Pace) -> desktop.Point fails { desktop.Error };
     fn scroll(window: u64, at: desktop.Point, down: i32, right: i32, pace: desktop.Pace) -> desktop.Point fails { desktop.Error };
-    fn type_text(window: u64, text: str, human_like: bool) fails { desktop.Error };
+    fn type_text(window: u64, text: str, instant: bool) fails { desktop.Error };
     fn insert_text(window: u64, text: str) fails { desktop.Error };
-    fn press(window: u64, keys: str, human_like: bool) fails { desktop.Error };
+    fn press(window: u64, keys: str, instant: bool) fails { desktop.Error };
     fn press_control(window: u64, at: desktop.Handle) fails { desktop.Error };
     fn fill_control(window: u64, at: desktop.Handle, text: str) fails { desktop.Error };
     fn focus_control(window: u64, at: desktop.Handle) fails { desktop.Error };
@@ -103,9 +104,9 @@ pub layer Hands.Guarded: Hands needs { Gate, desktop.Input, desktop.Tree, deskto
         desktop.Input.scroll(desktop.Windows.bounds()?, there, down, right, pace)?
         there
     }
-    fn type_text(window: u64, text: str, human_like: bool) fails { desktop.Error } { type_into(window, text, human_like)? }
+    fn type_text(window: u64, text: str, instant: bool) fails { desktop.Error } { type_into(window, text, instant)? }
     fn insert_text(window: u64, text: str) fails { desktop.Error } { insert_into(window, text)? }
-    fn press(window: u64, keys: str, human_like: bool) fails { desktop.Error } { press_in(window, keys, human_like)? }
+    fn press(window: u64, keys: str, instant: bool) fails { desktop.Error } { press_in(window, keys, instant)? }
     fn press_control(window: u64, at: desktop.Handle) fails { desktop.Error } { let _ = Gate.admit(window)?; desktop.Tree.press(at)? }
     fn fill_control(window: u64, at: desktop.Handle, text: str) fails { desktop.Error } {
         let _ = Gate.admit(window)?
@@ -133,13 +134,14 @@ priv fn check_text(text: str) fails { desktop.Error } {
     }
 }
 
-priv fn type_into(window: u64, text: str, human_like: bool) needs { Gate, desktop.Input } fails { desktop.Error } {
+priv fn type_into(window: u64, text: str, instant: bool) needs { Gate, desktop.Input } fails { desktop.Error } {
     check_text(text)?
     let total = text.char_count()
+    if !instant && total > HUMAN_KEY_TEXT_MAX { fail .Invalid("`keyboard type` takes at most $HUMAN_KEY_TEXT_MAX characters a call at a person's pace, so nothing was typed; use `keyboard insert`, or instant typing, which takes $KEY_TEXT_MAX") }
     if total > KEY_TEXT_MAX { fail .Invalid("`keyboard type` takes at most $KEY_TEXT_MAX characters a call, so nothing was typed; use `keyboard insert`, or type it in parts") }
     let typed: u64 = 0
-    for part in chunks(text, if human_like { HUMAN_KEY_CHUNK } else { KEY_CHUNK }) {
-        try { Gate.admit_focused(window)?; desktop.Input.type_text(part, human_like)? } catch { e => fail with_progress(e, "typed", typed, total) }
+    for part in chunks(text, if instant { KEY_CHUNK } else { HUMAN_KEY_CHUNK }) {
+        try { Gate.admit_focused(window)?; desktop.Input.type_text(part, instant)? } catch { e => fail with_progress(e, "typed", typed, total) }
         typed += part.char_count()
     }
 }
@@ -172,9 +174,9 @@ priv fn with_progress(e: desktop.Error, verb: str, done: u64, total: u64) -> des
     }
 }
 
-priv fn press_in(window: u64, keys: str, human_like: bool) needs { Gate, desktop.Input } fails { desktop.Error } {
+priv fn press_in(window: u64, keys: str, instant: bool) needs { Gate, desktop.Input } fails { desktop.Error } {
     Gate.admit_focused(window)?
-    desktop.Input.press(keys, human_like)?
+    desktop.Input.press(keys, instant)?
 }
 
 priv fn on_desk(p: desktop.Point) -> desktop.Point needs { desktop.Windows } fails { desktop.Error } {

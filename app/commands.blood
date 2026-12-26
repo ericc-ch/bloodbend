@@ -65,13 +65,13 @@ pub enum Cmd {
       tools.control.click({ ref: string }): Promise<Done>
       tools.control.fill({ ref: string, text: string }): Promise<Done>
       tools.control.focus({ ref: string }): Promise<Done>
-      tools.mouse.click({ window: number, x: number, y: number, button?: "left" | "right" | "middle", count?: 1 | 2 | 3, holding?: string, human_like?: boolean }): Promise<Done>
-      tools.mouse.move({ window: number, x: number, y: number, human_like?: boolean }): Promise<Done>
-      tools.mouse.scroll({ window: number, x: number, y: number, down?: number, right?: number, human_like?: boolean }): Promise<Done>
-      tools.mouse.drag({ window: number, from: Point, to: Point, human_like?: boolean }): Promise<Done>
-      tools.keyboard.type({ window: number, text: string, human_like?: boolean }): Promise<Done>
+      tools.mouse.click({ window: number, x: number, y: number, button?: "left" | "right" | "middle", count?: 1 | 2 | 3, holding?: string, instant?: boolean }): Promise<Done>
+      tools.mouse.move({ window: number, x: number, y: number, instant?: boolean }): Promise<Done>
+      tools.mouse.scroll({ window: number, x: number, y: number, down?: number, right?: number, instant?: boolean }): Promise<Done>
+      tools.mouse.drag({ window: number, from: Point, to: Point, instant?: boolean }): Promise<Done>
+      tools.keyboard.type({ window: number, text: string, instant?: boolean }): Promise<Done>
       tools.keyboard.insert({ window: number, text: string }): Promise<Done>
-      tools.keyboard.press({ window: number, keys: string, human_like?: boolean }): Promise<Done>
+      tools.keyboard.press({ window: number, keys: string, instant?: boolean }): Promise<Done>
       tools.screen.screenshot({ region?: Rect, save_to?: string }): Promise<{ monitor: string, path: string, w: number, h: number }>
       tools.launch({ command: string[], background?: boolean }): Promise<Done>   // window is the new one's id. Your directory, the desktop's environment
       tools.notify_user({ message: string }): Promise<string>
@@ -348,6 +348,8 @@ pub enum MouseCmd {
     @cli.Command(help: """
     Click at a position
 
+    The mouse moves there along a curve and pauses unevenly, as a person does. Takes up to 2 seconds.
+
     Fails if the click lands on another window that covers that point, and says which. That click still
     happened.
 
@@ -363,16 +365,14 @@ pub enum MouseCmd {
         @cli.Command(help: "Which button", default: "left") button: desktop.Button
         @cli.Command(help: "2 for a double click, 3 for a triple click", default: "1") count: u32
         @cli.Command(help: "Keys to hold down during the click: ctrl, shift, alt or super, joined with +", value_name: "KEYS") holding: Option<str>
-        @cli.Command(help: """
-        Move there along a curve and pause unevenly, as a person does
-        Starts from where bloodbend last left the mouse, or from the middle of the screen. Takes up to 2 seconds.
-        """) human_like: bool
+        @cli.Command(help: "Jump there and act without pauses. Games and other apps that check the mouse now and then can miss it") instant: bool
         acting: Acting
     }
     @cli.Command(help: """
     Move the mouse to a position without clicking
 
-    Opens tooltips and hover menus. The window on top at that point gets it.
+    Opens tooltips and hover menus. The window on top at that point gets it. The mouse moves along a
+    curve, as a person does. Takes up to 1 second.
 
     Example:
       bloodbend mouse move --window 12 --x 400 --y 220
@@ -381,17 +381,15 @@ pub enum MouseCmd {
         @cli.Command(help: "The window you mean. Fails if it doesn't have the focus", value_name: "ID") window: u64
         @cli.Command(help: "Pixels from the left of the monitor") x: i32
         @cli.Command(help: "Pixels from the top of the monitor") y: i32
-        @cli.Command(help: """
-        Move there along a curve and pause unevenly, as a person does
-        Starts from where bloodbend last left the mouse, or from the middle of the screen. Takes up to 1 second.
-        """) human_like: bool
+        @cli.Command(help: "Jump there and act without pauses. Games and other apps that check the mouse now and then can miss it") instant: bool
         acting: Acting
     }
     @cli.Command(help: """
     Turn the mouse wheel at a position
 
     Takes --down, --right or both. The window on top at that point gets it, so look at the screen if
-    something may cover your window.
+    something may cover your window. The mouse moves there along a curve and the wheel turns unevenly, as a
+    person does. Takes up to 6 seconds.
 
     Example:
       bloodbend mouse scroll --window 12 --x 400 --y 300 --down 5
@@ -402,16 +400,14 @@ pub enum MouseCmd {
         @cli.Command(help: "Pixels from the top of the monitor") y: i32
         @cli.Command(help: "Wheel notches down, or up when negative. At most 50", default: "0") down: i32
         @cli.Command(help: "Wheel notches right, or left when negative. At most 50", default: "0") right: i32
-        @cli.Command(help: """
-        Move there along a curve and pause unevenly, as a person does
-        Starts from where bloodbend last left the mouse, or from the middle of the screen. Takes up to 6 seconds.
-        """) human_like: bool
+        @cli.Command(help: "Jump there and act without pauses. Games and other apps that check the mouse now and then can miss it") instant: bool
         acting: Acting
     }
     @cli.Command(help: """
     Drag with the left button from one position to another
 
     The window on top at each position gets it, so look at the screen if something may cover your window.
+    The mouse moves along a curve and pauses unevenly, as a person does. Takes up to 3 seconds.
 
     Example:
       bloodbend mouse drag --window 12 --from 100,200 --to 400,200
@@ -420,10 +416,7 @@ pub enum MouseCmd {
         @cli.Command(help: "The window you mean. Fails if it doesn't have the focus", value_name: "ID") window: u64
         @cli.Command(help: "Where to press", value_name: "X,Y") from: Position
         @cli.Command(help: "Where to let go", value_name: "X,Y") to: Position
-        @cli.Command(help: """
-        Move there along a curve and pause unevenly, as a person does
-        Starts from where bloodbend last left the mouse, or from the middle of the screen. Takes up to 3 seconds.
-        """) human_like: bool
+        @cli.Command(help: "Jump there and act without pauses. Games and other apps that check the mouse now and then can miss it") instant: bool
         acting: Acting
     }
 }
@@ -433,8 +426,8 @@ pub enum KeyboardCmd {
     @cli.Command(help: """
     Type text with key presses, where the window's text cursor is
 
-    One key for each character, at most 10000 in a call, added to what is there. A line break presses
-    Enter, which may send a message. A tab presses Tab, which in forms and web pages moves to the next
+    One key for each character, added to what is there, at the uneven pace of a person: about 6 characters a
+    second, and at most 300 in a call. --instant types up to 10000 at once. A line break presses Enter, which may send a message. A tab presses Tab, which in forms and web pages moves to the next
     field. Chromium and Electron apps turn emoji and other characters above U+FFFF into other characters.
     An app can take seconds to work through thousands of keys: `window wait-for-text` for the last words.
 
@@ -450,7 +443,7 @@ pub enum KeyboardCmd {
     Type {
         @cli.Command(help: "The window you mean. Fails if it doesn't have the focus", value_name: "ID") window: u64
         @cli.Command(help: "What to type", value_name: "TEXT") text: str
-        @cli.Command(help: "Type at an uneven pace, as a person does. Takes about a minute for 400 characters") human_like: bool
+        @cli.Command(help: "Type without pauses, up to 10000 characters in a call") instant: bool
         acting: Acting
     }
     @cli.Command(help: """
@@ -474,6 +467,8 @@ pub enum KeyboardCmd {
     @cli.Command(help: """
     Press a key or a shortcut once
 
+    Holds it as long as a person does, for up to a tenth of a second.
+
     Examples:
       bloodbend keyboard press --window 12 --keys Enter
       bloodbend keyboard press --window 12 --keys ctrl+shift+t
@@ -481,7 +476,7 @@ pub enum KeyboardCmd {
     Press {
         @cli.Command(help: "The window you mean. Fails if it doesn't have the focus", value_name: "ID") window: u64
         @cli.Command(help: "One character of the US keyboard, or a name (Enter, Tab, Escape, Backspace, Delete, Up, PageDown, F5; plus for +), after any of ctrl+, shift+, alt+ and super+", value_name: "KEYS") keys: str
-        @cli.Command(help: "Hold the key as long as a person does, for up to a tenth of a second") human_like: bool
+        @cli.Command(help: "Let go of the key at once. Games and other apps that check the keyboard now and then can miss it") instant: bool
         acting: Acting
     }
 }

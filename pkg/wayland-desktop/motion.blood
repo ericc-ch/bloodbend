@@ -69,10 +69,10 @@ pub fn plan_drag(desk: desktop.Rect, from_at: desktop.Point, to_at: desktop.Poin
     out
 }
 
-pub fn rhythm(strokes: [Stroke], human_like: bool, mut rng: std.rand.Rng) -> Vec<Beat> {
+pub fn rhythm(strokes: [Stroke], instant: bool, mut rng: std.rand.Rng) -> Vec<Beat> {
     let out: Vec<Beat> = []
     for s in strokes {
-        if !human_like { out.push(Beat { hold_ms: 0, rest_ms: 0 }); continue }
+        if instant { out.push(Beat { hold_ms: 0, rest_ms: 0 }); continue }
         let thinking = if ends_word(s) { rng.range_u64(40, 160) } else { 0 }
         out.push(Beat { hold_ms: rng.range_u64(35, 95), rest_ms: rng.range_u64(40, 130) + thinking })
     }

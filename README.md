@@ -33,7 +33,7 @@ Each does one thing, takes named values, and fails when it can't do what it was 
 
 `keyboard type` presses a key for each character. `keyboard insert` puts text into the focused text field in one piece, as a paste does, over the compositor's input method protocol.
 
-Mouse commands, `keyboard type` and `keyboard press` take `--human-like`: the mouse moves along a curve instead of jumping, and clicks and keys have uneven pauses. It is off unless you ask for it, and much slower.
+The mouse moves along a curve, and clicks and keys have uneven pauses, as from a person. `--instant` turns that off for a mouse command, `keyboard type` or `keyboard press`: much faster, but a game can miss it.
 
 Every command except those for you takes `--json`.
 

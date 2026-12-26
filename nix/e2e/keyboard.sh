@@ -1,15 +1,16 @@
 many=$(printf 'abc %.0s' $(seq 2500))
 kill -STOP "$(b window list --json | grep -o "\"id\":$viewer,[^}]*" | grep -o '"pid":[0-9]*' | cut -d: -f2)"
-no "a hung app can't be flooded" "at most 10000 characters a call, so nothing was typed; use \`keyboard insert\`" b keyboard type --window "$viewer" --text "$many$many"
+no "a hung app can't be flooded" "at most 10000 characters a call, so nothing was typed; use \`keyboard insert\`" b keyboard type --window "$viewer" --text "$many$many" --instant
 kill -CONT "$(b window list --json | grep -o "\"id\":$viewer,[^}]*" | grep -o '"pid":[0-9]*' | cut -d: -f2)"
 has "and is still there" "$viewer wev" b window list
 keys=$(grep -c 'key: ' "$events")
 (until [ "$(grep -c 'key: ' "$events")" -gt $((keys + 200)) ]; do sleep 0.02; done; b stop) > /dev/null &
-no "typing that is stopped says how far it got" "of 10000 characters before that" b keyboard type --window "$viewer" --text "$many"
+no "typing that is stopped says how far it got" "of 10000 characters before that" b keyboard type --window "$viewer" --text "$many" --instant
 wait $!
 does resume
-has "a long text arrives whole" "typed 10000 characters" b keyboard type --window "$viewer" --text "$many"
+has "a long text arrives whole" "typed 10000 characters" b keyboard type --window "$viewer" --text "$many" --instant
 
+no "a long text at a person's pace" "at most 300 characters a call at a person's pace, so nothing was typed" b keyboard type --window "$viewer" --text "${many:0:301}"
 keys=$(grep -c 'key: ' "$events")
 no "a window with no text field takes no insert" "nothing was inserted; use \`keyboard type\`" b keyboard insert --window "$viewer" --text x
 [ "$(grep -c 'key: ' "$events")" = "$keys" ] || fail "and no key is pressed for it" "$(tail -20 "$events")"

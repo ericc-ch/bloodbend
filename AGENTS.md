@@ -16,6 +16,12 @@ Once you're sure there's no more rapid iteration, run e2e:
 nix run .#e2e
 ```
 
+## Timing
+
+Never add a delay, or tune one, to make something work. Wait for a real signal from the app or the
+compositor, or act the way a person does, which is the default for the mouse and the keyboard. If there
+is no signal, say in the result what isn't known.
+
 ## Comments
 
 Write none, in any language. Use names that explain themselves. The one exception is a workaround that

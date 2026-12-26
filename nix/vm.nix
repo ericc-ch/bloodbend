@@ -6,7 +6,27 @@
   niri,
   swaylock,
   zenity,
+  writers,
+  python3Packages,
 }:
+let
+  without-pid = writers.writePython3Bin "without-pid" { libraries = [ python3Packages.jeepney ]; } ''
+    import os
+    import sys
+
+    from jeepney import DBusAddress, new_method_call
+    from jeepney.io.blocking import open_dbus_connection
+
+    name = "org.gnome.Mutter.ServiceChannel"
+    channel = DBusAddress("/org/gnome/Mutter/ServiceChannel", name, name)
+    bus = open_dbus_connection(enable_fds=True)
+    call = new_method_call(channel, "OpenWaylandServiceConnection", "u", (1,))
+    socket = bus.send_and_get_reply(call).body[0].to_raw_fd()
+    os.set_inheritable(socket, True)
+    os.environ["WAYLAND_SOCKET"] = str(socket)
+    os.execvp(sys.argv[1], sys.argv[1:])
+  '';
+in
 testers.runNixOSTest {
   name = "bloodbend";
 
@@ -53,6 +73,7 @@ testers.runNixOSTest {
         e2e
         niri
         swaylock
+        without-pid
         zenity
       ];
     };
@@ -92,6 +113,14 @@ testers.runNixOSTest {
         alice(f"bloodbend keyboard type --window {ask} --text c")
         out = alice(f"bloodbend window read --window {ask}")
         assert 'text="c"' in out, out
+
+    with subtest("a window without a process id is found by its title"):
+        alice("systemd-run --user -E WAYLAND_DISPLAY without-pid zenity --entry --title=Share --text=x")
+        machine.wait_until_succeeds("su alice -c 'NIRI_SOCKET=$(ls /run/user/1000/niri.*.sock) niri msg windows' | grep Share")
+        share = next(w for w in json.loads(alice("bloodbend window list --json")) if w["title"] == "Share")
+        assert share["pid"] is None, share
+        alice(f"bloodbend window wait-for-text --window {share['id']} --text Cancel")
+        alice(f"bloodbend window close --window {share['id']}")
 
     with subtest("real apps on a private desktop"):
         print(alice("systemd-run --user --wait --pipe -E WLR_RENDERER=pixman bloodbend-e2e"))

@@ -2,10 +2,10 @@ events=$work/events
 viewer=$(opened sh -c "exec stdbuf -oL wev > $events")
 sleep 0.3
 does window focus --window "$viewer"
-does mouse click --window "$viewer" --x 1000 --y 600 --button right --count 2
-does mouse scroll --window "$viewer" --x 1000 --y 600 --down 2 --right -1
-does mouse drag --window "$viewer" --from 900,100 --to 1000,600
-does keyboard press --window "$viewer" --keys ctrl+shift+t
+does mouse click --window "$viewer" --x 1000 --y 600 --button right --count 2 --instant
+does mouse scroll --window "$viewer" --x 1000 --y 600 --down 2 --right -1 --instant
+does mouse drag --window "$viewer" --from 900,100 --to 1000,600 --instant
+does keyboard press --window "$viewer" --keys ctrl+shift+t --instant
 sleep 0.3
 since=1
 mark() { since=$(($(wc -l < "$events") + 1)); }
@@ -23,16 +23,16 @@ gaps() { awk -v "want=$1" '/time: /{ match($0, /time: [0-9]+/); now = substr($0,
 uneven() { local n; n=$(gaps "$2" "$3" | sort -un | wc -l); [ "$n" -ge "$4" ] || fail "$1: $n different gaps, not $4" "$3"; checks=$((checks + 1)); }
 mark
 does mouse move --window "$viewer" --x 1000 --y 200
-does mouse click --window "$viewer" --x 1000 --y 600 --human-like
-does mouse drag --window "$viewer" --from 900,100 --to 1000,600 --human-like
-does keyboard type --window "$viewer" --text "human pace" --human-like
+does mouse click --window "$viewer" --x 1000 --y 600
+does mouse drag --window "$viewer" --from 900,100 --to 1000,600
+does keyboard type --window "$viewer" --text "human pace"
 sleep 0.3
 like=$(seen)
-[ "$(grep -c 'motion:' <<< "$like")" -ge 60 ] || fail "a human-like move goes past the points between" "$like"
-[ "$(grep -oE 'x, y: [0-9]+' <<< "$like" | sort -u | wc -l)" -ge 10 ] || fail "a human-like move is curved" "$like"
-uneven "human-like clicks are held" 'button: 272' "$like" 3
-uneven "human-like typing is uneven" 'state: [01]' "$like" 10
-[ "$(grep -c 'button: 272 .*pressed' <<< "$like")" = "$(grep -c 'button: 272 .*released' <<< "$like")" ] || fail "a human-like click lets go" "$like"
+[ "$(grep -c 'motion:' <<< "$like")" -ge 60 ] || fail "a mouse move goes past the points between" "$like"
+[ "$(grep -oE 'x, y: [0-9]+' <<< "$like" | sort -u | wc -l)" -ge 10 ] || fail "a mouse move is curved" "$like"
+uneven "clicks are held" 'button: 272' "$like" 3
+uneven "typing is uneven" 'state: [01]' "$like" 10
+[ "$(grep -c 'button: 272 .*pressed' <<< "$like")" = "$(grep -c 'button: 272 .*released' <<< "$like")" ] || fail "a click lets go" "$like"
 
 over=$(opened zenity --info --text=Covering)
 does window focus --window "$viewer"
@@ -45,7 +45,7 @@ switch_and_click() {
   does window focus --window "$aside"
   mark
   does window focus --window "$viewer"
-  does mouse click --window "$viewer" --x 1000 --y 600
+  does mouse click --window "$viewer" --x 1000 --y 600 --instant
   sleep 0.2
 }
 printf 'animations { horizontal-view-movement { spring damping-ratio=1.0 stiffness=400 epsilon=0.0001; }; }\n' > "$work/slow.kdl"

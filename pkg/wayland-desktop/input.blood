@@ -34,13 +34,13 @@ pub layer Input.Wlr(path: str): desktop.Input needs { fds.Fds, std.sys.Clock, st
         defer std.sys.Net.close_quiet(move conn)
         try { with_timeout(std.time.millis(INPUT_TIMEOUT_MS + length_ms(plan).to_i64())) { play(conn, desk, plan)? } } catch { std.tasks.Timeout => fail stalled(), e => fail adapted(e) }
     }
-    fn type_text(text: str, human_like: bool) fails { desktop.Error } { strike(path, plan(text), human_like)? }
+    fn type_text(text: str, instant: bool) fails { desktop.Error } { strike(path, plan(text), instant)? }
     fn commit_text(text: str) -> bool fails { desktop.Error } {
         let conn = dial(path)?
         defer std.sys.Net.close_quiet(move conn)
         try { with_timeout(std.time.millis(INPUT_TIMEOUT_MS)) { commit_on(conn, text)? } } catch { std.tasks.Timeout => fail stalled(), e => fail adapted(e) }
     }
-    fn press(keys: str, human_like: bool) fails { desktop.Error } { strike(path, [Typing { strokes: [parse_keys(keys)?], lent: [] }], human_like)? }
+    fn press(keys: str, instant: bool) fails { desktop.Error } { strike(path, [Typing { strokes: [parse_keys(keys)?], lent: [] }], instant)? }
 }
 
 priv fn stalled() -> desktop.Error { desktop.Error.Unavailable("the compositor didn't take the input in time") }
@@ -92,9 +92,9 @@ priv fn let_go(c: wayland.Connection, mouse: wayland.VirtualPointer, held: Optio
     c.send(out.bytes) ?? ()
 }
 
-priv fn strike(path: str, batches: Vec<Typing>, human_like: bool) needs { fds.Fds, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error } {
+priv fn strike(path: str, batches: Vec<Typing>, instant: bool) needs { fds.Fds, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error } {
     let rng = std.rand.seeded(std.sys.Clock.now())
-    let beats = batches.map { one => rhythm(one.strokes, human_like, mut rng) }
+    let beats = batches.map { one => rhythm(one.strokes, instant, mut rng) }
     let lasts: u64 = 0
     for one in beats { for b in one { lasts += b.hold_ms + b.rest_ms } }
     let conn = dial(path)?

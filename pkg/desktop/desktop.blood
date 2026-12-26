@@ -76,9 +76,9 @@ pub service Input {
     fn hover(desk: Rect, at: Point, pace: Pace) fails { Error };
     fn drag(desk: Rect, from_at: Point, to_at: Point, pace: Pace) fails { Error };
     fn scroll(desk: Rect, at: Point, down: i32, right: i32, pace: Pace) fails { Error };
-    fn type_text(text: str, human_like: bool) fails { Error };
+    fn type_text(text: str, instant: bool) fails { Error };
     fn commit_text(text: str) -> bool fails { Error };
-    fn press(keys: str, human_like: bool) fails { Error };
+    fn press(keys: str, instant: bool) fails { Error };
 }
 
 pub service Session {
