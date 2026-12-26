@@ -33,6 +33,8 @@ Each does one thing, takes named values, and fails when it can't do what it was 
 
 `keyboard type` presses a key for each character. `keyboard insert` puts text into the focused text field in one piece, as a paste does, over the compositor's input method protocol.
 
+Mouse commands, `keyboard type` and `keyboard press` take `--human-like`: the mouse moves along a curve instead of jumping, and clicks and keys have uneven pauses. It is off unless you ask for it, and much slower.
+
 Commands that act take `--show-changes`, which waits until the screen is still, for at most 3 seconds, then saves a picture of each part that looks different. Every command except those for you takes `--json`.
 
 ## Execute

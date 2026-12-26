@@ -3,6 +3,8 @@ namespace wayland_desktop
 const ENTER: u32 = 28
 const TAB: u32 = 15
 const SPACE: u32 = 57
+const COMMA: u32 = 51
+const PERIOD: u32 = 52
 
 const ROWS: [(u32, str, str); 5] = [
     (2, "1234567890-=", "!@#$$%^&*()_+")
@@ -25,6 +27,8 @@ pub struct Stroke { pub key: u32, pub modifiers: u32 }
 
 @derive(Eq, Show)
 pub struct Typing { pub strokes: Vec<Stroke>, pub lent: Vec<u32> }
+
+pub fn ends_word(s: Stroke) -> bool { s.key == SPACE || s.key == ENTER || s.key == TAB || s.key == COMMA || s.key == PERIOD }
 
 priv fn on_us_keyboard(c: str) -> Option<Stroke> {
     if c == "\n" { return .Some(Stroke { key: ENTER, modifiers: 0 }) }

@@ -65,14 +65,20 @@ pub struct Point { pub x: i32, pub y: i32 }
 pub enum Button { Left, Right, Middle }
 pub fn Button.name(b: Button) -> str { match b { .Left => "left", .Right => "right", .Middle => "middle" } }
 
+@derive(Copy, Eq, Show)
+pub enum Pace {
+    Instant
+    HumanLike { mouse_at: Option<Point> }
+}
+
 pub service Input {
-    fn click(desk: Rect, at: Point, button: Button, count: u32, holding: str) fails { Error };
-    fn hover(desk: Rect, at: Point) fails { Error };
-    fn drag(desk: Rect, from_at: Point, to_at: Point) fails { Error };
-    fn scroll(desk: Rect, at: Point, down: i32, right: i32) fails { Error };
-    fn type_text(text: str) fails { Error };
+    fn click(desk: Rect, at: Point, button: Button, count: u32, holding: str, pace: Pace) fails { Error };
+    fn hover(desk: Rect, at: Point, pace: Pace) fails { Error };
+    fn drag(desk: Rect, from_at: Point, to_at: Point, pace: Pace) fails { Error };
+    fn scroll(desk: Rect, at: Point, down: i32, right: i32, pace: Pace) fails { Error };
+    fn type_text(text: str, human_like: bool) fails { Error };
     fn commit_text(text: str) -> bool fails { Error };
-    fn press(keys: str) fails { Error };
+    fn press(keys: str, human_like: bool) fails { Error };
 }
 
 pub shareable service Human {

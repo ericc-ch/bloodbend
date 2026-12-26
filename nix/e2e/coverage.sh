@@ -43,6 +43,7 @@ X
 kill "$mako"
 wait "$mako" 2> /dev/null || true
 
+mark
 has "a program moves, scrolls and drags" '["moved the mouse to 700,500","scrolled","dragged to 800,500"]' b execute --file - <<X
 const window = $viewer;
 await tools.window.focus({ window });
@@ -51,9 +52,9 @@ const scrolled = await tools.mouse.scroll({ window, x: 700, y: 500, down: 1 });
 const dragged = await tools.mouse.drag({ window, from: { x: 700, y: 500 }, to: { x: 800, y: 500 } });
 return [moved.text, scrolled.text, dragged.text];
 X
-for _ in $(seq 100); do [ "$(grep -cE 'button: 272 .*released' "$events")" = 2 ] && break; sleep 0.05; done
-count "the program's drag" 'button: 272 .*released' 2
-count "the program's wheel" 'axis: 0 \(vertical\), value120: 120' 3
+for _ in $(seq 100); do [ "$(seen | grep -cE 'button: 272 .*released')" = 1 ] && break; sleep 0.05; done
+count "the program's drag" 'button: 272 .*released' 1
+count "the program's wheel" 'axis: 0 \(vertical\), value120: 120' 1
 
 shot=$(b screen screenshot | sed -n 's/^id: //p')
 does stop

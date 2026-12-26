@@ -3,9 +3,10 @@ namespace bloodbend
 pub struct State {
     pub gallery: Gallery
     pub outlines: Outlines
+    pub mouse_at: Option<desktop.Point>
 }
 
-pub fn State.new(start: i64) -> State { State { gallery: Gallery.new(start), outlines: Outlines.new(start) } }
+pub fn State.new(start: i64) -> State { State { gallery: Gallery.new(start), outlines: Outlines.new(start), mouse_at: .None } }
 
 pub fn handle(request: Request, paths: Paths, desk: Desk, conn: std.os.Fd, stopped_before: str) -> Response needs { desktop.Screen, desktop.Session, desktop.Tree, desktop.Windows, guard.Gate, guard.Hands, std.Log, std.sys.Clock, std.sys.Fs, std.sys.Poll, std.sys.Process, std.tasks.Tasks } {
     try { answer_to(request, paths, desk, conn, stopped_before)? } catch {

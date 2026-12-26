@@ -29,15 +29,15 @@ pub fn Step.describe(s: Step, known: Outlines) -> str {
         .Launch { command, background, .. } => "launch ${if command.is_empty() { "nothing" } else { command[0] }}${if background { " in the background" } else { "" }}"
         .CloseWindow { window } => "close window $window"
         .ClickControl { r#ref } => "click ${known.describe(r#ref)}"
-        .ClickMouse { window, x, y, button, count, holding } => "${button.name()} click x$count at $x,$y in window $window${if holding.is_empty() { "" } else { " holding $holding" }}"
-        .MoveMouse { window, x, y } => "move the mouse to $x,$y in window $window"
+        .ClickMouse { window, x, y, button, count, holding, human_like: _ } => "${button.name()} click x$count at $x,$y in window $window${if holding.is_empty() { "" } else { " holding $holding" }}"
+        .MoveMouse { window, x, y, human_like: _ } => "move the mouse to $x,$y in window $window"
         .FocusControl { r#ref } => "focus ${known.describe(r#ref)}"
         .FillControl { r#ref, text } => "fill ${known.describe(r#ref)} with ${text.char_count()} characters"
-        .TypeText { window, text } => "type ${text.char_count()} characters in window $window"
+        .TypeText { window, text, human_like: _ } => "type ${text.char_count()} characters in window $window"
         .InsertText { window, text } => "insert ${text.char_count()} characters in window $window"
-        .PressKeys { window, keys } => "press ${if keys.contains("+") || keys.len() > 1 { keys } else { "one character" }} in window $window"
-        .ScrollMouse { window, x, y, down, right } => "scroll $down down and $right right at $x,$y in window $window"
-        .DragMouse { window, from, to } => "drag ${from.x},${from.y} to ${to.x},${to.y} in window $window"
+        .PressKeys { window, keys, human_like: _ } => "press ${if keys.contains("+") || keys.len() > 1 { keys } else { "one character" }} in window $window"
+        .ScrollMouse { window, x, y, down, right, human_like: _ } => "scroll $down down and $right right at $x,$y in window $window"
+        .DragMouse { window, from, to, human_like: _ } => "drag ${from.x},${from.y} to ${to.x},${to.y} in window $window"
     }
 }
 
@@ -71,20 +71,27 @@ priv fn perform(step: Step, paths: Paths, state: std.sync.Mutex<State>) -> Done 
             guard.Hands.focus_control(r.window, r.handle)?
             "focused ${r.id}"
         }
-        .ClickMouse { window, x, y, button, count, holding } => { guard.Hands.click(window, desktop.Point { x, y }, button, count, holding)?; "clicked $x,$y" }
-        .MoveMouse { window, x, y } => { guard.Hands.hover(window, desktop.Point { x, y })?; "moved the mouse to $x,$y" }
-        .TypeText { window, text } => {
-            guard.Hands.type_text(window, text)?
+        .ClickMouse { window, x, y, button, count, holding, human_like } => { left_at(state, guard.Hands.click(window, desktop.Point { x, y }, button, count, holding, pace(state, human_like))?); "clicked $x,$y" }
+        .MoveMouse { window, x, y, human_like } => { left_at(state, guard.Hands.hover(window, desktop.Point { x, y }, pace(state, human_like))?); "moved the mouse to $x,$y" }
+        .TypeText { window, text, human_like } => {
+            guard.Hands.type_text(window, text, human_like)?
             let warning = if past_bmp(text) { "; Chromium and Electron apps corrupt emoji and other characters above U+FFFF, so use `keyboard insert` there" } else { "" }
             "typed ${counted(text)}$warning"
         }
         .InsertText { window, text } => { guard.Hands.insert_text(window, text)?; "inserted ${counted(text)}" }
-        .PressKeys { window, keys } => { guard.Hands.press(window, keys)?; "pressed $keys" }
-        .ScrollMouse { window, x, y, down, right } => { guard.Hands.scroll(window, desktop.Point { x, y }, down, right)?; "scrolled" }
-        .DragMouse { window, from, to } => { guard.Hands.drag(window, from, to)?; "dragged to ${to.x},${to.y}" }
+        .PressKeys { window, keys, human_like } => { guard.Hands.press(window, keys, human_like)?; "pressed $keys" }
+        .ScrollMouse { window, x, y, down, right, human_like } => { left_at(state, guard.Hands.scroll(window, desktop.Point { x, y }, down, right, pace(state, human_like))?); "scrolled" }
+        .DragMouse { window, from, to, human_like } => { left_at(state, guard.Hands.drag(window, from, to, pace(state, human_like))?); "dragged to ${to.x},${to.y}" }
     }
     Done { text, window: opened, changes: .None }
 }
+
+priv fn pace(state: std.sync.Mutex<State>, human_like: bool) -> desktop.Pace {
+    if !human_like { return .Instant }
+    .HumanLike { mouse_at: state.with({ mut s => s.mouse_at }) }
+}
+
+priv fn left_at(state: std.sync.Mutex<State>, at: desktop.Point) { state.with({ mut s => s.mouse_at = .Some(at) }) }
 
 priv fn past_bmp(text: str) -> bool {
     for c in text.chars() {

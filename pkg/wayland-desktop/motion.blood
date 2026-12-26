@@ -1,0 +1,109 @@
+namespace wayland_desktop
+
+const GLIDE_STEP_MS: u64 = 8
+const GLIDE_MIN_MS: f64 = 120.0
+const GLIDE_MAX_MS: f64 = 900.0
+const BEND_MAX: f64 = 80.0
+const DRAG_STEPS: i32 = 12
+const DRAG_STEP_MS: u64 = 12
+const DRAG_HOLD_MS: u64 = 200
+
+@derive(Copy, Eq, Show)
+pub enum Deed {
+    Move(desktop.Point)
+    Hold(u32)
+    Button(desktop.Button, wayland.Press)
+    Wheel(wayland.Axis, i32)
+}
+
+@derive(Copy, Eq, Show)
+pub struct Timed { pub after_ms: u64, pub deed: Deed }
+
+@derive(Copy, Eq, Show)
+pub struct Beat { pub hold_ms: u64, pub rest_ms: u64 }
+
+pub fn length_ms(plan: [Timed]) -> u64 {
+    let total: u64 = 0
+    for t in plan { total += t.after_ms }
+    total
+}
+
+pub fn plan_hover(desk: desktop.Rect, at: desktop.Point, pace: desktop.Pace, mut rng: std.rand.Rng) -> Vec<Timed> {
+    match pace {
+        .Instant => [Timed { after_ms: 0, deed: .Move(at) }]
+        .HumanLike { mouse_at } => glide(desk, mouse_at ?? desktop.Point { x: desk.w / 2, y: desk.h / 2 }, at, mut rng)
+    }
+}
+
+pub fn plan_click(desk: desktop.Rect, at: desktop.Point, button: desktop.Button, count: u32, modifiers: u32, pace: desktop.Pace, mut rng: std.rand.Rng) -> Vec<Timed> {
+    let out = plan_hover(desk, at, pace, mut rng)
+    if modifiers != 0 { out.push(Timed { after_ms: pause_of(pace, 40, 110, mut rng), deed: .Hold(modifiers) }) }
+    for _ in 0..count {
+        out.push(Timed { after_ms: pause_of(pace, 60, 130, mut rng), deed: .Button(button, .Pressed) })
+        out.push(Timed { after_ms: pause_of(pace, 50, 110, mut rng), deed: .Button(button, .Released) })
+    }
+    if modifiers != 0 { out.push(Timed { after_ms: pause_of(pace, 30, 90, mut rng), deed: .Hold(0) }) }
+    out
+}
+
+pub fn plan_scroll(desk: desktop.Rect, at: desktop.Point, down: i32, right: i32, pace: desktop.Pace, mut rng: std.rand.Rng) -> Vec<Timed> {
+    let out = plan_hover(desk, at, pace, mut rng)
+    let axes: [(wayland.Axis, i32); 2] = [(.Vertical, down), (.Horizontal, right)]
+    for (axis, notches) in axes {
+        let step: i32 = if notches < 0 { -1 } else { 1 }
+        for _ in 0..notches * step { out.push(Timed { after_ms: pause_of(pace, 25, 90, mut rng), deed: .Wheel(axis, step) }) }
+    }
+    out
+}
+
+pub fn plan_drag(desk: desktop.Rect, from_at: desktop.Point, to_at: desktop.Point, pace: desktop.Pace, mut rng: std.rand.Rng) -> Vec<Timed> {
+    let out = plan_hover(desk, from_at, pace, mut rng)
+    out.push(Timed { after_ms: pause_of(pace, 60, 130, mut rng), deed: .Button(.Left, .Pressed) })
+    match pace {
+        .Instant => for i in 1..DRAG_STEPS + 1 {
+            out.push(Timed { after_ms: DRAG_STEP_MS, deed: .Move(desktop.Point { x: from_at.x + (to_at.x - from_at.x) * i / DRAG_STEPS, y: from_at.y + (to_at.y - from_at.y) * i / DRAG_STEPS }) })
+        }
+        .HumanLike { .. } => for step in glide(desk, from_at, to_at, mut rng) { out.push(step) }
+    }
+    out.push(Timed { after_ms: DRAG_HOLD_MS + pause_of(pace, 0, 120, mut rng), deed: .Button(.Left, .Released) })
+    out
+}
+
+pub fn rhythm(strokes: [Stroke], human_like: bool, mut rng: std.rand.Rng) -> Vec<Beat> {
+    let out: Vec<Beat> = []
+    for s in strokes {
+        if !human_like { out.push(Beat { hold_ms: 0, rest_ms: 0 }); continue }
+        let thinking = if ends_word(s) { rng.range_u64(40, 160) } else { 0 }
+        out.push(Beat { hold_ms: rng.range_u64(35, 95), rest_ms: rng.range_u64(40, 130) + thinking })
+    }
+    out
+}
+
+priv fn pause_of(pace: desktop.Pace, from_ms: u64, to_ms: u64, mut rng: std.rand.Rng) -> u64 {
+    match pace { .Instant => 0, .HumanLike { .. } => rng.range_u64(from_ms, to_ms) }
+}
+
+priv fn glide(desk: desktop.Rect, from_at: desktop.Point, to_at: desktop.Point, mut rng: std.rand.Rng) -> Vec<Timed> {
+    let dx = (to_at.x - from_at.x).to_f64()
+    let dy = (to_at.y - from_at.y).to_f64()
+    let distance = std.f64.hypot(dx, dy)
+    let out: Vec<Timed> = []
+    if distance >= 1.0 {
+        let lasts = std.num.min(GLIDE_MAX_MS, GLIDE_MIN_MS + 100.0 * std.f64.log2(distance / 20.0 + 1.0)) * rng.range_f64(0.85, 1.15)
+        let steps = (lasts / GLIDE_STEP_MS.to_f64()).to_i64()
+        let bend = std.num.min(BEND_MAX, distance * 0.12) * rng.range_f64(0.3, 1.0) * (if rng.below(2) == 0 { -1.0 } else { 1.0 })
+        for i in 1..steps {
+            let t = i.to_f64() / steps.to_f64()
+            let along = t * t * t * (10.0 + t * (6.0 * t - 15.0))
+            let aside = bend * 4.0 * along * (1.0 - along) + rng.range_f64(-0.7, 0.7)
+            out.push(Timed { after_ms: GLIDE_STEP_MS, deed: .Move(desktop.Point {
+                x: within(from_at.x.to_f64() + dx * along - dy / distance * aside, desk.w)
+                y: within(from_at.y.to_f64() + dy * along + dx / distance * aside, desk.h)
+            }) })
+        }
+    }
+    out.push(Timed { after_ms: GLIDE_STEP_MS, deed: .Move(to_at) })
+    out
+}
+
+priv fn within(at: f64, size: i32) -> i32 { std.num.max(0, std.num.min(size - 1, std.f64.round(at).to_i32())) }

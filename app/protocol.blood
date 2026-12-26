@@ -28,13 +28,13 @@ pub enum Step {
     ClickControl { r#ref: str }
     FillControl { r#ref: str, text: str }
     FocusControl { r#ref: str }
-    ClickMouse { window: u64, x: i32, y: i32, button: desktop.Button = desktop.Button.Left, count: u32 = 1, holding: str = "" }
-    MoveMouse { window: u64, x: i32, y: i32 }
-    ScrollMouse { window: u64, x: i32, y: i32, down: i32 = 0, right: i32 = 0 }
-    DragMouse { window: u64, from: desktop.Point, to: desktop.Point }
-    TypeText { window: u64, text: str }
+    ClickMouse { window: u64, x: i32, y: i32, button: desktop.Button = desktop.Button.Left, count: u32 = 1, holding: str = "", human_like: bool = false }
+    MoveMouse { window: u64, x: i32, y: i32, human_like: bool = false }
+    ScrollMouse { window: u64, x: i32, y: i32, down: i32 = 0, right: i32 = 0, human_like: bool = false }
+    DragMouse { window: u64, from: desktop.Point, to: desktop.Point, human_like: bool = false }
+    TypeText { window: u64, text: str, human_like: bool = false }
     InsertText { window: u64, text: str }
-    PressKeys { window: u64, keys: str }
+    PressKeys { window: u64, keys: str, human_like: bool = false }
 }
 
 @derive(Eq, Show, std.Json)

@@ -7,7 +7,10 @@ does mouse scroll --window "$viewer" --x 1000 --y 600 --down 2 --right -1
 does mouse drag --window "$viewer" --from 900,100 --to 1000,600
 does keyboard press --window "$viewer" --keys ctrl+shift+t
 sleep 0.3
-count() { local n; n=$(grep -cE "$2" "$events" || true); [ "$n" = "$3" ] || fail "$1: $n, not $3" "$(tail -20 "$events")"; checks=$((checks + 1)); }
+since=1
+mark() { since=$(($(wc -l < "$events") + 1)); }
+seen() { tail -n "+$since" "$events"; }
+count() { local n; n=$(seen | grep -cE "$2" || true); [ "$n" = "$3" ] || fail "$1: $n, not $3" "$(tail -20 "$events")"; checks=$((checks + 1)); }
 count "right clicks" 'button: 273 .*pressed' 2
 count "right releases" 'button: 273 .*released' 2
 count "one drag press" 'button: 272 .*pressed' 1
@@ -15,6 +18,21 @@ count "one drag release" 'button: 272 .*released' 1
 count "wheel down" 'axis: 0 \(vertical\), value120: 120' 2
 count "wheel left" 'axis: 1 \(horizontal\), value120: -120' 1
 [ "$(grep -c 'state: 1 (pressed)' "$events")" = "$(grep -c 'state: 0 (released)' "$events")" ] || fail "something is still held" "$(tail -20 "$events")"
+
+gaps() { awk -v "want=$1" '/time: /{ match($0, /time: [0-9]+/); now = substr($0, RSTART + 6, RLENGTH - 6) + 0; if ($0 ~ want) { if (seen++) print now - last; last = now } }' <<< "$2"; }
+uneven() { local n; n=$(gaps "$2" "$3" | sort -un | wc -l); [ "$n" -ge "$4" ] || fail "$1: $n different gaps, not $4" "$3"; checks=$((checks + 1)); }
+mark
+does mouse move --window "$viewer" --x 1000 --y 200
+does mouse click --window "$viewer" --x 1000 --y 600 --human-like
+does mouse drag --window "$viewer" --from 900,100 --to 1000,600 --human-like
+does keyboard type --window "$viewer" --text "human pace" --human-like
+sleep 0.3
+like=$(seen)
+[ "$(grep -c 'motion:' <<< "$like")" -ge 60 ] || fail "a human-like move goes past the points between" "$like"
+[ "$(grep -oE 'x, y: [0-9]+' <<< "$like" | sort -u | wc -l)" -ge 10 ] || fail "a human-like move is curved" "$like"
+uneven "human-like clicks are held" 'button: 272' "$like" 3
+uneven "human-like typing is uneven" 'state: [01]' "$like" 10
+[ "$(grep -c 'button: 272 .*pressed' <<< "$like")" = "$(grep -c 'button: 272 .*released' <<< "$like")" ] || fail "a human-like click lets go" "$like"
 
 human
 has "a person at the mouse comes first, and is waited for" "pressed a" b keyboard press --window "$viewer" --keys a

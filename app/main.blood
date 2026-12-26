@@ -144,10 +144,10 @@ priv fn control(cmd: ControlCmd) -> u8 needs { std.sys.Env, std.sys.Net, std.sys
 
 priv fn mouse(cmd: MouseCmd) -> u8 needs { std.sys.Env, std.sys.Net, std.sys.Stdio, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, std.sys.IoError } {
     match cmd {
-        .Click { window, x, y, button, count, holding, acting } => send_step(.ClickMouse { window, x, y, button, count, holding: holding.clone() ?? "" }, acting)?
-        .Move { window, x, y, acting } => send_step(.MoveMouse { window, x, y }, acting)?
-        .Scroll { window, x, y, down, right, acting } => send_step(.ScrollMouse { window, x, y, down, right }, acting)?
-        .Drag { window, from, to, acting } => send_step(.DragMouse { window, from: from.point, to: to.point }, acting)?
+        .Click { window, x, y, button, count, holding, human_like, acting } => send_step(.ClickMouse { window, x, y, button, count, holding: holding.clone() ?? "", human_like }, acting)?
+        .Move { window, x, y, human_like, acting } => send_step(.MoveMouse { window, x, y, human_like }, acting)?
+        .Scroll { window, x, y, down, right, human_like, acting } => send_step(.ScrollMouse { window, x, y, down, right, human_like }, acting)?
+        .Drag { window, from, to, human_like, acting } => send_step(.DragMouse { window, from: from.point, to: to.point, human_like }, acting)?
     }
 }
 
@@ -172,9 +172,9 @@ priv fn run(cmd: Cmd) -> u8 needs { fds.Fds, std.sys.Clock, std.sys.Env, std.sys
             .Control(c) => control(c)?
             .Mouse(c) => mouse(c)?
             .Keyboard(c) => match c {
-                .Type { window, text, acting } => send_step(.TypeText { window, text: text.clone() }, acting)?
+                .Type { window, text, human_like, acting } => send_step(.TypeText { window, text: text.clone(), human_like }, acting)?
                 .Insert { window, text, acting } => send_step(.InsertText { window, text: text.clone() }, acting)?
-                .Press { window, keys, acting } => send_step(.PressKeys { window, keys: keys.clone() }, acting)?
+                .Press { window, keys, human_like, acting } => send_step(.PressKeys { window, keys: keys.clone(), human_like }, acting)?
             }
             .Screen(c) => screen(c)?
             .Launch { command, background, acting } => send_step(.Launch { command: command.clone(), directory: std.path.resolve(".")?, background }, acting)?
