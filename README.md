@@ -114,7 +114,8 @@ One Blood workspace. `nix develop` puts Psychoscript in `vendor/`, because Blood
 | `pkg/guard` | who may act, and when. The only way to the mouse and keyboard |
 | `pkg/niri` | windows, over niri's JSON socket |
 | `pkg/wayland` | screenshots, mouse and keyboard, over the wlroots protocols |
-| `pkg/atspi` | reading and pressing an app's controls |
+| `pkg/atspi` | a typed AT-SPI client library |
+| `pkg/accessibility` | reading and pressing an app's controls, on top of it |
 | `pkg/evdev` | noticing a real mouse, keyboard, touchpad or pen |
 | `pkg/session` | the screen lock and notifications |
 | `pkg/dbus` | a typed D-Bus client library; see [its README](pkg/dbus/README.md) |
