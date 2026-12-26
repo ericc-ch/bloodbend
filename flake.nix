@@ -94,8 +94,8 @@
             "keyboard"
             "execute"
             "coverage"
-            "stop"
             "gtk"
+            "stop"
             "daemon"
           ];
         };
