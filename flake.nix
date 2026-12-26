@@ -112,6 +112,7 @@
       checks.${system} = {
         inherit bloodbend;
         dbus = pkgs.callPackage ./nix/dbus-test.nix { inherit blood; };
+        libraries = pkgs.callPackage ./nix/libraries.nix { inherit blood blood-src; };
         comments = pkgs.runCommand "bloodbend-lint-comments" { nativeBuildInputs = [ lint-comments ]; } ''
           lint-comments ${./.}
           touch $out

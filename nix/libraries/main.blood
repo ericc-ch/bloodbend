@@ -1,0 +1,16 @@
+namespace consumer
+
+priv fn run() needs { fds.Fds, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { desktop.Error, std.sys.IoError } {
+    let devices = std.sys.Env.var("INPUT_DIR") ?? ""
+    std.sys.Stdio.write_out("fds: ${through_memory("shared")?}\n")?
+    std.sys.Stdio.write_out("evdev: ${if idle(devices)?.is_some() { "saw input" } else { "saw nothing" }}\n")?
+}
+
+pub fn main() needs { std.sys.Env, std.sys.Stdio } {
+    provide { std.sys.Host, std.tasks.PoolTasks, fds.Sys, fds.Fds.Live } {
+        try { run()? } catch {
+            std.sys.IoError { path, kind } => std.sys.Stdio.eprintln("$path: $kind")
+            e => std.sys.Stdio.eprintln(e.message())
+        }
+    }
+}
