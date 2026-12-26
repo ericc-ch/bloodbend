@@ -29,3 +29,13 @@ no "a click on a covering window says so" "the click landed on window $over (zen
 does window close --window "$over"
 does window focus --window "$viewer"
 
+words=$(opened zenity --entry --title=Drag --text=x --entry-text=x)
+does keyboard press --window "$words" --keys ctrl+a
+does keyboard type --window "$words" --text "alpha beta"
+does keyboard press --window "$words" --keys Home
+does keyboard press --window "$words" --keys ctrl+shift+Right
+does mouse drag --window "$words" --from 550,349 --to 720,349
+does window wait-for-text --window "$words" --text " betaalpha"
+does window close --window "$words"
+does window focus --window "$viewer"
+
