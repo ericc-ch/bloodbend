@@ -15,6 +15,8 @@ count "middle clicks" 'button: 274 .*pressed' 1
 has "a program sees what it changed" 'shots/' js "await tools.window.focus({ window: $calc });
   return (await tools.keyboard.type({ window: $calc, text: '1', show_changes: true })).changes"
 has "a program can catch a failed tool" "caught: there is no window 999" js 'try { await tools.window.focus({ window: 999 }) } catch (e) { return "caught: " + e.message }'
+has "a failed tool rejects its promise" "caught: there is no window 999" js 'return await tools.window.focus({ window: 999 }).catch((e) => "caught: " + e.message)'
+has "unknown tools and bad input reject too" "rejected,rejected,rejected" js 'return (await Promise.allSettled([tools.mouse.clik({}), tools.window.focus(1), tools.window.focus({ window: 999 })])).map((r) => r.status).join()'
 no "a failed tool ends the program" "no window 999" js 'await tools.window.focus({ window: 999 })'
 no "a tool that doesn't exist" "there is no tools.mouse.clik" js 'await tools.mouse.clik({})'
 no "input a tool can't use" "tools.window.focus({ window: number })" js 'await tools.window.focus({ windw: 1 })'
