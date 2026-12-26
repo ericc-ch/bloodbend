@@ -99,14 +99,16 @@ pub fn Client.read(mut c: Client, tops: Vec<Object>, limits: Limits) -> Tree nee
 
 fn Client.read_texts(mut c: Client, mut nodes: Vec<Node>) needs { std.sys.Clock, std.sys.Net, std.sys.Poll } fails { Error } {
     let fields: Vec<u64> = []
+    for i in 0..nodes.len() { if says_itself(nodes, nodes[i]) { fields.push(i) } }
+    let texts = c.texts_of(fields.map { i => nodes[i].object.clone() })?
+    for i in 0..fields.len() { nodes[fields[i]].text = texts[i].clone() }
+}
+
+priv fn Client.texts_of(mut c: Client, objects: Vec<Object>) -> Vec<str> needs { std.sys.Clock, std.sys.Net, std.sys.Poll } fails { Error } {
+    let lengths = c.ask_all(objects.map { at => c.property(at, c.names.text, "CharacterCount") })?
     let calls: Vec<dbus.Call> = []
-    for i in 0..nodes.len() {
-        if !says_itself(nodes, nodes[i]) { continue }
-        fields.push(i)
-        calls.push(c.call(nodes[i].object, c.names.get_text, [.Int32(0), .Int32(-1)], [.Str]))
-    }
-    let texts = c.ask_all(calls)?
-    for i in 0..fields.len() { nodes[fields[i]].text = string_in(texts[i]) }
+    for i in 0..objects.len() { calls.push(c.call(objects[i], c.names.get_text, [.Int32(0), .Int32(length_in(lengths[i]))], [.Str])) }
+    c.ask_all(calls)?.map { text => string_in(text) }
 }
 
 fn Client.read_ranges(mut c: Client, mut nodes: Vec<Node>) needs { std.sys.Clock, std.sys.Net, std.sys.Poll } fails { Error } {
@@ -141,23 +143,23 @@ fn Client.labels_of(mut c: Client, objects: Vec<Object>) -> Vec<str> needs { std
     for object in objects { asked.push(c.call(object, c.names.relations, [], [.Array(.Struct([.Uint32, .Array(.Struct([.Str, .Path]))]))])) }
     let relations = c.ask_all(asked)?
     let labelled: Vec<u64> = []
-    let calls: Vec<dbus.Call> = []
+    let found: Vec<Object> = []
     for i in 0..objects.len() {
         for relation in items_in(relations[i]) {
             let fields = items_in(.Some(relation.clone()))
             if fields.len() != 2 || number_in(.Some(fields[0].clone())) != LABELLED_BY { continue }
             for label in objects_in(.Some(fields[1].clone()))? {
                 labelled.push(i)
-                calls.push(c.property(label, c.names.accessible, "Name"))
-                calls.push(c.call(label, c.names.get_text, [.Int32(0), .Int32(-1)], [.Str]))
+                found.push(label.clone())
             }
         }
     }
-    let replies = c.ask_all(calls)?
+    let names = c.ask_all(found.map { at => c.property(at, c.names.accessible, "Name") })?
+    let texts = c.texts_of(found)?
     let out: Vec<str> = objects.map { _ => "" }
     for i in 0..labelled.len() {
-        let name = string_in(replies[i * 2])
-        let text = if name.is_empty() { string_in(replies[i * 2 + 1]) } else { name }
+        let name = string_in(names[i])
+        let text = if name.is_empty() { texts[i].clone() } else { name }
         if text.is_empty() { continue }
         let at = labelled[i]
         out[at] = if out[at].is_empty() { text } else { "${out[at]} $text" }

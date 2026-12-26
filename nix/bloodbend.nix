@@ -1,9 +1,14 @@
 {
   lib,
   stdenvNoCC,
+  symlinkJoin,
   cacert,
+  musl,
   blood,
+  blood-src,
+  psychoscript-src,
   vendor,
+  wlandr,
   commit,
 }:
 let
@@ -15,6 +20,7 @@ let
       ../workspace.blood
       ../package.lock
       ../blood-lint.json
+      ../LICENSE
     ];
   };
 
@@ -60,6 +66,17 @@ stdenvNoCC.mkDerivation {
     chmod -R u+w $BLOOD_PKG_CACHE
   '';
 
+  env = {
+    BLOOD_CPU = "generic";
+    BLOOD_MUSL_SYSROOT = symlinkJoin {
+      name = "musl-sysroot";
+      paths = [
+        musl.dev
+        musl.out
+      ];
+    };
+  };
+
   preBuildPhases = [ "lintPhase" ];
   lintPhase = ''
     blood check
@@ -68,13 +85,18 @@ stdenvNoCC.mkDerivation {
   '';
 
   buildPhase = ''
-    blood build bloodbend.main -o bloodbend
+    blood build bloodbend.main --target x86_64-unknown-linux-musl -o bloodbend
   '';
 
   installPhase = ''
     install -Dm755 -t $out/bin bloodbend
-    install -Dm644 -t $out/share/licenses/bloodbend pkg/dbus/LICENSE-dbus-blood
+    install -Dm644 -t $out/share/licenses/bloodbend LICENSE pkg/dbus/LICENSE-dbus-blood
+    install -Dm644 -t $out/share/licenses/blood ${blood-src}/{LICENSE,THIRD-PARTY-NOTICES.md,UNICODE-LICENSE.txt}
+    install -Dm644 -t $out/share/licenses/psychoscript ${psychoscript-src}/LICENSE
     install -Dm644 -t $out/share/licenses/wlandr vendor/wlandr/LICENSE
+    echo "The source code of the wlandr inside bloodbend: ${wlandr.src.url}" > $out/share/licenses/wlandr/SOURCE
+    mkdir $out/share/licenses/musl
+    tar -xzf ${musl.src} --strip-components=1 -C $out/share/licenses/musl musl-${musl.version}/COPYRIGHT
   '';
 
   meta = {

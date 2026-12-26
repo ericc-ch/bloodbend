@@ -26,6 +26,10 @@ fn number_in(v: Option<dbus.protocol.Value>) -> u32 {
     }
 }
 
+fn length_in(v: Option<dbus.protocol.Value>) -> i32 {
+    if unwrapped(v) is .Some(.Int32(x)) { x } else { 0 }
+}
+
 fn double_in(v: Option<dbus.protocol.Value>) -> Option<f64> {
     let .Some(value) = unwrapped(v) else { return .None }
     match value {

@@ -90,11 +90,24 @@ The program runs in [Psychoscript](https://github.com/anomalyco/psychoscript), i
 
 This catches mistakes. It doesn't contain a hostile agent: one that has a shell can go around it.
 
-## Set up on NixOS with niri
+## Install
 
-Add the flake's `homeModules.default` to Home Manager. It installs the command and runs the daemon in your graphical session.
+bloodbend is one file that needs nothing else, for any Linux on x86_64:
 
-In niri's config:
+```sh
+curl -L https://github.com/ericc-ch/bloodbend/releases/latest/download/bloodbend-linux-x86_64.tar.gz | tar xz
+install -Dm755 bloodbend/bloodbend ~/.local/bin/bloodbend
+bloodbend daemon start --background
+```
+
+Run the last line each time you log in, for example from your compositor's config. It needs a D-Bus session, which every desktop has; on a server, put `dbus-run-session` before your shell.
+
+- `window` and `control` need AT-SPI, the accessibility service. Most distributions install it with GTK, as `at-spi2-core`.
+- X11 apps need `xwayland-satellite`.
+
+The daemon tells apps to describe themselves. Chromium and Electron apps need no flags, but only look when they start, so restart those that were open before the daemon.
+
+To stop every agent with a key, in niri's config:
 
 ```kdl
 binds {
@@ -102,13 +115,15 @@ binds {
 }
 ```
 
-`window` and `control` need accessibility, which NixOS turns off by default:
+### NixOS
+
+Add the flake's `homeModules.default` to Home Manager. It installs the command and runs the daemon in your graphical session. NixOS turns AT-SPI off by default:
 
 ```nix
 services.gnome.at-spi2-core.enable = true;
 ```
 
-Log in again afterwards. The daemon tells apps to describe themselves. Chromium and Electron apps need no flags, but only look when they start, so restart those that were open before the daemon.
+Log in again afterwards.
 
 ## Develop
 
@@ -129,6 +144,7 @@ There are no unit tests. Every test runs the real command against real programs:
 | `nix/e2e/*.sh` | GTK apps and Chromium on a private niri and in started compositors: reading, refs, mouse, keyboard, screenshots, programs, stopping. Four scripts, each on its own desktop: `flake.nix` joins the files in the order it lists them |
 | `pkg/dbus-test` | the D-Bus library against a private bus and a peer written with another library, and the examples in its README |
 | `pkg/wayland-test` | the Wayland library against a headless sway, and the examples in its README |
+| `test/distros.sh BINARY` | the released file on Debian and Fedora in containers, with their own apps, niri and xwayland-satellite |
 | `nix/vm.nix` | a login session in a virtual machine: a real lock screen blocks the agent until the password is typed. Then runs the e2e checks there. Uses a build that stops at the first memory error. Needs KVM |
 
 One Blood workspace. `nix develop` puts Psychoscript in `vendor/`, because Blood can't fetch it yet; `nix/vendor.nix` says why.
@@ -164,6 +180,10 @@ Dep { name: "fds", source: .Git { url: "https://github.com/ericc-ch/bloodbend.gi
 for every package you take from here. A package that brings another with it, as `atspi` brings `dbus`, also needs a
 `grants` entry for it unless you depend on that one yourself; `blood pkg add` prints the line. `nix flake check` builds
 a project that depends on all of them.
+
+## Release
+
+Raise `VERSION` in `app/main.blood`, push, and then push a tag such as `v0.0.7`. GitHub runs every test and publishes the file.
 
 ## Upgrade Blood
 

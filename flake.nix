@@ -28,7 +28,13 @@
       wlandr = pkgs.callPackage ./nix/wlandr.nix { };
       vendor = pkgs.callPackage ./nix/vendor.nix { inherit blood-src psychoscript-src wlandr; };
       bloodbend = pkgs.callPackage ./nix/bloodbend.nix {
-        inherit blood vendor;
+        inherit
+          blood
+          blood-src
+          psychoscript-src
+          vendor
+          wlandr
+          ;
         commit = self.shortRev or self.dirtyShortRev or "unknown";
       };
       lint-comments = pkgs.callPackage ./nix/lint-comments.nix { inherit blood blood-src; };
@@ -133,6 +139,7 @@
         desktop = desktopWith bloodbend;
         e2e = e2eWith bloodbend;
         default = bloodbend;
+        release = pkgs.callPackage ./nix/release.nix { inherit bloodbend; };
         ci-cache = pkgs.linkFarm "bloodbend-ci-cache" {
           inherit blood lint-comments wlandr;
           blood-src = blood-src.outPath;
