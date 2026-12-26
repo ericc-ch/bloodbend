@@ -97,10 +97,19 @@ priv fn save_changes(before: image.Image, after: image.Image, monitor: str, path
     out
 }
 
-pub fn see_changes(before: image.Image, paths: Paths) -> Vec<Change> needs { desktop.Screen, desktop.Windows, std.sys.Clock, std.sys.Fs } fails { desktop.Error, image.Error, std.sys.IoError } {
+pub struct Seen { pub monitor: str, pub frame: image.Image }
+
+pub fn look_at_screen() -> Seen needs { desktop.Screen, desktop.Windows } fails { desktop.Error, image.Error } {
+    let monitor = desktop.Windows.focused_output()?.name
+    Seen { monitor, frame: take_frame()? }
+}
+
+pub fn see_changes(before: Seen, paths: Paths) -> Vec<Change> needs { desktop.Screen, desktop.Windows, std.sys.Clock, std.sys.Fs } fails { desktop.Error, image.Error, std.sys.IoError } {
     let after = settle(now_ms() + SEE_MS)?.frame
-    if after.w != before.w || after.h != before.h { fail .Refused("the focus moved to another output, so there is nothing to compare; take a screenshot") }
-    save_changes(before, after, desktop.Windows.focused_output()?.name, paths)?
+    let monitor = desktop.Windows.focused_output()?.name
+    if monitor != before.monitor { fail .Refused("the focus moved from monitor ${before.monitor} to $monitor; take a screenshot") }
+    if after.w != before.frame.w || after.h != before.frame.h { fail .Refused("monitor $monitor changed its size; take a screenshot") }
+    save_changes(before.frame, after, monitor, paths)?
 }
 
 priv struct Settled { frame: image.Image, rested: bool }

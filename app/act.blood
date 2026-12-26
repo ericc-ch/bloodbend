@@ -1,17 +1,26 @@
 namespace bloodbend
 
 const PRESS_MS: i64 = 300
+const NOT_SHOWN: str = "; that is done, but what it changed can't be shown: "
 
-pub fn act(step: Step, show_changes: bool, paths: Paths, state: State) -> Done needs { desktop.Screen, desktop.Tree, desktop.Windows, guard.Hands, std.Log, std.sys.Clock, std.sys.Fs } fails { desktop.Error, image.Error, std.sys.IoError } {
-    let before: Option<image.Image> = if show_changes { .Some(take_frame()?) } else { .None }
+pub fn act(step: Step, show_changes: bool, paths: Paths, state: State) -> Done needs { desktop.Screen, desktop.Tree, desktop.Windows, guard.Hands, std.Log, std.sys.Clock, std.sys.Fs } fails { desktop.Error, image.Error } {
+    let before: Option<Seen> = if show_changes { .Some(look_at_screen()?) } else { .None }
     let what = step.describe(state.outlines)
     let done = perform(step, paths, state) catch { e => {
         std.Log.warn("failed", [.Str("action", what), .Str("why", e.message())])
         fail e
     } }
     std.Log.info("done", [.Str("action", what)])
-    if before is .Some(b) { done.changes = .Some(see_changes(b, paths)?) }
+    if before is .Some(b) { add_changes(mut done, b, paths) }
     done
+}
+
+priv fn add_changes(mut done: Done, before: Seen, paths: Paths) needs { desktop.Screen, desktop.Windows, std.sys.Clock, std.sys.Fs } {
+    try { done.changes = .Some(see_changes(before, paths)?) } catch {
+        std.sys.IoError { path, kind } => done.text.push("${NOT_SHOWN}$path: $kind")
+        image.Error.Malformed | image.Error.Unsupported | image.Error.PixelLimit { .. } => done.text.push("${NOT_SHOWN}the picture can't be encoded")
+        e => done.text.push("$NOT_SHOWN${e.message()}")
+    }
 }
 
 pub fn Step.describe(s: Step, known: Outlines) -> str {

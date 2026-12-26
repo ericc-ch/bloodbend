@@ -32,4 +32,7 @@ shot=$(b screen screenshot | sed -n 's/^id: //p')
 has "nothing changed on screen" "nothing changed on screen" b screen read-changes --since "$shot"
 no "changes since a screenshot that never was" "no screenshot s999" b screen read-changes --since s999
 has "seeing what an action changed" "changed at" b keyboard type --window "$calc" --text 123 --show-changes
+chmod 500 "$work/run/bloodbend/shots"
+has "an action that was done is not a failure when its picture fails" "that is done, but what it changed can't be shown" b keyboard type --window "$calc" --text 4 --show-changes
+chmod 700 "$work/run/bloodbend/shots"
 
