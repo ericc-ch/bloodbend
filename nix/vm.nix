@@ -82,9 +82,9 @@ testers.runNixOSTest {
         alice(f"bloodbend window wait-for-text --window {ask} --text Cancel")
         alice(f"bloodbend window focus --window {ask}")
         machine.send_key("b")
-        refused(f"bloodbend keyboard type --window {ask} --text a", "someone is using")
-        machine.sleep(2)
-        alice(f"bloodbend keyboard type --window {ask} --text a")
+        lines = alice(f"date +%s%N; bloodbend keyboard type --window {ask} --text a; date +%s%N").split()
+        waited = (int(lines[-1]) - int(lines[0])) / 1e9
+        assert waited > 0.5, f"typed {waited}s after the key press"
         out = alice(f"bloodbend window read --window {ask}")
         assert 'text="ba"' in out, out
 
