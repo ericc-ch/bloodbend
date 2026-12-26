@@ -46,6 +46,8 @@ pub enum Cmd {
     Every other command is a function here: tools.GROUP.COMMAND({ ... }). It prints what the
     program logs with console.log and then what it returns: text as it is, the rest as JSON. A tool that
     fails throws an Error, and one that nothing catches ends the program with exit code 1.
+    Await every promise: a rejection that nothing awaits can go unnoticed. The returned value must have
+    a JSON form, as for JSON.stringify: a BigInt, Map, Set, function or Promise is an error.
     Variables don't outlive the program. Window ids, refs, and the ids of reads and screenshots do.
 
     It's plain JavaScript. There are no files, network, timers or imports, only `tools`:

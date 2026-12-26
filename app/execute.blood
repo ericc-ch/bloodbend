@@ -159,9 +159,64 @@ pub fn execute(code: str, timeout_ms: u64, paths: Paths) -> Ran needs { std.sys.
         limits: ps.Limits { timeout_ms: .Some(timeout_ms), ..ps.limits_default() }
         ..ps.run_spec_default()
     }
-    let out = provide { Tools(paths.root), ps.InternalSecrets } { ps.run_pure(spec, ps.Script { name: "program.js", code: code.clone() }) }
+    let program = "$BEFORE_PROGRAM$code$AFTER_PROGRAM"
+    let out = provide { Tools(paths.root), ps.InternalSecrets } { ps.run_pure(spec, ps.Script { name: "program.js", code: program }) }
     match out.result {
-        .Done { value } => Ran { logs: out.logs, value: .Some(std.json.decode<std.json.Value>(to_json(value)) catch { std.json.Bad { .. } => std.json.Value.Null }), error: .None }
-        .Failed { error } => Ran { logs: out.logs, value: .None, error: .Some(error.message) }
+        .Done { value } => returned(out.logs, value)
+        .Failed { error } => Ran { logs: out.logs, value: .None, error: .Some(in_program(error, code)) }
     }
+}
+
+const BEFORE_PROGRAM: str = "const __value = await (async () => { "
+const AFTER_PROGRAM: str = r#"
+})()
+const __hints = { BigInt: "String(n)", Map: "Object.fromEntries(map)", Set: "[...set]", Promise: "what it resolves to, with await", Function: "what it returns", AsyncFunction: "what it resolves to, with await", Error: "error.message", RegExp: "String(pattern)" }
+let __problem = null
+let __json
+try {
+    __json = JSON.stringify(__value, (key, v) => {
+        const kind = Object.prototype.toString.call(v).slice(8, -1)
+        if (v === null || ["Undefined", "Boolean", "Number", "String", "Array", "Object"].includes(kind)) return v
+        const instead = __hints[kind] ?? (ArrayBuffer.isView(v) ? "Array.from(bytes)" : "numbers, strings, arrays or plain objects")
+        __problem ??= `the program returned a value of type ${kind}, which has no JSON form; return ${instead} instead`
+        return null
+    })
+} catch (error) {
+    __problem = error.message.includes(".toJSON") ? "the program returned a tool; call it, with await, and return what it returns" : `the program's value has no JSON form: ${error.message}`
+}
+return [__problem, __json]
+"#
+
+priv fn returned(move logs: Vec<str>, value: ps.Value) -> Ran {
+    let parts = if value is .Array { items } { items.clone() } else { [] }
+    if parts.len() == 2 && parts[0].text() is .Some(problem) { return Ran { logs, value: .None, error: .Some(problem) } }
+    let json = if parts.len() == 2 { parts[1].text() ?? "null" } else { "null" }
+    try { Ran { logs: logs.clone(), value: .Some(std.json.decode<std.json.Value>(json)?), error: .None } }
+        catch { std.json.Bad { .. } => Ran { logs, value: .None, error: .Some("the program's value is nested too deeply to print") } }
+}
+
+priv fn in_program(error: ps.RunError, code: str) -> str {
+    if error.located && error.line.to_u64() > code.split("\n").len() { return "SyntaxError: the program ends too early; close every bracket, string and comment" }
+    let shown: Vec<str> = []
+    let under_first_line = false
+    for line in error.message.split("\n") {
+        let moved = if under_first_line { line.replace(std.text.repeat(" ", BEFORE_PROGRAM.len()), "") } else { line.replace(BEFORE_PROGRAM, "") }
+        under_first_line = line.starts_with("> 1 | ")
+        shown.push(in_first_line(moved))
+    }
+    let frames = shown.filter { line => line.starts_with("    at ") }
+    if frames.len() > 1 {
+        shown.truncate(shown.len() - 1)
+        let last = shown.len() - 1
+        if shown[last].starts_with("    at <anonymous> (") { shown[last] = "    at ${shown[last].replace("    at <anonymous> (", "").replace(")", "")}" }
+    }
+    std.text.join(shown, "\n")
+}
+
+priv fn in_first_line(line: str) -> str {
+    let parts = line.split("program.js:1:")
+    if parts.len() != 2 { return line.clone() }
+    let digits = parts[1].replace(")", "")
+    let column = std.num.parse_i64(digits) catch { std.Overflow { .. } | std.Malformed { .. } => return line.clone() }
+    "${parts[0]}program.js:1:${column - BEFORE_PROGRAM.len().to_i64()}${if parts[1].ends_with(")") { ")" } else { "" }}"
 }

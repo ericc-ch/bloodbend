@@ -1,5 +1,7 @@
 js() { b execute --code "$@"; }
 has "a program's log" '[1,"a"]' js 'console.log([1, "a"])'
+no "a value without a JSON form" "a value of type BigInt, which has no JSON form; return String(n) instead" js 'return { n: [10n] }'
+has "a date as JSON has it" '{"at":"1970-01-01T00:00:00.000Z"}' js 'return { at: new Date(0) }'
 has "text comes back as it is" "a \"b\"" js 'return "a \"b\""'
 has "a program's picture" '[90,30]' js 'const s = await tools.screen.screenshot({ region: { x: 1, y: 2, w: 90, h: 30 } }); return [s.w, s.h]'
 has "a program clicks by ref" "pressed" js "const { text } = await tools.window.read({ window: $calc, containing: '\"9\"', only_controls: true });
