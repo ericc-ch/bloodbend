@@ -398,7 +398,17 @@ pub enum KeyboardCmd {
     @cli.Command(help: """
     Type text where the window's text cursor is
 
-    It adds to what is there. A line break presses Enter, which may send a message.
+    It adds to what is there. A line break presses Enter, which may send a message. A tab presses Tab,
+    which in forms and web pages moves to the next field.
+
+    Text over 200 characters, or with emoji or other characters above U+FFFF, goes into a text field in one
+    piece, as a paste would: line breaks and tabs are inserted and press nothing, except those at the very
+    end. Where that isn't possible, as in some apps or while an input method such as fcitx or IBus runs, it
+    is typed key by key, at most 10000 characters in a call, and Chromium and Electron apps turn characters
+    above U+FFFF into other characters.
+
+    A `-` is typed as it is; text isn't read from standard input. An error after some of the text was typed
+    says how much.
 
     Example:
       bloodbend keyboard type --window 12 --text "hello"

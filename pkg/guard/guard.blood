@@ -1,7 +1,10 @@
 namespace guard
 
 const HUMAN_MS: u64 = 1000
-const CHUNK: u64 = 24
+const KEY_CHUNK: u64 = 24
+const COMMIT_CHUNK: u64 = 1000
+const SHORT_TEXT: u64 = 200
+const KEY_TEXT_MAX: u64 = 10_000
 const FOCUS_TRIES: u64 = 20
 const FOCUS_WAIT_MS: i64 = 25
 
@@ -111,11 +114,61 @@ pub layer Hands.Guarded: Hands needs { Gate, desktop.Input, desktop.Tree, deskto
 }
 
 priv fn type_into(window: u64, text: str) needs { Gate, desktop.Input } fails { desktop.Error } {
+    let astral = false
     for c in text.chars() {
         let code: u32 = c
+        if code == '\r' { fail .Invalid("the text holds a carriage return; replace \\r\\n with \\n") }
         if (code < 32 && code != '\n' && code != '\t') || (code >= 127 && code < 160) { fail .Invalid("the text holds a control character ($code) that no key types") }
+        if code > 0xFFFF { astral = true }
     }
-    for part in chunks(text) { let _ = Gate.admit(.Input, window)?; desktop.Input.type_text(part)? }
+    let total = text.char_count()
+    let typed: u64 = 0
+    let by_keys = text.clone()
+    if total > SHORT_TEXT || astral {
+        let (body, keys_at_end) = split_keys_at_end(text)
+        let committing = true
+        let refused = ""
+        for part in chunks(body, COMMIT_CHUNK) {
+            if committing {
+                try { let _ = Gate.admit(.Input, window)?; committing = desktop.Input.commit_text(part)? } catch { e => fail e.after(typed, total) }
+            }
+            if committing { typed += part.char_count() } else { refused.push(part) }
+        }
+        refused.push(keys_at_end)
+        by_keys = refused
+    }
+    if by_keys.char_count() > KEY_TEXT_MAX {
+        if typed > 0 { fail desktop.Error.Refused("window $window stopped taking text").after(typed, total) }
+        fail .Invalid("window $window has no text field that takes text in one piece, so type at most $KEY_TEXT_MAX characters at a time")
+    }
+    for part in chunks(by_keys, KEY_CHUNK) {
+        try { let _ = Gate.admit(.Input, window)?; desktop.Input.type_text(part)? } catch { e => fail e.after(typed, total) }
+        typed += part.char_count()
+    }
+}
+
+priv fn split_keys_at_end(text: str) -> (str, str) {
+    let body = ""
+    let keys = ""
+    for c in text.chars() {
+        if c == '\n' || c == '\t' { std.text.push_char(mut keys, c); continue }
+        body.push(keys)
+        keys = ""
+        std.text.push_char(mut body, c)
+    }
+    (body, keys)
+}
+
+priv fn desktop.Error.after(e: desktop.Error, typed: u64, total: u64) -> desktop.Error {
+    if typed == 0 { return e.clone() }
+    let note = "; typed $typed of $total characters before that"
+    match e {
+        .Unavailable(m) => .Unavailable("$m$note")
+        .Refused(m) => .Refused("$m$note")
+        .Protocol(m) => .Protocol("$m$note")
+        .Invalid(m) => .Invalid("$m$note")
+        .Blocked(m) => .Blocked("$m$note")
+    }
 }
 priv fn press_in(window: u64, keys: str) needs { Gate, desktop.Input } fails { desktop.Error } {
     let _ = Gate.admit(.Input, window)?
@@ -129,14 +182,14 @@ priv fn on_desk(p: desktop.Point) -> desktop.Point needs { desktop.Windows } fai
     desktop.Point { x: on.x - desk.x + p.x, y: on.y - desk.y + p.y }
 }
 
-pub fn chunks(text: str) -> Vec<str> {
+priv fn chunks(text: str, size: u64) -> Vec<str> {
     let out: Vec<str> = []
     let part = ""
     let n: u64 = 0
     for c in text.chars() {
         std.text.push_char(mut part, c)
         n += 1
-        if n == CHUNK { out.push(move part); part = ""; n = 0 }
+        if n == size { out.push(move part); part = ""; n = 0 }
     }
     if n > 0 { out.push(move part) }
     out

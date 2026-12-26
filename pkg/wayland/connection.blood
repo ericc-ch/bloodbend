@@ -71,6 +71,11 @@ pub fn Connection.bind(mut c: Connection, global: Global, version: u32) -> u32 n
     id
 }
 
+pub fn Connection.offered(c: Connection, interface: str) -> Option<Global> {
+    for g in c.globals { if g.interface == interface { return .Some(g.clone()) } }
+    .None
+}
+
 pub fn Connection.find(c: Connection, interface: str, version: u32) -> Global fails { desktop.Error } {
     c.globals.find({ g => g.interface == interface && g.version >= version }) ?? fail .Refused("no $interface version $version")
 }

@@ -70,6 +70,7 @@ pub service Input {
     fn drag(desk: Rect, from_at: Point, to_at: Point) fails { Error };
     fn scroll(desk: Rect, at: Point, down: i32, right: i32) fails { Error };
     fn type_text(text: str) fails { Error };
+    fn commit_text(text: str) -> bool fails { Error };
     fn press(keys: str) fails { Error };
 }
 

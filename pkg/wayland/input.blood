@@ -1,6 +1,8 @@
 namespace wayland
 
 const INPUT_TIMEOUT_MS: i64 = 3000
+const ACTIVATE_MS: u64 = 1000
+const ACTIVATE_STEP_MS: i64 = 2
 const NOTCH: i32 = 15
 const DRAG_STEPS: i32 = 12
 const DRAG_STEP_MS: i64 = 12
@@ -34,6 +36,11 @@ pub layer Input.Wlr(path: str): desktop.Input needs { fds.Fds, std.sys.Clock, st
         defer std.sys.Net.close_quiet(move conn)
         try { with_timeout(std.time.millis(INPUT_TIMEOUT_MS)) { strike(conn, batches)? } } catch { std.tasks.Timeout => fail stalled(), e => fail e }
     }
+    fn commit_text(text: str) -> bool fails { desktop.Error } {
+        let conn = dial(path)?
+        defer std.sys.Net.close_quiet(move conn)
+        try { with_timeout(std.time.millis(INPUT_TIMEOUT_MS)) { commit_on(conn, text)? } } catch { std.tasks.Timeout => fail stalled(), e => fail e }
+    }
     fn press(keys: str) fails { desktop.Error } {
         let batches: Vec<Typing> = [Typing { strokes: [parse_keys(keys)?], lent: [] }]
         let conn = dial(path)?
@@ -44,6 +51,7 @@ pub layer Input.Wlr(path: str): desktop.Input needs { fds.Fds, std.sys.Clock, st
 
 priv fn stalled() -> desktop.Error { desktop.Error.Unavailable("the compositor didn't take the input in time") }
 
+priv fn millis_now() -> u64 needs { std.sys.Clock } { std.sys.Clock.now() / 1_000_000 }
 priv fn millis() -> u32 needs { std.sys.Clock } { (std.sys.Clock.now() / 1_000_000 % 0x1_0000_0000).to_u32() }
 
 priv struct Batch { out: std.bytes.Bytes }
@@ -170,4 +178,51 @@ priv fn Connection.give_keymap(c: Connection, board: u32, text: str) needs { fds
     let args = std.bytes.Bytes.new()
     for v in [1u32, bytes.len().to_u32()] { args.push_u32_le(v) }
     c.request_with(board, 0, args, memory)?
+}
+
+priv fn commit_on(conn: std.os.Fd, text: str) -> bool needs { std.sys.Clock, std.sys.Net } fails { desktop.Error } {
+    let c = Connection.new(conn)
+    c.load_globals()?
+    let manager = c.offered("zwp_input_method_manager_v2") ?? return false
+    let method = input_method(mut c, manager)?
+    let serial = activation(mut c, method)? ?? return false
+    let words = std.bytes.Bytes.new()
+    push_string(mut words, text)
+    let b = Batch { out: std.bytes.Bytes.new() }
+    push_request(mut b.out, method, 0, words)
+    b.push(method, 3, [serial])
+    c.send(b.out)?
+    let _ = c.sync()?
+    true
+}
+
+priv fn input_method(mut c: Connection, manager: Global) -> u32 needs { std.sys.Net } fails { desktop.Error } {
+    let seat = c.bind(c.find("wl_seat", 1)?, 1)?
+    let bound = c.bind(manager, 1)?
+    let id = c.new_id()
+    let b = Batch { out: std.bytes.Bytes.new() }
+    b.push(bound, 0, [seat, id])
+    c.send(b.out)?
+    id
+}
+
+priv fn activation(mut c: Connection, method: u32) -> Option<u32> needs { std.sys.Clock, std.sys.Net } fails { desktop.Error } {
+    let active = false
+    let serial: u32 = 0
+    let deadline = millis_now() + ACTIVATE_MS
+    while millis_now() < deadline {
+        for event in c.sync()? {
+            if event.object != method { continue }
+            match event.opcode {
+                0 => active = true
+                1 => active = false
+                5 => serial += 1
+                6 => return .None
+                _ => ()
+            }
+        }
+        if active && serial > 0 { return .Some(serial) }
+        std.sys.Clock.sleep(std.time.millis(ACTIVATE_STEP_MS))
+    }
+    .None
 }

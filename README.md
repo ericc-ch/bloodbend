@@ -29,6 +29,8 @@ Each does one thing, takes named values, and fails when it can't do what it was 
 
 `window read` is the cheapest way to look. When an app doesn't describe itself, use `screen screenshot`.
 
+`keyboard type` puts long text and emoji into a text field in one piece, over the compositor's input method protocol, and types the rest key by key. `keyboard type --help` says what differs.
+
 Commands that act take `--show-changes`, which waits until the screen is still, then saves a picture of each part that looks different. Every command except those for you takes `--json`.
 
 ## Execute
