@@ -18,7 +18,7 @@ has "a program can catch a failed tool" "caught: there is no window 999" js 'try
 no "a failed tool ends the program" "no window 999" js 'await tools.window.focus({ window: 999 })'
 no "a tool that doesn't exist" "there is no tools.mouse.clik" js 'await tools.mouse.clik({})'
 no "input a tool can't use" "tools.window.focus({ window: number })" js 'await tools.window.focus({ windw: 1 })'
-no "a program that isn't JavaScript" "bloodbend:" js 'return ('
-no "a program that never ends" "bloodbend:" js 'while (true) {}' --timeout-ms 300
+no "a program that isn't JavaScript" "SyntaxError" js 'return ('
+no "a program that never ends" "exceeded the configured timeoutMs" js 'while (true) {}' --timeout-ms 300
 no "a failed program as JSON" '"logs":["hi"]' js 'console.log("hi"); throw new Error("boom")' --json
 

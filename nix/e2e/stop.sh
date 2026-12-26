@@ -13,5 +13,5 @@ no "scrolling nowhere" "how far to scroll" b mouse scroll --window "$viewer" --x
 no "a second daemon" "already" b daemon start --background --input-devices "$work/input"
 does window focus --window "$calc"
 does window close --window "$calc"
-no "handing off without a way to notify" "bloodbend:" b notify-user --message "your turn"
+no "handing off without a way to notify" "org.freedesktop.Notifications was not provided" b notify-user --message "your turn"
 
