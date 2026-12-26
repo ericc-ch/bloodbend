@@ -23,6 +23,7 @@ priv fn find_tool(name: str) -> Option<Tool> {
         Tool { name: "mouse.scroll", request: "scroll_mouse", acts: true }
         Tool { name: "mouse.drag", request: "drag_mouse", acts: true }
         Tool { name: "keyboard.type", request: "type_text", acts: true }
+        Tool { name: "keyboard.insert", request: "insert_text", acts: true }
         Tool { name: "keyboard.press", request: "press_keys", acts: true }
         Tool { name: "screen.screenshot", request: "screenshot", acts: false }
         Tool { name: "screen.read_changes", request: "read_screen_changes", acts: false }

@@ -4,8 +4,7 @@ const HUMAN_MS: u64 = 1000
 const PATIENCE_MS: u64 = 10_000
 const IDLE_STEP_MS: i64 = 100
 const KEY_CHUNK: u64 = 24
-const COMMIT_CHUNK: u64 = 1000
-const SHORT_TEXT: u64 = 200
+const INSERT_CHUNK: u64 = 1000
 const KEY_TEXT_MAX: u64 = 10_000
 const FOCUS_TRIES: u64 = 20
 const FOCUS_WAIT_MS: i64 = 25
@@ -79,6 +78,7 @@ pub service Hands {
     fn drag(window: u64, from_at: desktop.Point, to_at: desktop.Point) fails { desktop.Error };
     fn scroll(window: u64, at: desktop.Point, down: i32, right: i32) fails { desktop.Error };
     fn type_text(window: u64, text: str) fails { desktop.Error };
+    fn insert_text(window: u64, text: str) fails { desktop.Error };
     fn press(window: u64, keys: str) fails { desktop.Error };
     fn press_control(window: u64, at: desktop.Handle) fails { desktop.Error };
     fn fill_control(window: u64, at: desktop.Handle, text: str) fails { desktop.Error };
@@ -128,6 +128,7 @@ pub layer Hands.Guarded: Hands needs { Gate, desktop.Input, desktop.Tree, deskto
         desktop.Input.scroll(desktop.Windows.bounds()?, on_desk(at)?, down, right)?
     }
     fn type_text(window: u64, text: str) fails { desktop.Error } { type_into(window, text)? }
+    fn insert_text(window: u64, text: str) fails { desktop.Error } { insert_into(window, text)? }
     fn press(window: u64, keys: str) fails { desktop.Error } { press_in(window, keys)? }
     fn press_control(window: u64, at: desktop.Handle) fails { desktop.Error } { let _ = Gate.admit(.Background, window)?; desktop.Tree.press(at)? }
     fn fill_control(window: u64, at: desktop.Handle, text: str) fails { desktop.Error } {
@@ -147,61 +148,51 @@ priv fn landed_on(window: u64, before: Vec<desktop.Window>) needs { desktop.Wind
     if before.any({ w => w.id == other.id }) { fail .Refused("the click landed on window ${other.id} (${other.app_id}), which covers that point") }
 }
 
-priv fn type_into(window: u64, text: str) needs { Gate, desktop.Input } fails { desktop.Error } {
-    let astral = false
+priv fn check_text(text: str) fails { desktop.Error } {
     for c in text.chars() {
         let code: u32 = c
         if code == '\r' { fail .Invalid("the text holds a carriage return; replace \\r\\n with \\n") }
-        if (code < 32 && code != '\n' && code != '\t') || (code >= 127 && code < 160) { fail .Invalid("the text holds a control character ($code) that no key types") }
-        if code > 0xFFFF { astral = true }
+        if (code < 32 && code != '\n' && code != '\t') || (code >= 127 && code < 160) { fail .Invalid("the text holds a control character ($code); of those only line breaks and tabs are taken") }
     }
+}
+
+priv fn type_into(window: u64, text: str) needs { Gate, desktop.Input } fails { desktop.Error } {
+    check_text(text)?
     let total = text.char_count()
+    if total > KEY_TEXT_MAX { fail .Invalid("`keyboard type` takes at most $KEY_TEXT_MAX characters a call, so nothing was typed; use `keyboard insert`, or type it in parts") }
     let typed: u64 = 0
     let patience = PATIENCE_MS
-    let by_keys = text.clone()
-    if total > SHORT_TEXT || astral {
-        let (body, keys_at_end) = split_keys_at_end(text)
-        let committing = true
-        let refused = ""
-        for part in chunks(body, COMMIT_CHUNK) {
-            if committing {
-                try { patience -= admit_part(window, patience, typed)?; committing = desktop.Input.commit_text(part)? } catch { e => fail with_progress(e, typed, total) }
-            }
-            if committing { typed += part.char_count() } else { refused.push(part) }
-        }
-        refused.push(keys_at_end)
-        by_keys = refused
-    }
-    if by_keys.char_count() > KEY_TEXT_MAX {
-        if typed > 0 { fail with_progress(.Refused("window $window stopped taking text"), typed, total) }
-        fail .Invalid("window $window has no text field that takes text in one piece, so type at most $KEY_TEXT_MAX characters at a time")
-    }
-    for part in chunks(by_keys, KEY_CHUNK) {
-        try { patience -= admit_part(window, patience, typed)?; desktop.Input.type_text(part)? } catch { e => fail with_progress(e, typed, total) }
+    for part in chunks(text, KEY_CHUNK) {
+        try { patience -= admit_part(window, patience, typed)?; desktop.Input.type_text(part)? } catch { e => fail with_progress(e, "typed", typed, total) }
         typed += part.char_count()
     }
 }
 
-priv fn admit_part(window: u64, patience_ms: u64, typed: u64) -> u64 needs { Gate } fails { desktop.Error } {
-    let outcome = if typed == 0 { "nothing was done" } else { "the typing stopped" }
+priv fn insert_into(window: u64, text: str) needs { Gate, desktop.Input } fails { desktop.Error } {
+    check_text(text)?
+    let total = text.char_count()
+    let inserted: u64 = 0
+    let patience = PATIENCE_MS
+    for part in chunks(text, INSERT_CHUNK) {
+        try {
+            patience -= admit_part(window, patience, inserted)?
+            if !desktop.Input.commit_text(part)? {
+                let why = "window $window has no focused text field that takes inserted text, or an input method such as fcitx or IBus is running"
+                fail desktop.Error.Refused(if inserted == 0 { "$why, so nothing was inserted; use `keyboard type`" } else { why })
+            }
+        } catch { e => fail with_progress(e, "inserted", inserted, total) }
+        inserted += part.char_count()
+    }
+}
+
+priv fn admit_part(window: u64, patience_ms: u64, done: u64) -> u64 needs { Gate } fails { desktop.Error } {
+    let outcome = if done == 0 { "nothing was done" } else { "the text stopped part way" }
     Gate.admit_typing(window, patience_ms)? ?? fail .Blocked("waited 10 seconds, but someone kept using the mouse or keyboard, so $outcome; try again")
 }
 
-priv fn split_keys_at_end(text: str) -> (str, str) {
-    let body = ""
-    let keys = ""
-    for c in text.chars() {
-        if c == '\n' || c == '\t' { std.text.push_char(mut keys, c); continue }
-        body.push(keys)
-        keys = ""
-        std.text.push_char(mut body, c)
-    }
-    (body, keys)
-}
-
-priv fn with_progress(e: desktop.Error, typed: u64, total: u64) -> desktop.Error {
-    if typed == 0 { return e.clone() }
-    let note = "; typed $typed of $total characters before that"
+priv fn with_progress(e: desktop.Error, verb: str, done: u64, total: u64) -> desktop.Error {
+    if done == 0 { return e.clone() }
+    let note = "; $verb $done of $total characters before that"
     match e {
         .Unavailable(m) => .Unavailable("$m$note")
         .Refused(m) => .Refused("$m$note")
@@ -210,6 +201,7 @@ priv fn with_progress(e: desktop.Error, typed: u64, total: u64) -> desktop.Error
         .Blocked(m) => .Blocked("$m$note")
     }
 }
+
 priv fn press_in(window: u64, keys: str) needs { Gate, desktop.Input } fails { desktop.Error } {
     let _ = Gate.admit(.Input, window)?
     desktop.Input.press(keys)?

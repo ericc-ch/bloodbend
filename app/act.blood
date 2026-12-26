@@ -34,6 +34,7 @@ pub fn Step.describe(s: Step, known: Outlines) -> str {
         .FocusControl { r#ref } => "focus ${known.describe(r#ref)}"
         .FillControl { r#ref, text } => "fill ${known.describe(r#ref)} with ${text.char_count()} characters"
         .TypeText { window, text } => "type ${text.char_count()} characters in window $window"
+        .InsertText { window, text } => "insert ${text.char_count()} characters in window $window"
         .PressKeys { window, keys } => "press ${if keys.contains("+") || keys.len() > 1 { keys } else { "one character" }} in window $window"
         .ScrollMouse { window, x, y, down, right } => "scroll $down down and $right right at $x,$y in window $window"
         .DragMouse { window, from, to } => "drag ${from.x},${from.y} to ${to.x},${to.y} in window $window"
@@ -74,14 +75,28 @@ priv fn perform(step: Step, paths: Paths, state: State) -> Done needs { desktop.
         .MoveMouse { window, x, y } => { guard.Hands.hover(window, desktop.Point { x, y })?; "moved the mouse to $x,$y" }
         .TypeText { window, text } => {
             guard.Hands.type_text(window, text)?
-            let n = text.char_count()
-            "typed $n character${if n == 1 { "" } else { "s" }}"
+            let warning = if past_bmp(text) { "; Chromium and Electron apps corrupt emoji and other characters above U+FFFF, so use `keyboard insert` there" } else { "" }
+            "typed ${counted(text)}$warning"
         }
+        .InsertText { window, text } => { guard.Hands.insert_text(window, text)?; "inserted ${counted(text)}" }
         .PressKeys { window, keys } => { guard.Hands.press(window, keys)?; "pressed $keys" }
         .ScrollMouse { window, x, y, down, right } => { guard.Hands.scroll(window, desktop.Point { x, y }, down, right)?; "scrolled" }
         .DragMouse { window, from, to } => { guard.Hands.drag(window, from, to)?; "dragged to ${to.x},${to.y}" }
     }
     Done { text, window: opened, changes: .None }
+}
+
+priv fn past_bmp(text: str) -> bool {
+    for c in text.chars() {
+        let code: u32 = c
+        if code > 0xFFFF { return true }
+    }
+    false
+}
+
+priv fn counted(text: str) -> str {
+    let n = text.char_count()
+    "$n character${if n == 1 { "" } else { "s" }}"
 }
 
 priv fn same_control(r: Ref) -> Ref needs { desktop.Tree } fails { desktop.Error } {

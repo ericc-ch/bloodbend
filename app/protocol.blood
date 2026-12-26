@@ -32,6 +32,7 @@ pub enum Step {
     ScrollMouse { window: u64, x: i32, y: i32, down: i32 = 0, right: i32 = 0 }
     DragMouse { window: u64, from: desktop.Point, to: desktop.Point }
     TypeText { window: u64, text: str }
+    InsertText { window: u64, text: str }
     PressKeys { window: u64, keys: str }
 }
 

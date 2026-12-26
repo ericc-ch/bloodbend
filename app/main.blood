@@ -173,6 +173,7 @@ priv fn run(cmd: Cmd) -> u8 needs { fds.Fds, std.sys.Clock, std.sys.Env, std.sys
             .Mouse(c) => mouse(c)?
             .Keyboard(c) => match c {
                 .Type { window, text, acting } => send_step(.TypeText { window, text: text.clone() }, acting)?
+                .Insert { window, text, acting } => send_step(.InsertText { window, text: text.clone() }, acting)?
                 .Press { window, keys, acting } => send_step(.PressKeys { window, keys: keys.clone() }, acting)?
             }
             .Screen(c) => screen(c)?

@@ -22,14 +22,14 @@ Each does one thing, takes named values, and fails when it can't do what it was 
 | `window` | `list`, `read`, `read-changes`, `wait-for-text`, `wait-for-text-gone`, `screenshot`, `focus`, `close` | in the background, apart from `focus` |
 | `control` | `click`, `fill`, `focus`, by the refs that `window read` prints | in the background, apart from `focus` |
 | `mouse` | `click`, `move`, `scroll`, `drag` | in the focused window, with your mouse |
-| `keyboard` | `type`, `press` | in the focused window, with your keyboard |
+| `keyboard` | `type`, `insert`, `press` | in the focused window, with your keyboard |
 | `screen` | `screenshot`, `read-changes`, `wait-until-still` | on the focused monitor |
 | | `execute`, `launch`, `notify-user`, `status` | |
 | for you | `stop`, `resume`, `daemon start [--background]`, `daemon stop` | |
 
 `window read` is the cheapest way to look. When an app doesn't describe itself, use `screen screenshot`.
 
-`keyboard type` puts long text and emoji into a text field in one piece, over the compositor's input method protocol, and types the rest key by key. `keyboard type --help` says what differs.
+`keyboard type` presses a key for each character. `keyboard insert` puts text into the focused text field in one piece, as a paste does, over the compositor's input method protocol.
 
 Commands that act take `--show-changes`, which waits until the screen is still, then saves a picture of each part that looks different. Every command except those for you takes `--json`.
 

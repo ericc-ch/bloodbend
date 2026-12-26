@@ -75,6 +75,7 @@ pub enum Cmd {
       tools.mouse.scroll({ window: number, x: number, y: number, down?: number, right?: number }): Promise<Done>
       tools.mouse.drag({ window: number, from: Point, to: Point }): Promise<Done>
       tools.keyboard.type({ window: number, text: string }): Promise<Done>
+      tools.keyboard.insert({ window: number, text: string }): Promise<Done>
       tools.keyboard.press({ window: number, keys: string }): Promise<Done>
       tools.screen.screenshot({ region?: Rect, save_to?: string }): Promise<{ id: string | null, monitor: string, path: string, w: number, h: number }>
       tools.screen.read_changes({ since: string }): Promise<{ id: string, changes: Change[] }>
@@ -111,7 +112,7 @@ pub enum Cmd {
     Control(ControlCmd)
     @cli.Command(help: "The user's mouse: click, move, scroll and drag at a position")
     Mouse(MouseCmd)
-    @cli.Command(help: "The user's keyboard: type text and press keys")
+    @cli.Command(help: "The user's keyboard: type or insert text and press keys")
     Keyboard(KeyboardCmd)
     @cli.Command(help: "Pictures of the screen, for apps that `window read` can't describe")
     Screen(ScreenCmd)
@@ -406,16 +407,14 @@ pub enum MouseCmd {
 @derive(cli.Command)
 pub enum KeyboardCmd {
     @cli.Command(help: """
-    Type text where the window's text cursor is
+    Type text with key presses, where the window's text cursor is
 
-    It adds to what is there. A line break presses Enter, which may send a message. A tab presses Tab,
-    which in forms and web pages moves to the next field.
+    One key for each character, at most 10000 in a call, added to what is there. A line break presses
+    Enter, which may send a message. A tab presses Tab, which in forms and web pages moves to the next
+    field. Chromium and Electron apps turn emoji and other characters above U+FFFF into other characters.
 
-    Text over 200 characters, or with emoji or other characters above U+FFFF, goes into a text field in one
-    piece, as a paste would: line breaks and tabs are inserted and press nothing, except those at the very
-    end. Where that isn't possible, as in some apps or while an input method such as fcitx or IBus runs, it
-    is typed key by key, at most 10000 characters in a call, and Chromium and Electron apps turn characters
-    above U+FFFF into other characters.
+    For long text, for those characters in those apps, or for line breaks that must not press Enter, use
+    `keyboard insert`.
 
     A `-` is typed as it is; text isn't read from standard input. An error after some of the text was typed
     says how much.
@@ -426,6 +425,24 @@ pub enum KeyboardCmd {
     Type {
         @cli.Command(help: "The window you mean. Fails if it doesn't have the focus", value_name: "ID") window: u64
         @cli.Command(help: "What to type", value_name: "TEXT") text: str
+        acting: Acting
+    }
+    @cli.Command(help: """
+    Put text into the focused text field in one piece, as a paste does
+
+    Line breaks and tabs are inserted, also those at the end. No key is pressed: pages see no keydown, and
+    nothing presses Enter or Tab, though a terminal still runs each line. Every character arrives, emoji
+    included, however long the text is. The clipboard isn't touched.
+
+    Fails, with nothing done, when the window has no text field that takes it, or while an input method such
+    as fcitx or IBus runs. Then use `keyboard type`, which presses keys.
+
+    Example:
+      bloodbend keyboard insert --window 12 --text "Dear Zoe,"
+    """)
+    Insert {
+        @cli.Command(help: "The window you mean. Fails if it doesn't have the focus", value_name: "ID") window: u64
+        @cli.Command(help: "What to insert", value_name: "TEXT") text: str
         acting: Acting
     }
     @cli.Command(help: """
