@@ -30,7 +30,7 @@
       sanitized = bloodbend.overrideAttrs {
         pname = "bloodbend-asan";
         preBuildPhases = [ ];
-        buildPhase = "blood build bloodbend.main --asan -o bloodbend";
+        buildPhase = "blood build bloodbend.main --dev --asan -o bloodbend";
       };
       desktopWith =
         bloodbend:
