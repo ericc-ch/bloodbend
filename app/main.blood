@@ -1,6 +1,6 @@
 namespace bloodbend
 
-const VERSION: str = "0.6.0"
+const VERSION: str = "0.7.0"
 const SYSTEM_BUS: str = "/run/dbus/system_bus_socket"
 
 priv fn numbers(text: str, count: u64, wanted: str) -> Vec<i32> fails { desktop.Error } {
@@ -145,7 +145,7 @@ priv fn run(cmd: Cmd) -> u8 needs { fds.Fds, std.sys.Clock, std.sys.Env, std.sys
                 .Press { window, keys, acting } => send_step(.PressKeys { window, keys: keys.clone() }, acting)?
             }
             .Screen(c) => screen(c)?
-            .Launch { command, acting } => send_step(.Launch { command: command.clone() }, acting)?
+            .Launch { command, background, acting } => send_step(.Launch { command: command.clone(), background }, acting)?
             .Execute { code, file, timeout_ms, json } => {
                 let program = match (code, file) {
                     (.Some(c), .None) => c.clone()

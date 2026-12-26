@@ -1,8 +1,9 @@
 namespace bloodbend
 
-const LAUNCH_TRIES: u64 = 100
-const LAUNCH_STEP_MS: i64 = 100
-const OTHERS_TRIES: u64 = 15
+const LAUNCH_MS: u64 = 10_000
+const LAUNCH_STEP_MS: i64 = 10
+const OTHERS_MS: u64 = 1500
+const NOT_FOUND: i64 = 0
 const PRESS_MS: i64 = 300
 
 pub fn act(step: Step, show_changes: bool, paths: Paths, state: State) -> Done needs { desktop.Screen, desktop.Tree, desktop.Windows, guard.Hands, std.Log, std.sys.Clock, std.sys.Fs } fails { desktop.Error, image.Error, std.sys.IoError } {
@@ -20,7 +21,7 @@ pub fn act(step: Step, show_changes: bool, paths: Paths, state: State) -> Done n
 pub fn Step.describe(s: Step, known: Outlines) -> str {
     match s {
         .FocusWindow { window } => "focus window $window"
-        .Launch { command } => "launch ${if command.is_empty() { "nothing" } else { command[0] }}"
+        .Launch { command, background } => "launch ${if command.is_empty() { "nothing" } else { command[0] }}${if background { " in the background" } else { "" }}"
         .CloseWindow { window } => "close window $window"
         .ClickControl { r#ref } => "click ${known.describe(r#ref)}"
         .ClickMouse { window, x, y, button, count, holding } => "${button.name()} click x$count at $x,$y in window $window${if holding.is_empty() { "" } else { " holding $holding" }}"
@@ -38,10 +39,11 @@ priv fn perform(step: Step, paths: Paths, state: State) -> Done needs { desktop.
     let opened: Option<u64> = .None
     let text = match step {
         .FocusWindow { window } => { guard.Hands.focus(window)?; "focused window $window" }
-        .Launch { command } => {
-            let w = launch(command, paths)?
+        .Launch { command, background } => {
+            let Launched { window: w, had_focus } = launch(command, paths)?
             opened = .Some(w.id)
-            "opened window ${w.id} (${w.app_id})"
+            if background { guard.Hands.hide(w.id, had_focus)? }
+            "opened window ${w.id} (${w.app_id})${if background { " in the background" } else { "" }}"
         }
         .CloseWindow { window } => { guard.Hands.close(window)?; "asked window $window to close" }
         .ClickControl { r#ref } => {
@@ -76,29 +78,40 @@ priv fn same_control(r: Ref) -> Ref needs { desktop.Tree } fails { desktop.Error
     r.clone()
 }
 
-priv fn launch(command: Vec<str>, paths: Paths) -> desktop.Window needs { desktop.Windows, guard.Hands, std.sys.Clock, std.sys.Fs } fails { desktop.Error } {
+priv struct Launched { window: desktop.Window, had_focus: Option<u64> }
+
+priv fn launch(command: Vec<str>, paths: Paths) -> Launched needs { desktop.Windows, guard.Hands, std.sys.Clock, std.sys.Fs } fails { desktop.Error } {
     if command.is_empty() { fail .Invalid("launch needs a command") }
-    let before = desktop.Windows.list()?.map { w => w.id }
+    let open = desktop.Windows.list()?
+    let before = open.map { w => w.id }
     let note = "${paths.root}/launched"
     std.sys.write_text(note, "") catch { std.sys.IoError { kind, .. } => fail .Unavailable("$note: $kind") }
-    let shell: Vec<str> = ["sh", "-c", "echo $$$$ > \"$$0\"; exec \"$$@\"", note.clone()]
+    let shell: Vec<str> = ["sh", "-c", "command -v \"$$1\" > /dev/null || { echo $NOT_FOUND > \"$$0\"; exit; }; echo $$$$ > \"$$0\"; exec \"$$@\"", note.clone()]
     for word in command { shell.push(word.clone()) }
     guard.Hands.launch(shell)?
+    let had_focus = focused_in(open)
     let others: Vec<desktop.Window> = []
-    let left = LAUNCH_TRIES
-    while left > 0 {
-        let new = desktop.Windows.list()?.filter { w => !before.contains(w.id) }
+    let deadline = now_ms() + LAUNCH_MS
+    while now_ms() < deadline {
+        let all = desktop.Windows.list()?
+        let new = all.filter { w => !before.contains(w.id) }
+        if !new.any({ w => w.focused }) { had_focus = focused_in(all) }
         if number_in(note) is .Some(program) {
-            for w in new { if w.pid is .Some(pid) && descends(pid.to_i64(), program) { return w.clone() } }
+            if program == NOT_FOUND { fail .Refused("there is no program ${command[0]}") }
+            for w in new { if w.pid is .Some(pid) && descends(pid.to_i64(), program) { return Launched { window: w.clone(), had_focus } } }
         }
-        if others.is_empty() && !new.is_empty() { left = std.num.min(left, OTHERS_TRIES) }
+        if others.is_empty() && !new.is_empty() { deadline = std.num.min(deadline, now_ms() + OTHERS_MS) }
         others = move new
-        left -= 1
         std.sys.Clock.sleep(std.time.millis(LAUNCH_STEP_MS))
     }
     if others.is_empty() { fail .Refused("started ${command[0]}, but no window opened in 10 seconds; it may have used a window that was already open") }
     let list = std.text.join(others.map { w => "${w.id} ${w.app_id} ${std.json.encode(w.title)}" }, ", ")
     fail .Refused("started ${command[0]}, but can't tell which window it opened, probably because the app was already running. New windows: $list")
+}
+
+priv fn focused_in(windows: Vec<desktop.Window>) -> Option<u64> {
+    for w in windows { if w.focused { return .Some(w.id) } }
+    .None
 }
 
 priv fn number_in(path: str) -> Option<i64> needs { std.sys.Fs } {

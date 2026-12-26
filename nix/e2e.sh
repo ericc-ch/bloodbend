@@ -73,7 +73,15 @@ does window focus --window "$calc"
 does control click --ref "$(ref "$page" "Save me")"
 does window wait-for-text --window "$page" --text pressed
 has "Chromium needs no flag, and keeps to the background" "$calc org.gnome.Calculator" sh -c "bloodbend window list | grep focused"
+
+hidden=$(b launch --background -- zenity --entry --title=Quiet --text=x | grep -o 'window [0-9]*' | cut -d' ' -f2)
+has "a background launch keeps the focus where it was" "$calc org.gnome.Calculator" sh -c "bloodbend window list | grep focused"
+has "its window is hidden" "hidden" sh -c "bloodbend window list | grep '^$hidden '"
+does window wait-for-text --window "$hidden" --text Cancel
+does window close --window "$hidden"
+has "a program can launch in the background" "$calc" b execute --code "const { window } = await tools.launch({ command: ['zenity', '--info', '--text=hi'], background: true }); await tools.window.close({ window }); return (await tools.window.list()).find(w => w.focused).id"
 does window focus --window "$page"
+no "a program that does not exist" "there is no program nothing-here" b launch -- nothing-here
 no "launch only vouches for its own window" "can't tell which window" b launch -- chromium --user-data-dir="$work/chromium" --ozone-platform=wayland --new-window about:blank
 does window close --window "$(b window list | grep about:blank | cut -d' ' -f1)"
 does window focus --window "$page"

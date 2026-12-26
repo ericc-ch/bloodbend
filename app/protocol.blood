@@ -20,7 +20,7 @@ pub enum Request {
 @derive(Eq, Show, std.Json)
 @std.Json(tag: "do", rename_all: "snake_case", deny_unknown_fields)
 pub enum Step {
-    Launch { command: Vec<str> }
+    Launch { command: Vec<str>, background: bool = false }
     FocusWindow { window: u64 }
     CloseWindow { window: u64 }
     ClickControl { r#ref: str }

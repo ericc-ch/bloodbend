@@ -28,7 +28,8 @@ HOW TO WORK
   2. Act: do the steps you're sure of, then wait for a text that proves they worked.
   3. Check what changed before you decide the next steps. Never guess a ref or a position.
 
-BACKGROUND: window (except focus), control click and control fill don't disturb the user. Prefer them.
+BACKGROUND: window (except focus), control click, control fill and launch --background don't disturb
+  the user. Prefer them.
 FOREGROUND: mouse, keyboard and control focus use the user's own. Run `window focus` first.
 POSITIONS are pixels from the top left of the focused monitor.
 
@@ -73,7 +74,7 @@ pub enum Cmd {
       tools.screen.screenshot({ region?: Rect, save_to?: string }): Promise<{ id: string | null, monitor: string, path: string, w: number, h: number }>
       tools.screen.read_changes({ since: string }): Promise<{ id: string, changes: Change[] }>
       tools.screen.wait_until_still({ timeout_ms?: number }): Promise<string>
-      tools.launch({ command: string[] }): Promise<Done>   // window is the new window's id
+      tools.launch({ command: string[], background?: boolean }): Promise<Done>   // window is the new window's id
       tools.notify_user({ message: string }): Promise<string>
       tools.status(): Promise<{ pid: number, compositor: string, output: object, locked: boolean, stopped: boolean }>
 
@@ -112,13 +113,19 @@ pub enum Cmd {
     @cli.Command(help: """
     Start a program and wait for its window
 
-    Prints the new window's id. The window opens in front of the user. Fails when no window opens in
-    10 seconds, or when the app was already running, and then lists the windows that did open.
+    Prints the new window's id. The window opens in front of the user, unless you add --background.
+    Fails when no window opens in 10 seconds, or when the app was already running, and then lists the
+    windows that did open.
 
-    Example:
+    Examples:
       bloodbend launch -- gnome-calculator --mode=basic
+      bloodbend launch --background -- gnome-calculator --mode=basic
     """)
-    Launch { @cli.Command(positional: true, help: "The program and its arguments, after --", trailing_var_arg: true) command: Vec<str>, acting: Acting }
+    Launch {
+        @cli.Command(positional: true, help: "The program and its arguments, after --", trailing_var_arg: true) command: Vec<str>
+        @cli.Command(help: "Move the window to a hidden workspace as soon as it opens, and give the focus back. Windows the program opens later still come to the front") background: bool
+        acting: Acting
+    }
     @cli.Command(help: """
     Send the user a desktop notification
 

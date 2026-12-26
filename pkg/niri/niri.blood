@@ -38,8 +38,8 @@ priv struct VersionReply { @std.Json(rename: "Version") version: str }
 priv struct WindowsReply { @std.Json(rename: "Windows") windows: Vec<RawWindow> }
 @derive(std.Json)
 priv struct WorkspacesReply { @std.Json(rename: "Workspaces") workspaces: Vec<RawWorkspace> }
-@derive(Copy, std.Json)
-priv struct RawWorkspace { id: u64, is_active: bool }
+@derive(std.Json)
+priv struct RawWorkspace { id: u64, idx: u32, output: Option<str>, is_active: bool }
 @derive(std.Json)
 priv struct OutputReply { @std.Json(rename: "FocusedOutput") output: Option<RawOutput> }
 @derive(std.Json)
@@ -98,8 +98,23 @@ pub layer Windows.Niri: desktop.Windows needs { Ipc } {
         desktop.Rect { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }
     }
     fn focus(id: u64) fails { desktop.Error } { act("{\"FocusWindow\":{\"id\":$id}}")? }
+    fn hide(id: u64) fails { desktop.Error } {
+        let empty = last_workspace(id)?
+        act("{\"MoveWindowToWorkspace\":{\"window_id\":$id,\"reference\":{\"Id\":$empty},\"focus\":false}}")?
+    }
     fn close(id: u64) fails { desktop.Error } { act("{\"CloseWindow\":{\"id\":$id}}")? }
     fn launch(command: Vec<str>) fails { desktop.Error } { act("{\"Spawn\":{\"command\":${std.json.encode(command)}}}")? }
+}
+
+priv fn last_workspace(window: u64) -> u64 needs { Ipc } fails { desktop.Error } {
+    let r: WindowsReply = query("\"Windows\"")?
+    let at = (r.windows.find({ w => w.id == window }) ?? fail .Refused("there is no window $window")).workspace_id
+    let all: WorkspacesReply = query("\"Workspaces\"")?
+    let on = at ?? fail .Refused("window $window is on no workspace")
+    let here = all.workspaces.find({ w => w.id == on }) ?? fail .Refused("window $window is on no workspace")
+    let last = here.clone()
+    for w in all.workspaces { if w.output == here.output && w.idx > last.idx { last = w.clone() } }
+    last.id
 }
 
 priv fn act(action: str) needs { Ipc } fails { desktop.Error } {
