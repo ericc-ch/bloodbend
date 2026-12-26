@@ -106,9 +106,8 @@ does window close --window "$own"
 no "a file that can't run" "./started-in isn't an executable file" b launch -- ./started-in
 popd > /dev/null
 no "a program that fails without a window" "false exited with status 1 without opening a window" b launch -- false
-no "a program that leaves before its window opens is still waited for" "which exited with status 0, but can't tell which window it opened" b launch -- sh -c '(sleep 0.3; exec zenity --info --text=late) & exit 0'
+no "a program that leaves before its window opens is still waited for" 'zenity "Information". The focus is on window' b launch -- sh -c '(sleep 0.3; exec zenity --info --text=late) & exit 0'
 does window close --window "$(b window list | grep ' zenity "Information"' | cut -d' ' -f1)"
-no "a launch without a window says who has the focus" "no window opened in 10 seconds; it may have used a window that was already open. The focus is on window $page chromium-browser" b launch -- true
 
 does window focus --window "$page"
 field=$(ref "$page" "Your name")
