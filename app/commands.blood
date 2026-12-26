@@ -13,20 +13,24 @@ functions, so you act, wait and check in one call, and get back only what you re
   bloodbend execute --file - <<'JS'
   await tools.control.fill({ ref: "e1-8", text: "Zoe" });
   await tools.control.click({ ref: "e1-7" });
-  await tools.window.wait_for_text({ window: 12, text: "Saved" });
-  return await tools.window.read({ window: 12, containing: "Saved" });
+  await tools.window.wait_for_text({ window: "niri:12", text: "Saved" });
+  return await tools.window.read({ window: "niri:12", containing: "Saved" });
   JS
+
+COMPOSITORS: every window is in one, and its id says which: niri:12. niri is the one the user sees. Start
+  your own with `compositor start`: nobody sees it, and it has its own screen, mouse, keyboard and focus, so
+  nothing you do there disturbs the user. The same commands work in every compositor.
 
 HOW TO WORK
   1. Look: `window list`, then `window read`. It gives each control a ref, such as e1-7.
   2. Act: do the steps you're sure of, then wait for a text that proves they worked.
   3. Look again before you decide the next steps. Never guess a ref or a position.
 
-BACKGROUND: window (except focus and close), control click, control fill and launch --background don't disturb
-  the user. Prefer them. Only `window screenshot` replaces their clipboard.
-FOREGROUND: mouse, keyboard and control focus use the user's own. Run `window focus` first.
-  Nothing waits for the user to be idle: if they use them too, their input and yours mix.
-POSITIONS are pixels from the top left of the focused monitor.
+BACKGROUND: window (except focus and close), control click, control fill and launch --background leave the
+  focus alone. On niri, prefer them. Only `window screenshot` replaces the user's clipboard there.
+FOREGROUND: mouse, keyboard and control focus need the window in front. Run `window focus` first.
+  On niri they are the user's own, and nothing waits for the user to be idle: their input and yours mix.
+POSITIONS are pixels from the top left of the compositor's screen, on niri of the focused monitor.
 
 RULES
   Ask the user before anything that sends, pays, deletes or accepts terms.
@@ -44,45 +48,49 @@ pub enum Cmd {
     a JSON form, as for JSON.stringify: a BigInt, Map, Set, function or Promise is an error.
     Variables don't outlive the program. Window ids and refs do. Refs end when the daemon
     restarts.
-    All programs share one mouse, keyboard and focus, so two that use them at once garble each other.
+    A compositor has one mouse, keyboard and focus, so two programs that use them at once garble each other.
 
     It's plain JavaScript. There are no files, network, timers or imports, only `tools`:
 
       type Rect = { x: number, y: number, w: number, h: number }
       type Point = { x: number, y: number }
-      type Window = { id: number, app_id: string, title: string, pid: number | null,
+      type Window = { id: string, app_id: string, title: string, pid: number | null,
         workspace: number | null, focused: boolean, floating: boolean, visible: boolean }
-      type Done = { text: string, window: number | null }
+      type Done = { text: string, window: string | null }
+      type Compositor = { name: string, version: string, w: number, h: number, started_by_bloodbend: boolean, gone: string | null }
 
+      tools.compositor.list(): Promise<Compositor[]>
+      tools.compositor.start({ name: string, type: "wland", size: { w: number, h: number } }): Promise<string>
+      tools.compositor.stop({ name: string }): Promise<string>
       tools.window.list(): Promise<Window[]>
-      tools.window.read({ window: number, containing?: string, only_controls?: boolean }): Promise<string>
-      tools.window.wait_for_text({ window: number, text: string, timeout_ms?: number }): Promise<string>
-      tools.window.wait_for_text_gone({ window: number, text: string, timeout_ms?: number }): Promise<string>
-      tools.window.screenshot({ window: number, save_to?: string }): Promise<{ path: string, w: number, h: number }>
-      tools.window.focus({ window: number }): Promise<Done>
-      tools.window.close({ window: number }): Promise<Done>
+      tools.window.read({ window: string, containing?: string, only_controls?: boolean }): Promise<string>
+      tools.window.wait_for_text({ window: string, text: string, timeout_ms?: number }): Promise<string>
+      tools.window.wait_for_text_gone({ window: string, text: string, timeout_ms?: number }): Promise<string>
+      tools.window.screenshot({ window: string, save_to?: string }): Promise<{ path: string, w: number, h: number }>
+      tools.window.focus({ window: string }): Promise<Done>
+      tools.window.close({ window: string }): Promise<Done>
       tools.control.read({ ref: string }): Promise<{ ref: string, role: string, name: string, text: string, states: string[] }>
       tools.control.click({ ref: string }): Promise<Done>
       tools.control.fill({ ref: string, text: string }): Promise<Done>
       tools.control.focus({ ref: string }): Promise<Done>
-      tools.mouse.click({ window: number, x: number, y: number, button?: "left" | "right" | "middle", count?: 1 | 2 | 3, holding?: string, instant?: boolean }): Promise<Done>
-      tools.mouse.move({ window: number, x: number, y: number, instant?: boolean }): Promise<Done>
-      tools.mouse.scroll({ window: number, x: number, y: number, down?: number, right?: number, instant?: boolean }): Promise<Done>
-      tools.mouse.drag({ window: number, from: Point, to: Point, instant?: boolean }): Promise<Done>
-      tools.keyboard.type({ window: number, text: string, instant?: boolean }): Promise<Done>
-      tools.keyboard.insert({ window: number, text: string }): Promise<Done>
-      tools.keyboard.press({ window: number, keys: string, instant?: boolean }): Promise<Done>
-      tools.screen.screenshot({ region?: Rect, save_to?: string }): Promise<{ monitor: string, path: string, w: number, h: number }>
-      tools.launch({ command: string[], background?: boolean }): Promise<Done>   // window is the new one's id. Your directory, the desktop's environment
+      tools.mouse.click({ window: string, x: number, y: number, button?: "left" | "right" | "middle", count?: 1 | 2 | 3, holding?: string, instant?: boolean }): Promise<Done>
+      tools.mouse.move({ window: string, x: number, y: number, instant?: boolean }): Promise<Done>
+      tools.mouse.scroll({ window: string, x: number, y: number, down?: number, right?: number, instant?: boolean }): Promise<Done>
+      tools.mouse.drag({ window: string, from: Point, to: Point, instant?: boolean }): Promise<Done>
+      tools.keyboard.type({ window: string, text: string, instant?: boolean }): Promise<Done>
+      tools.keyboard.insert({ window: string, text: string }): Promise<Done>
+      tools.keyboard.press({ window: string, keys: string, instant?: boolean }): Promise<Done>
+      tools.screen.screenshot({ compositor: string, region?: Rect, save_to?: string }): Promise<{ monitor: string, path: string, w: number, h: number }>
+      tools.launch({ compositor: string, command: string[], background?: boolean }): Promise<Done>   // window is the new one's id. Your directory, the compositor's environment
       tools.notify_user({ message: string }): Promise<string>
       tools.sleep({ ms: number }): Promise<void>   // at most 60000. When there is no text to wait for: sleep, then look
-      tools.status(): Promise<{ pid: number, version: string, compositor: string, output: object, locked: boolean, stopped: boolean }>
+      tools.status(): Promise<{ pid: number, version: string, compositors: Compositor[], locked: boolean, stopped: boolean }>
 
     Each command's own --help says what it does.
 
     Example:
       bloodbend execute --file - <<'JS'
-      const { window } = await tools.launch({ command: ["gnome-calculator"] });
+      const { window } = await tools.launch({ compositor: "niri", command: ["gnome-calculator"] });
       await tools.window.wait_for_text({ window, text: "Undo" });
       await tools.keyboard.type({ window, text: "6*7" });
       // Refs are in the text of a read.
@@ -98,35 +106,39 @@ pub enum Cmd {
         @cli.Command(help: "Stop the program after this many milliseconds. A tool that is running finishes first", value_name: "MS", default: "60000") timeout_ms: u64
         @cli.Command(help: "Print JSON: { logs, value, error }") json: bool
     }
+    @cli.Command(help: "Where windows are: list compositors, and start and stop your own")
+    Compositor(CompositorCmd)
     @cli.Command(help: "Windows: list, read, wait for, focus and close them")
     Window(WindowCmd)
     @cli.Command(help: "Buttons, fields and other controls, by the ref that `window read` gives them")
     Control(ControlCmd)
-    @cli.Command(help: "The user's mouse: click, move, scroll and drag at a position")
+    @cli.Command(help: "A compositor's mouse: click, move, scroll and drag at a position")
     Mouse(MouseCmd)
-    @cli.Command(help: "The user's keyboard: type or insert text and press keys")
+    @cli.Command(help: "A compositor's keyboard: type or insert text and press keys")
     Keyboard(KeyboardCmd)
     @cli.Command(help: "Pictures of the screen, for apps that `window read` can't describe")
     Screen(ScreenCmd)
     @cli.Command(help: """
     Start a program and wait for its window
 
-    Prints the new window's id. The window opens in front of the user with the focus, unless you add
-    --background. The program starts in your working directory, so relative paths work, but it gets the
-    desktop's environment, not yours.
+    Prints the new window's id. The window opens in front with the focus, unless you add --background. The
+    program starts in your working directory, so relative paths work, but it gets the compositor's
+    environment, not yours. It uses the user's files, settings and logins in every compositor.
 
     Fails when the program can't run, when it exits with an error before it opens a window, or when no
     window opens in 10 seconds. An app that was already running may open a window that can't be told
-    apart, or use an old one. The error then says which windows are new and which has the focus.
+    apart, use an old one, or open it in the compositor where it runs, as browsers and many GNOME apps do.
+    The error then says which windows are new here and which has the focus.
     An X11 app's window can't be matched to its program, so the only new X11 window is taken to be it.
 
     Examples:
-      bloodbend launch -- gnome-calculator --mode=basic
-      bloodbend launch --background -- gnome-calculator --mode=basic
+      bloodbend launch --compositor niri -- gnome-calculator --mode=basic
+      bloodbend launch --compositor niri --background -- gnome-calculator --mode=basic
     """)
     Launch {
         @cli.Command(positional: true, help: "The program and its arguments, after --", trailing_var_arg: true) command: Vec<str>
-        @cli.Command(help: "Move the window to a hidden workspace as soon as it opens, and give the focus back. Windows the program opens later still come to the front") background: bool
+        @cli.Command(help: "Where to open it: a name from `bloodbend compositor list`", value_name: "NAME") compositor: str
+        @cli.Command(help: "Hide the window as soon as it opens, on another workspace or behind the others, and give the focus back. Windows the program opens later still come to the front") background: bool
         acting: Acting
     }
     @cli.Command(help: """
@@ -145,11 +157,11 @@ pub enum Cmd {
     @cli.Command(help: """
     Show whether bloodbend works right now
 
-    Prints the daemon's process id and version, the compositor, the focused monitor and its size, whether the
-    screen is locked, and whether the user pressed stop. In both cases nothing can act or read a
-    window, but `window list`, `screen screenshot` and `status` still work.
+    Prints the daemon's process id and version, whether the user's screen is locked, whether the user pressed
+    stop, and the compositors. While locked, nothing can act or read a window on niri. After a stop, nothing
+    can anywhere. `window list`, `screen screenshot` and `status` still work.
     """)
-    Status { @cli.Command(help: "Print JSON: { pid, version, compositor, output, locked, stopped }") json: bool }
+    Status { @cli.Command(help: "Print JSON: { pid, version, compositors, locked, stopped }") json: bool }
     @cli.Command(help: """
     For the user: stop every agent at once, until `resume`
 
@@ -176,9 +188,56 @@ pub enum DaemonCmd {
     @cli.Command(help: """
     Stop the daemon
 
-    No command works until it starts again. To stop only the agents, use `bloodbend stop`.
+    No command works until it starts again. The compositors it started end, with their apps. To stop only the
+    agents, use `bloodbend stop`.
     """)
     Stop
+}
+
+@derive(cli.Command)
+pub enum CompositorCmd {
+    @cli.Command(help: """
+    List the compositors
+
+    Prints a line for each: NAME: VERSION WIDTHxHEIGHT, and whether bloodbend started it or found it there
+      niri: niri 26.04 1920x1080 attached
+      work: wland 0.1.0 1600x1000 started by bloodbend
+
+    One that ended by itself stays in the list as gone, with the reason, until you stop it.
+    """)
+    List { @cli.Command(help: "Print JSON: [{ name, version, w, h, started_by_bloodbend, gone }]") json: bool }
+    @cli.Command(help: """
+    Start a compositor of your own
+
+    Nobody sees it: no window or monitor shows it, only `screen screenshot`. It has its own screen, mouse,
+    keyboard, focus and clipboard. Each app fills its screen, and `window focus` picks the one in front.
+    Apps use the user's files, settings and logins as anywhere else, and the screen lock doesn't block it.
+
+    Apps draw without the graphics card, so 3D games are slow. Stop it when you're done.
+
+    Example:
+      bloodbend compositor start --name work --type wland --size 1600x1000
+      bloodbend launch --compositor work -- gnome-calculator
+      bloodbend window read --window work:1
+    """)
+    Start {
+        @cli.Command(help: "A new name, which its window ids start with: lowercase letters, digits and -", value_name: "NAME") name: str
+        @cli.Command(help: "Which compositor to run") r#type: CompositorType
+        @cli.Command(help: "The width and height of its screen in pixels", value_name: "WxH") size: Size
+        @cli.Command(help: "Print JSON: { text }") json: bool
+    }
+    @cli.Command(help: """
+    Stop a compositor that bloodbend started
+
+    The apps in it end at once, and don't ask to save.
+
+    Example:
+      bloodbend compositor stop --name work
+    """)
+    Stop {
+        @cli.Command(help: "Its name, from `bloodbend compositor list`", value_name: "NAME") name: str
+        @cli.Command(help: "Print JSON: { text }") json: bool
+    }
 }
 
 @derive(cli.Command)
@@ -186,10 +245,12 @@ pub enum WindowCmd {
     @cli.Command(help: """
     List the open windows and their ids
 
-    Prints a line for each window: ID APP "TITLE" workspace-id N [focused] [floating] [hidden]
-      12 zen "Inbox" workspace-id 1 focused
+    Prints a line for each window of every compositor: ID APP "TITLE" [workspace-id N] [focused] [floating] [hidden]
+      niri:12 zen "Inbox" workspace-id 1 focused
+      work:1 gnome-calculator "Calculator" focused
 
-    Hidden windows are on another workspace. You can still read, click and fill them.
+    Hidden windows are on another workspace, or behind another window. You can still read, click and fill
+    them. Each compositor has its own focused window.
     """)
     List { @cli.Command(help: "Print JSON: [{ id, app_id, title, pid, workspace, focused, floating, visible }]") json: bool }
     @cli.Command(help: """
@@ -208,11 +269,11 @@ pub enum WindowCmd {
     If the text lacks what you need, the app doesn't describe itself: use `bloodbend screen screenshot`.
 
     Examples:
-      bloodbend window read --window 12
-      bloodbend window read --window 12 --only-controls --containing save
+      bloodbend window read --window niri:12
+      bloodbend window read --window niri:12 --only-controls --containing save
     """)
     Read {
-        @cli.Command(help: "The window's id, from `bloodbend window list`", value_name: "ID") window: u64
+        @cli.Command(help: "The window's id, from `bloodbend window list`", value_name: "ID") window: desktop.WindowId
         @cli.Command(help: "Print only lines whose role, name, text or state contains this, in any case", value_name: "TEXT") containing: Option<str>
         @cli.Command(help: "Print only controls you can click or fill") only_controls: bool
         @cli.Command(help: "Print JSON: { text }") json: bool
@@ -224,10 +285,10 @@ pub enum WindowCmd {
     of sleeping.
 
     Example:
-      bloodbend window wait-for-text --window 12 --text "Saved"
+      bloodbend window wait-for-text --window niri:12 --text "Saved"
     """)
     WaitForText {
-        @cli.Command(help: "The window's id", value_name: "ID") window: u64
+        @cli.Command(help: "The window's id", value_name: "ID") window: desktop.WindowId
         @cli.Command(help: "The text to wait for", value_name: "TEXT") text: str
         @cli.Command(help: "Fail after this many milliseconds, at most 60000", value_name: "MS", default: "10000") timeout_ms: u64
         @cli.Command(help: "Print JSON: { text }") json: bool
@@ -238,10 +299,10 @@ pub enum WindowCmd {
     Looks in the window's title and contents, in any case. Fails when the time runs out.
 
     Example:
-      bloodbend window wait-for-text-gone --window 12 --text "Loading" --timeout-ms 30000
+      bloodbend window wait-for-text-gone --window niri:12 --text "Loading" --timeout-ms 30000
     """)
     WaitForTextGone {
-        @cli.Command(help: "The window's id", value_name: "ID") window: u64
+        @cli.Command(help: "The window's id", value_name: "ID") window: desktop.WindowId
         @cli.Command(help: "The text that has to go", value_name: "TEXT") text: str
         @cli.Command(help: "Fail after this many milliseconds, at most 60000", value_name: "MS", default: "10000") timeout_ms: u64
         @cli.Command(help: "Print JSON: { text }") json: bool
@@ -249,42 +310,43 @@ pub enum WindowCmd {
     @cli.Command(help: """
     Save a picture of one window, even a hidden one
 
-    For windows that `window read` can't describe. It overwrites the user's clipboard with the picture and
-    shows them a notification, so use `window read` when you can. Positions in the picture aren't positions
-    for the mouse: those count from the monitor's corner.
+    For windows that `window read` can't describe. Positions in the picture aren't positions for the mouse:
+    those count from the screen's corner.
 
-    Takes two seconds when the window doesn't have the focus, because hidden windows rarely redraw.
+    On niri it overwrites the user's clipboard with the picture and shows them a notification, so use
+    `window read` when you can. It takes two seconds there when the window doesn't have the focus, because
+    hidden windows rarely redraw.
 
     Prints the PNG's path and size. Open the file to see it.
 
     Example:
-      bloodbend window screenshot --window 12
+      bloodbend window screenshot --window niri:12
     """)
     Screenshot {
-        @cli.Command(help: "The window's id, from `bloodbend window list`", value_name: "ID") window: u64
+        @cli.Command(help: "The window's id, from `bloodbend window list`", value_name: "ID") window: desktop.WindowId
         @cli.Command(help: "Where to save it. By default a new file, of which the last 20 are kept", value_name: "PATH") save_to: Option<str>
         @cli.Command(help: "Print JSON: { path, w, h }") json: bool
     }
     @cli.Command(help: """
     Bring a window to the front and give it the keyboard
 
-    Needed before every mouse and keyboard command, and before `control focus`. Returns once the window has
-    stopped sliding into view: it takes pictures of the screen until several in a row are the same. If the
-    screen keeps changing for a second, as with a video, it says so.
+    Needed before every mouse and keyboard command, and before `control focus`. On niri it returns once the
+    window has stopped sliding into view: it takes pictures of the screen until several in a row are the
+    same. If the screen keeps changing for a second, as with a video, it says so.
 
     Example:
-      bloodbend window focus --window 12
+      bloodbend window focus --window niri:12
     """)
-    Focus { @cli.Command(help: "The window's id", value_name: "ID") window: u64, acting: Acting }
+    Focus { @cli.Command(help: "The window's id", value_name: "ID") window: desktop.WindowId, acting: Acting }
     @cli.Command(help: """
     Ask a window to close, as its close button does
 
     The app may still ask whether to save. Closing can move the focus.
 
     Example:
-      bloodbend window close --window 12
+      bloodbend window close --window niri:12
     """)
-    Close { @cli.Command(help: "The window's id", value_name: "ID") window: u64, acting: Acting }
+    Close { @cli.Command(help: "The window's id", value_name: "ID") window: desktop.WindowId, acting: Acting }
 }
 
 @derive(cli.Command)
@@ -319,10 +381,10 @@ pub enum ControlCmd {
     Replace what a text field holds, in the background
 
     Fails in apps that don't allow it, such as Chromium and Electron apps. There, do it in front:
-      bloodbend window focus --window 12
+      bloodbend window focus --window niri:12
       bloodbend control focus --ref e1-8
-      bloodbend keyboard press --window 12 --keys ctrl+a
-      bloodbend keyboard type --window 12 --text "Zoe"
+      bloodbend keyboard press --window niri:12 --keys ctrl+a
+      bloodbend keyboard type --window niri:12 --text "Zoe"
 
     Example:
       bloodbend control fill --ref e1-8 --text "Zoe"
@@ -355,14 +417,14 @@ pub enum MouseCmd {
     happened.
 
     Examples:
-      bloodbend mouse click --window 12 --x 400 --y 220
-      bloodbend mouse click --window 12 --x 400 --y 220 --button right
-      bloodbend mouse click --window 12 --x 400 --y 220 --holding ctrl     # ctrl+click
+      bloodbend mouse click --window niri:12 --x 400 --y 220
+      bloodbend mouse click --window niri:12 --x 400 --y 220 --button right
+      bloodbend mouse click --window niri:12 --x 400 --y 220 --holding ctrl     # ctrl+click
     """)
     Click {
-        @cli.Command(help: "The window you mean to click. Fails if it doesn't have the focus", value_name: "ID") window: u64
-        @cli.Command(help: "Pixels from the left of the monitor") x: i32
-        @cli.Command(help: "Pixels from the top of the monitor") y: i32
+        @cli.Command(help: "The window you mean to click. Fails if it doesn't have the focus", value_name: "ID") window: desktop.WindowId
+        @cli.Command(help: "Pixels from the left of the screen") x: i32
+        @cli.Command(help: "Pixels from the top of the screen") y: i32
         @cli.Command(help: "Which button", default: "left") button: desktop.Button
         @cli.Command(help: "2 for a double click, 3 for a triple click", default: "1") count: u32
         @cli.Command(help: "Keys to hold down during the click: ctrl, shift, alt or super, joined with +", value_name: "KEYS") holding: Option<str>
@@ -376,12 +438,12 @@ pub enum MouseCmd {
     curve, as a person does. Takes up to 1 second.
 
     Example:
-      bloodbend mouse move --window 12 --x 400 --y 220
+      bloodbend mouse move --window niri:12 --x 400 --y 220
     """)
     Move {
-        @cli.Command(help: "The window you mean. Fails if it doesn't have the focus", value_name: "ID") window: u64
-        @cli.Command(help: "Pixels from the left of the monitor") x: i32
-        @cli.Command(help: "Pixels from the top of the monitor") y: i32
+        @cli.Command(help: "The window you mean. Fails if it doesn't have the focus", value_name: "ID") window: desktop.WindowId
+        @cli.Command(help: "Pixels from the left of the screen") x: i32
+        @cli.Command(help: "Pixels from the top of the screen") y: i32
         @cli.Command(help: "Jump there and act without pauses. Games and other apps that check the mouse now and then can miss it") instant: bool
         acting: Acting
     }
@@ -393,12 +455,12 @@ pub enum MouseCmd {
     person does. Takes up to 6 seconds.
 
     Example:
-      bloodbend mouse scroll --window 12 --x 400 --y 300 --down 5
+      bloodbend mouse scroll --window niri:12 --x 400 --y 300 --down 5
     """)
     Scroll {
-        @cli.Command(help: "The window you mean. Fails if it doesn't have the focus", value_name: "ID") window: u64
-        @cli.Command(help: "Pixels from the left of the monitor") x: i32
-        @cli.Command(help: "Pixels from the top of the monitor") y: i32
+        @cli.Command(help: "The window you mean. Fails if it doesn't have the focus", value_name: "ID") window: desktop.WindowId
+        @cli.Command(help: "Pixels from the left of the screen") x: i32
+        @cli.Command(help: "Pixels from the top of the screen") y: i32
         @cli.Command(help: "Wheel notches down, or up when negative. At most 50", default: "0") down: i32
         @cli.Command(help: "Wheel notches right, or left when negative. At most 50", default: "0") right: i32
         @cli.Command(help: "Jump there and act without pauses. Games and other apps that check the mouse now and then can miss it") instant: bool
@@ -411,10 +473,10 @@ pub enum MouseCmd {
     The mouse moves along a curve and pauses unevenly, as a person does. Takes up to 3 seconds.
 
     Example:
-      bloodbend mouse drag --window 12 --from 100,200 --to 400,200
+      bloodbend mouse drag --window niri:12 --from 100,200 --to 400,200
     """)
     Drag {
-        @cli.Command(help: "The window you mean. Fails if it doesn't have the focus", value_name: "ID") window: u64
+        @cli.Command(help: "The window you mean. Fails if it doesn't have the focus", value_name: "ID") window: desktop.WindowId
         @cli.Command(help: "Where to press", value_name: "X,Y") from: Position
         @cli.Command(help: "Where to let go", value_name: "X,Y") to: Position
         @cli.Command(help: "Jump there and act without pauses. Games and other apps that check the mouse now and then can miss it") instant: bool
@@ -439,10 +501,10 @@ pub enum KeyboardCmd {
     says how much.
 
     Example:
-      bloodbend keyboard type --window 12 --text "hello"
+      bloodbend keyboard type --window niri:12 --text "hello"
     """)
     Type {
-        @cli.Command(help: "The window you mean. Fails if it doesn't have the focus", value_name: "ID") window: u64
+        @cli.Command(help: "The window you mean. Fails if it doesn't have the focus", value_name: "ID") window: desktop.WindowId
         @cli.Command(help: "What to type", value_name: "TEXT") text: str
         @cli.Command(help: "Type without pauses, up to 10000 characters in a call") instant: bool
         acting: Acting
@@ -458,10 +520,10 @@ pub enum KeyboardCmd {
     as fcitx or IBus runs. Then use `keyboard type`, which presses keys.
 
     Example:
-      bloodbend keyboard insert --window 12 --text "Dear Zoe,"
+      bloodbend keyboard insert --window niri:12 --text "Dear Zoe,"
     """)
     Insert {
-        @cli.Command(help: "The window you mean. Fails if it doesn't have the focus", value_name: "ID") window: u64
+        @cli.Command(help: "The window you mean. Fails if it doesn't have the focus", value_name: "ID") window: desktop.WindowId
         @cli.Command(help: "What to insert", value_name: "TEXT") text: str
         acting: Acting
     }
@@ -471,11 +533,11 @@ pub enum KeyboardCmd {
     Holds it as long as a person does, for up to a tenth of a second.
 
     Examples:
-      bloodbend keyboard press --window 12 --keys Enter
-      bloodbend keyboard press --window 12 --keys ctrl+shift+t
+      bloodbend keyboard press --window niri:12 --keys Enter
+      bloodbend keyboard press --window niri:12 --keys ctrl+shift+t
     """)
     Press {
-        @cli.Command(help: "The window you mean. Fails if it doesn't have the focus", value_name: "ID") window: u64
+        @cli.Command(help: "The window you mean. Fails if it doesn't have the focus", value_name: "ID") window: desktop.WindowId
         @cli.Command(help: "One character of the US keyboard, or a name (Enter, Tab, Escape, Backspace, Delete, Up, PageDown, F5; plus for +), after any of ctrl+, shift+, alt+ and super+", value_name: "KEYS") keys: str
         @cli.Command(help: "Let go of the key at once. Games and other apps that check the keyboard now and then can miss it") instant: bool
         acting: Acting
@@ -485,16 +547,18 @@ pub enum KeyboardCmd {
 @derive(cli.Command)
 pub enum ScreenCmd {
     @cli.Command(help: """
-    Save a picture of the monitor that has the focus
+    Save a picture of a compositor's screen
 
-    Prints the monitor's name, and the PNG's path and size. Open the file to see it.
+    On niri that is the monitor that has the focus. Prints the monitor's name, and the PNG's path and size.
+    Open the file to see it.
 
     Examples:
-      bloodbend screen screenshot
-      bloodbend screen screenshot --region 0,0,400,300 --save-to /tmp/corner.png
+      bloodbend screen screenshot --compositor niri
+      bloodbend screen screenshot --compositor niri --region 0,0,400,300 --save-to /tmp/corner.png
     """)
     Screenshot {
-        @cli.Command(help: "Only this part of the monitor, in pixels", value_name: "X,Y,W,H") r#region: Option<Area>
+        @cli.Command(help: "Which one: a name from `bloodbend compositor list`", value_name: "NAME") compositor: str
+        @cli.Command(help: "Only this part of the screen, in pixels", value_name: "X,Y,W,H") r#region: Option<Area>
         @cli.Command(help: "Where to save it. By default a new file, of which the last 20 are kept", value_name: "PATH") save_to: Option<str>
         @cli.Command(help: "Print JSON: { monitor, path, w, h }") json: bool
     }

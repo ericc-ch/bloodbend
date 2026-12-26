@@ -1,0 +1,96 @@
+namespace wland
+
+const FIXED: f64 = 256.0
+
+@derive(Copy, Eq, Show)
+pub struct SurfaceId { pub conn: u32, pub id: u32 }
+
+@derive(Eq, Show)
+pub enum Call {
+    Init
+    DesktopSize { w: i32, h: i32 }
+    Resume
+    PointerEnter { at: SurfaceId, x: f64, y: f64 }
+    PointerLeave { conn: u32 }
+    PointerMotion { conn: u32, time: u32, x: f64, y: f64, dx: f64, dy: f64 }
+    PointerLockGranted { at: SurfaceId }
+    PointerButton { conn: u32, time: u32, button: u32, pressed: bool }
+    PointerAxis { conn: u32, time: u32, axis: u32, by: f64, notches_120: i32 }
+    KeyboardEnter { at: SurfaceId }
+    KeyboardLeave { conn: u32 }
+    Key { conn: u32, time: u32, key: u32, pressed: bool }
+    CommitText { conn: u32, text: str }
+    SetMaximized { at: SurfaceId }
+    Unminimize { at: SurfaceId }
+    DismissPopup { at: SurfaceId }
+    DragMotion { over: Option<SurfaceId>, time: u32, x: f64, y: f64 }
+    DragDrop
+    DragCancel
+    Close { at: SurfaceId }
+    SetWindowPosition { at: SurfaceId, x: i32, y: i32 }
+    SetKeymap { text: str, modifiers: Vec<u32> }
+}
+
+priv struct Arguments { bytes: Vec<u8> = [] }
+
+priv fn Arguments.u32(mut a: Arguments, v: u32) { a.bytes.push_u32_le(v) }
+priv fn Arguments.i32(mut a: Arguments, v: i32) { a.bytes.push_u32_le(v.to_u32()) }
+priv fn Arguments.fixed(mut a: Arguments, v: f64) { a.i32(std.f64.round(v * FIXED).to_i32()) }
+priv fn Arguments.surface(mut a: Arguments, at: SurfaceId) { a.u32(at.conn); a.u32(at.id) }
+priv fn Arguments.flag(mut a: Arguments, v: bool) { a.u32(if v { 1 } else { 0 }) }
+priv fn Arguments.data(mut a: Arguments, v: [u8]) { a.u32(v.len().to_u32()); a.bytes.push_bytes(v) }
+
+priv fn Call.arguments(call: Call, mut a: Arguments) -> u16 {
+    match call {
+        .Init => { a.i32(1); a.i32(120); a.u32(1); 1 }
+        .DesktopSize { w, h } => { a.i32(w); a.i32(h); 4 }
+        .Resume => { a.flag(false); 5 }
+        .PointerEnter { at, x, y } => { a.surface(at); a.fixed(x); a.fixed(y); 6 }
+        .PointerLeave { conn } => { a.u32(conn); 7 }
+        .PointerMotion { conn, time, x, y, dx, dy } => {
+            a.u32(conn); a.u32(time); a.fixed(x); a.fixed(y)
+            a.fixed(dx); a.fixed(dy); a.fixed(dx); a.fixed(dy)
+            a.bytes.push_u64_le(std.f64.to_bits(time.to_f64() * 1000.0))
+            8
+        }
+        .PointerLockGranted { at } => { a.surface(at); 9 }
+        .PointerButton { conn, time, button, pressed } => { a.u32(conn); a.u32(time); a.u32(button); a.flag(pressed); 11 }
+        .PointerAxis { conn, time, axis, by, notches_120 } => { a.u32(conn); a.u32(time); a.u32(axis); a.fixed(by); a.i32(notches_120); 12 }
+        .KeyboardEnter { at } => { a.surface(at); 13 }
+        .KeyboardLeave { conn } => { a.u32(conn); 14 }
+        .Key { conn, time, key, pressed } => { a.u32(conn); a.u32(time); a.u32(key); a.flag(pressed); 15 }
+        .CommitText { conn, text } => { a.u32(conn); a.data(std.bytes.of_str(text)); 18 }
+        .SetMaximized { at } => { a.surface(at); a.flag(true); a.u32(0); 19 }
+        .Unminimize { at } => { a.surface(at); a.flag(false); 21 }
+        .DismissPopup { at } => { a.surface(at); 22 }
+        .DragMotion { over, time, x, y } => { a.surface(over ?? SurfaceId { conn: 0, id: 0 }); a.u32(time); a.fixed(x); a.fixed(y); 24 }
+        .DragDrop => { a.u32(0); 25 }
+        .DragCancel => 26
+        .Close { at } => { a.surface(at); 29 }
+        .SetWindowPosition { at, x, y } => { a.surface(at); a.i32(x); a.i32(y); 33 }
+        .SetKeymap { text, modifiers } => {
+            a.data(std.bytes.of_str(text))
+            a.u32((modifiers.len() * 4).to_u32())
+            for m in modifiers { a.u32(m) }
+            41
+        }
+    }
+}
+
+const CALL: u8 = 0x0f
+
+pub fn message_of(calls: Vec<Call>) -> Vec<u8> {
+    let frames: Vec<u8> = []
+    for call in calls {
+        let a = Arguments {}
+        let op = call.arguments(mut a)
+        frames.push(CALL)
+        frames.push_u16_le(op)
+        frames.push_u32_le(a.bytes.len().to_u32())
+        frames.push_bytes(a.bytes)
+    }
+    let out: Vec<u8> = []
+    out.push_u32_le(frames.len().to_u32())
+    out.push_bytes(frames)
+    out
+}

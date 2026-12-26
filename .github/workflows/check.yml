@@ -28,7 +28,7 @@ jobs:
       - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c
       - uses: nix-community/cache-nix-action@7df957e333c1e5da7721f60227dbba6d06080569
         with:
-          primary-key: nix-${{ runner.os }}-${{ hashFiles('flake.nix', 'flake.lock', 'nix/blood.nix', 'nix/lint-comments.*') }}
+          primary-key: nix-${{ runner.os }}-${{ hashFiles('flake.nix', 'flake.lock', 'nix/blood.nix', 'nix/wlandr.nix', 'nix/lint-comments.*') }}
           gc-max-store-size-linux: 0
           save: ${{ github.event_name == 'push' && matrix.job == 'build' }}
       - run: nix build --out-link "$RUNNER_TEMP/ci-cache" --print-build-logs .#ci-cache

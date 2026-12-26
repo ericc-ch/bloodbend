@@ -7,9 +7,45 @@ pub struct Rect { pub x: i32, pub y: i32, pub w: i32, pub h: i32 }
 @derive(Eq, Show, std.Json)
 pub struct Output { pub name: str, pub x: i32, pub y: i32, pub w: i32, pub h: i32, pub scale: f64 }
 
+const WINDOW_ID: str = "a window id, such as niri:12"
+
+@derive(Eq)
+pub struct WindowId { pub compositor: str, pub number: u64 }
+
+pub fn WindowId.parse(text: str) -> Option<WindowId> {
+    let parts = text.split(":")
+    if parts.len() != 2 || parts[0].is_empty() { return .None }
+    let number = std.num.parse_u64(parts[1]) catch { std.Overflow { .. } | std.Malformed { .. } => return .None }
+    .Some(WindowId { compositor: parts[0].clone(), number })
+}
+
+impl std.Show for WindowId {
+    fn show(id: Self, mut s: str) { s.push("${id.compositor}:${id.number}") }
+}
+
+impl std.Json for WindowId {
+    fn to_json(id: Self, mut out: [u8], mut at: u64) { std.json.put_str(mut out, mut at, "$id") }
+    fn from_json(bytes: [u8], mut at: u64) -> WindowId fails { std.json.Bad } { std.Json.from_json_at(bytes, mut at, 0)? }
+    fn from_json_at(bytes: [u8], mut at: u64, _depth: u64) -> WindowId fails { std.json.Bad } {
+        let start = at
+        let text = std.json.get_str(bytes, mut at) catch { std.json.Bad { at: where, found, .. } => fail std.json.Bad { at: where, expected: WINDOW_ID.clone(), found } }
+        WindowId.parse(text) ?? fail std.json.Bad { at: start, expected: WINDOW_ID.clone(), found: .Str }
+    }
+    fn absent() -> WindowId fails { std.json.Bad } { fail std.json.Bad { at: 0, expected: WINDOW_ID.clone(), found: .Missing } }
+}
+
+impl cli.Value for WindowId {
+    fn kind() -> cli.Kind { cli.Kind.One }
+    fn read(move texts: Vec<str>) -> Self fails { cli.ValueError } {
+        let text = std.text.join(texts, " ")
+        WindowId.parse(text) ?? fail cli.ValueError { text: text.clone(), expected: WINDOW_ID.clone() }
+    }
+    fn choices() -> Vec<str> { [] }
+}
+
 @derive(Eq, Show, std.Json)
 pub struct Window {
-    pub id: u64
+    pub id: WindowId
     pub app_id: str
     pub title: str
     pub pid: Option<i32>
@@ -26,11 +62,12 @@ pub enum Error {
     Protocol(str)
     Invalid(str)
     Blocked(str)
+    Undescribed(str)
 }
 
 pub fn Error.message(e: Error) -> str {
     match e {
-        .Unavailable(m) | .Refused(m) | .Invalid(m) => m.clone()
+        .Unavailable(m) | .Refused(m) | .Invalid(m) | .Undescribed(m) => m.clone()
         .Protocol(m) => "unexpected reply: $m"
         .Blocked(m) => "blocked: $m"
     }
@@ -41,19 +78,21 @@ pub service Windows {
     fn list() -> Vec<Window> fails { Error };
     fn focused_output() -> Output fails { Error };
     fn bounds() -> Rect fails { Error };
-    fn focus(id: u64) fails { Error };
-    fn picture(id: u64) -> image.Image fails { Error };
-    fn hide(id: u64) fails { Error };
-    fn close(id: u64) fails { Error };
+    fn focus(id: WindowId) fails { Error };
+    fn focus_slides() -> bool;
+    fn picture(id: WindowId) -> image.Image fails { Error };
+    fn hide(id: WindowId) fails { Error };
+    fn close(id: WindowId) fails { Error };
     fn launch(command: Vec<str>) fails { Error };
+    fn is_from_launch(id: WindowId) -> bool fails { Error };
 }
 
-pub fn find_window(id: u64) -> Window needs { Windows } fails { Error } {
+pub fn find_window(id: WindowId) -> Window needs { Windows } fails { Error } {
     Windows.list()?.find({ w => w.id == id }) ?? fail .Refused("there is no window $id")
 }
 
 pub service Screen {
-    fn capture(output: str, area: Option<Rect>) -> image.Image fails { Error };
+    fn capture(output: str) -> image.Image fails { Error };
 }
 
 @derive(Copy, Eq, Show, std.Json)
@@ -81,10 +120,9 @@ pub service Input {
     fn press(keys: str, instant: bool) fails { Error };
 }
 
-pub service Session {
-    fn locked() -> bool fails { Error };
-    fn notify(title: str, body: str) fails { Error };
-}
+pub service Lock { fn locked() -> bool fails { Error }; }
+
+pub service Notices { fn notify(title: str, body: str) fails { Error }; }
 
 @derive(Eq, Show)
 pub struct Handle { pub bus: str, pub path: str }

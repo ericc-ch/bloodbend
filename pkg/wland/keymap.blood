@@ -1,0 +1,50 @@
+namespace wland
+
+const SHIFT_KEY: u32 = 42
+const SHIFT_MODIFIER: u32 = SHIFT_KEY | gestures.SHIFT << 16
+const FIRST_KEYCODE: u32 = 8
+
+priv fn unicode(code: u32) -> str { "U${std.text.fmt_hex_u64_upper(code.to_u64(), 4)}" }
+
+priv fn unicodes(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for c in text.chars() { out.push(unicode(c)) }
+    out
+}
+
+fn typing_keymap(lent: Vec<u32>) -> Call {
+    let keys: Vec<(u32, str)> = []
+    for (first, plain, shifted) in gestures.US_ROWS {
+        let (low, high) = (unicodes(plain), unicodes(shifted))
+        for i in 0..low.len() { keys.push((first + i.to_u32(), "type = \"TWO_LEVEL\", [ ${low[i]}, ${high[i]} ]")) }
+    }
+    for (key, name) in [(gestures.ENTER, "Return"), (gestures.TAB, "Tab"), (gestures.SPACE, "space"), (SHIFT_KEY, "Shift_L")] { keys.push((key, "type = \"ONE_LEVEL\", [ $name ]")) }
+    for i in 0..lent.len() { keys.push((gestures.FIRST_SPARE + i.to_u32(), "type = \"ONE_LEVEL\", [ ${unicode(lent[i])} ]")) }
+    let codes = std.text.join(keys.map { k => "<K${k.0}> = ${k.0 + FIRST_KEYCODE};\n" }, "")
+    let symbols = std.text.join(keys.map { k => "key <K${k.0}> { ${k.1} };\n" }, "")
+    let text = """
+    xkb_keymap {
+    xkb_keycodes "typing" {
+    minimum = 8;
+    maximum = 255;
+    ${codes}indicator 1 = "Caps Lock";
+    };
+    xkb_types "typing" {
+    virtual_modifiers NumLock;
+    type "ONE_LEVEL" { modifiers = none; level_name[Level1] = "Any"; };
+    type "TWO_LEVEL" { modifiers = Shift; map[Shift] = Level2; level_name[Level1] = "Base"; level_name[Level2] = "Shift"; };
+    type "ALPHABETIC" { modifiers = Shift+Lock; map[Shift] = Level2; map[Lock] = Level2; level_name[Level1] = "Base"; level_name[Level2] = "Caps"; };
+    type "KEYPAD" { modifiers = Shift+NumLock; map[Shift] = Level2; map[NumLock] = Level2; level_name[Level1] = "Base"; level_name[Level2] = "Number"; };
+    };
+    xkb_compatibility "typing" {
+    virtual_modifiers NumLock;
+    interpret Any+AnyOf(all) { action = SetMods(modifiers=modMapMods); };
+    indicator "Caps Lock" { whichModState = Locked; modifiers = Lock; };
+    };
+    xkb_symbols "typing" {
+    ${symbols}modifier_map Shift { <K$SHIFT_KEY> };
+    };
+    };
+    """
+    .SetKeymap { text, modifiers: [SHIFT_MODIFIER] }
+}

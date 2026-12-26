@@ -3,7 +3,7 @@ namespace bloodbend
 const SHOWN_CHARS: u64 = 200
 const KEPT_REFS: u64 = 20_000
 
-pub struct Ref { pub id: str, pub window: u64, pub handle: desktop.Handle, pub role: str, pub name: str }
+pub struct Ref { pub id: str, pub window: desktop.WindowId, pub handle: desktop.Handle, pub role: str, pub name: str }
 
 @derive(Copy)
 priv enum Quote {
@@ -28,7 +28,7 @@ pub fn Outlines.describe(o: Outlines, id: str) -> str {
     if o.refs.find({ r => r.id == id }) is .Some(r) { "$id (${r.role} ${quoted(r.name, .Shown)})" } else { id.clone() }
 }
 
-pub fn Outlines.write(mut o: Outlines, window: u64, nodes: Vec<desktop.Node>, containing: str, only_controls: bool) -> str {
+pub fn Outlines.write(mut o: Outlines, window: desktop.WindowId, nodes: Vec<desktop.Node>, containing: str, only_controls: bool) -> str {
     let known: Map<str, u64> = Map.new()
     for i in 0..o.refs.len() { known.insert(key_of(o.refs[i].window, o.refs[i].handle), i) }
     let listed: Vec<bool> = o.refs.map { _ => false }
@@ -48,7 +48,7 @@ pub fn Outlines.write(mut o: Outlines, window: u64, nodes: Vec<desktop.Node>, co
                 o.given += 1
                 id = "e${o.start}-${o.given}"
             }
-            fresh.push(Ref { id: id.clone(), window, handle: n.handle.clone(), role: n.role.clone(), name: n.name.clone() })
+            fresh.push(Ref { id: id.clone(), window: window.clone(), handle: n.handle.clone(), role: n.role.clone(), name: n.name.clone() })
         }
         if n.is_notice() || (!only_controls || n.control) && std.text.lower(write_line(n, "", .Plain)).contains(wanted) { picked.push("${write_line(n, id, .Shown)}\n") }
     }
@@ -60,7 +60,7 @@ pub fn Outlines.write(mut o: Outlines, window: u64, nodes: Vec<desktop.Node>, co
     picked
 }
 
-priv fn key_of(window: u64, h: desktop.Handle) -> str { "$window ${h.bus} ${h.path}" }
+priv fn key_of(window: desktop.WindowId, h: desktop.Handle) -> str { "$window ${h.bus} ${h.path}" }
 
 priv fn is_cut(text: str) -> bool { text.char_count() > SHOWN_CHARS }
 

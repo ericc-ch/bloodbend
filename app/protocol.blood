@@ -1,16 +1,27 @@
 namespace bloodbend
 
+@derive(Copy, Eq, Show, std.Json, cli.Value)
+@std.Json(rename_all: "snake_case")
+pub enum CompositorType { Wland }
+
+@derive(Copy, Eq, Show, std.Json)
+@std.Json(deny_unknown_fields)
+pub struct Size { pub w: i32, pub h: i32 }
+
 @derive(Eq, Show, std.Json)
 @std.Json(tag: "do", rename_all: "snake_case", deny_unknown_fields)
 pub enum Request {
     Status {}
+    ListCompositors {}
+    StartCompositor { name: str, r#type: CompositorType, size: Size }
+    StopCompositor { name: str }
     ListWindows {}
-    ReadWindow { window: u64, containing: Option<str>, only_controls: bool = false }
+    ReadWindow { window: desktop.WindowId, containing: Option<str>, only_controls: bool = false }
     ReadControl { r#ref: str }
-    Screenshot { save_to: Option<str>, r#region: Option<desktop.Rect> }
-    ScreenshotWindow { window: u64, save_to: Option<str> }
-    WaitForText { window: u64, text: str, timeout_ms: u64 = 10000 }
-    WaitForTextGone { window: u64, text: str, timeout_ms: u64 = 10000 }
+    Screenshot { compositor: str, save_to: Option<str>, r#region: Option<desktop.Rect> }
+    ScreenshotWindow { window: desktop.WindowId, save_to: Option<str> }
+    WaitForText { window: desktop.WindowId, text: str, timeout_ms: u64 = 10000 }
+    WaitForTextGone { window: desktop.WindowId, text: str, timeout_ms: u64 = 10000 }
     Act { step: Step }
     NotifyUser { message: str }
     StopDaemon {}
@@ -19,27 +30,36 @@ pub enum Request {
 @derive(Eq, Show, std.Json)
 @std.Json(tag: "do", rename_all: "snake_case", deny_unknown_fields)
 pub enum Step {
-    Launch { command: Vec<str>, directory: str, background: bool = false }
-    FocusWindow { window: u64 }
-    CloseWindow { window: u64 }
+    Launch { compositor: str, command: Vec<str>, directory: str, background: bool = false }
+    FocusWindow { window: desktop.WindowId }
+    CloseWindow { window: desktop.WindowId }
     ClickControl { r#ref: str }
     FillControl { r#ref: str, text: str }
     FocusControl { r#ref: str }
-    ClickMouse { window: u64, x: i32, y: i32, button: desktop.Button = desktop.Button.Left, count: u32 = 1, holding: str = "", instant: bool = false }
-    MoveMouse { window: u64, x: i32, y: i32, instant: bool = false }
-    ScrollMouse { window: u64, x: i32, y: i32, down: i32 = 0, right: i32 = 0, instant: bool = false }
-    DragMouse { window: u64, from: desktop.Point, to: desktop.Point, instant: bool = false }
-    TypeText { window: u64, text: str, instant: bool = false }
-    InsertText { window: u64, text: str }
-    PressKeys { window: u64, keys: str, instant: bool = false }
+    ClickMouse { window: desktop.WindowId, x: i32, y: i32, button: desktop.Button = desktop.Button.Left, count: u32 = 1, holding: str = "", instant: bool = false }
+    MoveMouse { window: desktop.WindowId, x: i32, y: i32, instant: bool = false }
+    ScrollMouse { window: desktop.WindowId, x: i32, y: i32, down: i32 = 0, right: i32 = 0, instant: bool = false }
+    DragMouse { window: desktop.WindowId, from: desktop.Point, to: desktop.Point, instant: bool = false }
+    TypeText { window: desktop.WindowId, text: str, instant: bool = false }
+    InsertText { window: desktop.WindowId, text: str }
+    PressKeys { window: desktop.WindowId, keys: str, instant: bool = false }
+}
+
+@derive(Eq, Show, std.Json)
+pub struct Compositor {
+    pub name: str
+    pub version: str
+    pub w: i32
+    pub h: i32
+    pub started_by_bloodbend: bool
+    pub gone: Option<str>
 }
 
 @derive(Eq, Show, std.Json)
 pub struct Status {
     pub pid: u32
     pub version: str
-    pub compositor: str
-    pub output: desktop.Output
+    pub compositors: Vec<Compositor>
     pub locked: bool
     pub stopped: bool
 }
@@ -71,12 +91,13 @@ pub struct Control {
 @derive(Eq, Show, std.Json)
 pub struct Done {
     pub text: str
-    pub window: Option<u64>
+    pub window: Option<desktop.WindowId>
 }
 
 @derive(Eq, Show, std.Json)
 pub enum Response {
     Status(Status)
+    Compositors(Vec<Compositor>)
     Windows(Vec<desktop.Window>)
     Read(str)
     Control(Control)

@@ -7,7 +7,7 @@ const SUPERVISE_STEP_NS: u64 = 100_000_000
 const SIGNAL: u64 = 1
 const COMPOSITOR: u64 = 2
 const CLIENT: u64 = 3
-const STOPPED: str = "blocked: the user pressed stop; ask them, and they can run `bloodbend resume`"
+const STOPPED: str = "blocked: ${guard.STOPPED}"
 
 @derive(Copy)
 priv enum Interruption { HungUp, Stopped }
@@ -20,17 +20,26 @@ pub struct Sockets {
 }
 
 pub struct Desk {
+    pub paths: Paths
+    pub sockets: Sockets
+    pub wland: wland.Setup
     pub state: std.sync.Mutex<State>
-    pub actions: Line
-    pub camera: Line
+    pub lines: Lines
+    pub compositors: Compositors
     pub quit: std.sync.Atomic<bool>
 }
 
+pub fn Desk.running(desk: Desk) -> Vec<str> {
+    let out: Vec<str> = [NIRI.clone()]
+    for name in desk.compositors.running() { out.push(name.clone()) }
+    out
+}
+
 priv fn Desk.close(move desk: Desk) {
-    let Desk { state, actions, camera, quit: _ } = desk
+    let Desk { paths: _, sockets: _, wland: _, state, lines, compositors, quit: _ } = desk
     let _ = std.sync.Mutex.into_inner<State>(move state)
-    Line.close(move actions)
-    Line.close(move camera)
+    Lines.close(move lines)
+    Compositors.close(move compositors)
 }
 
 priv fn listen(path: str) -> std.os.Fd needs { std.sys.Fs, std.sys.Unix } fails { std.sys.IoError } {
@@ -38,10 +47,10 @@ priv fn listen(path: str) -> std.os.Fd needs { std.sys.Fs, std.sys.Unix } fails 
     std.sys.Unix.listen_with_mode(path, 64, 0o600)?
 }
 
-pub fn serve(paths: Paths, sockets: Sockets, state_dir: str) needs { fds.Fds, std.Log, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Signals, std.sys.Stdio, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, std.sys.IoError } {
+pub fn serve(paths: Paths, sockets: Sockets, setup: wland.Setup, state_dir: str) needs { fds.Fds, std.Log, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Signals, std.sys.Stdio, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, std.sys.IoError } {
     let signals = std.sys.Signals.open([.Int, .Term, .Hup])?
     defer std.sys.Signals.close(move signals)?
-    provide { niri.Ipc.Live(sockets.niri.clone()), niri.Windows.Niri("${paths.root}/window.png"), accessibility.Tree.Live(sockets.session_bus.clone()) } {
+    provide { niri.Ipc.Live(sockets.niri.clone()), niri.Windows.Niri(NIRI, "${paths.root}/window.png"), accessibility.Tree.Live(sockets.session_bus.clone(), .None) } {
         desktop.Tree.enable() catch { e => std.sys.Stdio.eprintln("bloodbend: ${e.message()}") }
     }
     paths.create_root()?
@@ -52,22 +61,35 @@ pub fn serve(paths: Paths, sockets: Sockets, state_dir: str) needs { fds.Fds, st
     let listener = listen(paths.socket())?
     defer std.sys.Net.close_quiet(move listener)
     defer std.sys.Fs.remove(paths.socket())?
-    let desk = Desk { state: std.sync.Mutex.new<State>(State.new(next_start(state_dir)?)), actions: Line.new(), camera: Line.new(), quit: std.sync.Atomic.new<bool>(false) }
+    let desk = Desk {
+        paths: paths.clone(), sockets: sockets.clone(), wland: setup.clone()
+        state: std.sync.Mutex.new<State>(State.new(next_start(state_dir)?)), lines: Lines.new(), compositors: Compositors.new()
+        quit: std.sync.Atomic.new<bool>(false)
+    }
     std.sys.Stdio.eprintln("bloodbend: listening on ${paths.socket()}")
-    let compositor_gone = scope { staff(WORKERS, listener, paths, sockets, desk, signals, niri_watch, std.tasks.scope_token()) }
+    let compositor_gone = scope {
+        let hosting = fork { host(desk) }
+        let gone = staff(WORKERS, listener, desk, signals, niri_watch, std.tasks.scope_token())
+        std.tasks.Task.join_ok(move hosting)
+        gone
+    }
     Desk.close(move desk)
     if compositor_gone { fail .Unavailable("niri is gone, so the daemon ends; start it again once niri runs") }
 }
 
-priv fn staff(left: u64, listener: std.os.Fd, paths: Paths, sockets: Sockets, desk: Desk, signals: std.sys.SignalWatcher, niri_watch: std.os.Fd, everything: std.tasks.CancelToken) -> bool needs { fds.Fds, std.Log, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Signals, std.sys.Stdio, std.tasks.Tasks } {
+priv fn host(desk: Desk) needs { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.tasks.Tasks } {
+    provide { std.sys.Unix.Live } { desk.compositors.host(desk.wland) }
+}
+
+priv fn staff(left: u64, listener: std.os.Fd, desk: Desk, signals: std.sys.SignalWatcher, niri_watch: std.os.Fd, everything: std.tasks.CancelToken) -> bool needs { fds.Fds, std.Log, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Signals, std.sys.Stdio, std.tasks.Tasks } {
     if left == 0 {
         let compositor_gone = supervise(signals, niri_watch, desk)
         everything.cancel()
         return compositor_gone
     }
     scope {
-        let worker = fork { work(listener, paths, sockets, desk) }
-        let compositor_gone = staff(left - 1, listener, paths, sockets, desk, signals, niri_watch, everything)
+        let worker = fork { work(listener, desk) }
+        let compositor_gone = staff(left - 1, listener, desk, signals, niri_watch, everything)
         std.tasks.Task.join_ok(move worker)
         compositor_gone
     }
@@ -90,34 +112,27 @@ priv fn supervise(signals: std.sys.SignalWatcher, niri_watch: std.os.Fd, desk: D
     false
 }
 
-priv fn work(listener: std.os.Fd, paths: Paths, sockets: Sockets, desk: Desk) needs { fds.Fds, std.Log, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Stdio, std.tasks.Tasks } {
-    try {
-        provide { std.sys.Unix.Live } { provide {
-            niri.Ipc.Live(sockets.niri), niri.Windows.Niri("${paths.root}/window.png")
-            wayland_desktop.Screen.Wlr(sockets.wayland), wayland_desktop.Input.Wlr(sockets.wayland)
-            session.Session.Live(sockets.system_bus, sockets.session_bus), accessibility.Tree.Live(sockets.session_bus)
-            guard.Gate.Live(paths.stop_file()), guard.Hands.Guarded
-        } {
-            while !std.tasks.scope_cancelled() {
-                try { answer(listener, paths, desk)? } catch {
-                    std.sys.IoError { path, kind } => if !std.tasks.scope_cancelled() { std.sys.Stdio.eprintln("bloodbend: client: $path $kind") }
-                    std.tasks.Timeout | std.Malformed { .. } => if !std.tasks.scope_cancelled() { std.sys.Stdio.eprintln("bloodbend: a client left without sending a whole request") }
-                }
+priv fn work(listener: std.os.Fd, desk: Desk) needs { fds.Fds, std.Log, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Stdio, std.tasks.Tasks } {
+    provide { std.sys.Unix.Live } {
+        while !std.tasks.scope_cancelled() {
+            try { answer(listener, desk)? } catch {
+                std.sys.IoError { path, kind } => if !std.tasks.scope_cancelled() { std.sys.Stdio.eprintln("bloodbend: client: $path $kind") }
+                std.tasks.Timeout | std.Malformed { .. } => if !std.tasks.scope_cancelled() { std.sys.Stdio.eprintln("bloodbend: a client left without sending a whole request") }
             }
-        } }
-    } catch { e => std.sys.Stdio.eprintln("bloodbend: ${e.message()}") }
+        }
+    }
 }
 
-priv fn answer(listener: std.os.Fd, paths: Paths, desk: Desk) needs { desktop.Screen, desktop.Session, desktop.Tree, desktop.Windows, guard.Gate, guard.Hands, std.Log, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Stdio, std.sys.Unix, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, std.tasks.Timeout } {
+priv fn answer(listener: std.os.Fd, desk: Desk) needs { fds.Fds, std.Log, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Stdio, std.sys.Unix, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, std.tasks.Timeout } {
     let conn = std.sys.Unix.accept(listener)?
     defer std.sys.Net.close_quiet(move conn)
-    let stopped_before = last_stop(paths)
+    let stopped_before = last_stop(desk.paths)
     let line = with_timeout(std.time.millis(CLIENT_TIMEOUT_MS)) { socket.read_line(conn)? }
     let ends = false
     let response: Option<Response> = try {
         let request = std.json.decode<Request>(line)?
         ends = request is .StopDaemon {}
-        unless_interrupted(conn, request, paths, desk, stopped_before)
+        unless_interrupted(conn, request, desk, stopped_before)
     } catch { std.json.Bad { .. } => Option<Response>.Some(.Failed("the daemon can't read this request; restart it if you upgraded bloodbend")) }
     if response is .Some(r) { give(conn, r)? }
     if ends { desk.quit.store(true, std.sync.Ordering.Release) }
@@ -128,16 +143,16 @@ priv fn give(conn: std.os.Fd, response: Response) needs { std.sys.Net, std.tasks
     with_timeout(std.time.millis(CLIENT_TIMEOUT_MS)) { std.sys.Net.send(conn, std.bytes.of_str(line))? }
 }
 
-priv fn unless_interrupted(conn: std.os.Fd, request: Request, paths: Paths, desk: Desk, stopped_before: str) -> Option<Response> needs { desktop.Screen, desktop.Session, desktop.Tree, desktop.Windows, guard.Gate, guard.Hands, std.Log, std.sys.Clock, std.sys.Fs, std.sys.Poll, std.sys.Process, std.sys.Stdio, std.tasks.Tasks } {
+priv fn unless_interrupted(conn: std.os.Fd, request: Request, desk: Desk, stopped_before: str) -> Option<Response> needs { fds.Fds, std.Log, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Stdio, std.sys.Unix, std.tasks.Tasks } {
     let accepted_at = stopped_before.clone()
     let done = std.sync.Mutex.new<Option<Response>>(.None)
     let why: Option<Interruption> = race {
         {
-            let response = handle(request, paths, desk, conn, accepted_at)
+            let response = handle(request, desk, conn, accepted_at)
             done.with { mut slot => slot = .Some(response.clone()) }
             Option<Interruption>.None
         },
-        interrupted(conn, paths, stopped_before),
+        interrupted(conn, desk.paths, stopped_before),
     }
     let response = std.sync.Mutex.into_inner<Option<Response>>(move done)
     match why {

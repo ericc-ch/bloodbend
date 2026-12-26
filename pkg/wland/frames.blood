@@ -1,0 +1,173 @@
+namespace wland
+
+@derive(Copy, Eq, Show)
+pub enum Role { None, Toplevel, Subsurface, Popup, Other }
+
+@derive(Copy, Eq, Show)
+pub struct Record {
+    pub role: Role
+    pub view_w: i32
+    pub view_h: i32
+    pub maximized: bool
+    pub fullscreen: bool
+    pub minimized: bool
+    pub root: u32
+    pub parent: u32
+    pub x: i32
+    pub y: i32
+    pub z: i32
+    pub geometry: desktop.Rect
+}
+
+@derive(Copy, Eq, Show)
+pub enum Interaction { MoveOrResize, DragStarted, DragEnded, Other }
+
+pub enum Frame {
+    SessionReady
+    Synced
+    Disconnected { conn: u32 }
+    Surface { at: SurfaceId, record: Record }
+    Pixels { at: SurfaceId, w: u32, h: u32, changed: Vec<desktop.Rect>, rows: Vec<u8> }
+    Title { at: SurfaceId, title: str }
+    AppId { at: SurfaceId, app_id: str }
+    Destroyed { at: SurfaceId }
+    Interactive { at: SurfaceId, what: Interaction }
+    TextInput { conn: u32, active: bool }
+    InputRegion { at: SurfaceId, r#region: Option<Vec<desktop.Rect>> }
+    PointerLock { conn: u32, wanted_by: Option<SurfaceId> }
+    SizeLimits { at: SurfaceId, max_w: i32, max_h: i32 }
+    Configured { at: SurfaceId }
+    Unused
+}
+
+@derive(Eq, Show)
+pub struct Malformed { pub what: str }
+
+const SESSION_FEATURE: u32 = 4
+const DESTROYED: u32 = 0xffff_ffff
+
+priv fn u32_in(mut r: std.bytes.Reader) -> u32 fails { Malformed } { r.u32_le() ?? fail Malformed { what: "it was cut short" } }
+priv fn i32_in(mut r: std.bytes.Reader) -> i32 fails { Malformed } { r.i32_le() ?? fail Malformed { what: "it was cut short" } }
+priv fn surface_in(mut r: std.bytes.Reader) -> SurfaceId fails { Malformed } { SurfaceId { conn: u32_in(mut r)?, id: u32_in(mut r)? } }
+priv fn rect_in(mut r: std.bytes.Reader) -> desktop.Rect fails { Malformed } { desktop.Rect { x: i32_in(mut r)?, y: i32_in(mut r)?, w: i32_in(mut r)?, h: i32_in(mut r)? } }
+priv fn rects_in(mut r: std.bytes.Reader, n: u32) -> Vec<desktop.Rect> fails { Malformed } {
+    let out: Vec<desktop.Rect> = []
+    for _ in 0..n { out.push(rect_in(mut r)?) }
+    out
+}
+priv fn text_in(mut r: std.bytes.Reader) -> str fails { Malformed } {
+    let n = u32_in(mut r)?
+    std.text.from_utf8_lossy(r.take(n.to_u64()) ?? fail Malformed { what: "it was cut short" })
+}
+
+pub fn read_frames(message: [u8]) -> Vec<Frame> fails { Malformed } {
+    let r = std.bytes.Reader.new(message)
+    let out: Vec<Frame> = []
+    while !r.is_empty() { out.push(read_frame(mut r)?) }
+    out
+}
+
+priv fn read_frame(mut r: std.bytes.Reader) -> Frame fails { Malformed } {
+    let kind = r.u8() ?? fail Malformed { what: "it was cut short" }
+    match kind {
+        0x02 => read_pixels(mut r, false)?
+        0x03 => { let _ = u32_in(mut r)?; .Unused }
+        0x04 => .Disconnected { conn: u32_in(mut r)? }
+        0x07 => read_pixels(mut r, true)?
+        0x0c => {
+            let feature = u32_in(mut r)?
+            let _ = text_in(mut r)?
+            if feature == SESSION_FEATURE { .SessionReady } else { .Unused }
+        }
+        0x10 => read_event(mut r)?
+        0x11 => read_surface(mut r)?
+        0x12 => { let _ = surface_in(mut r)?; .Unused }
+        _ => fail Malformed { what: "it has a frame of type $kind" }
+    }
+}
+
+priv fn read_pixels(mut r: std.bytes.Reader, compressed: bool) -> Frame fails { Malformed } {
+    let at = surface_in(mut r)?
+    let w = u32_in(mut r)?
+    let h = u32_in(mut r)?
+    let n = u32_in(mut r)?
+    let changed = rects_in(mut r, n)?
+    let size: u64 = 0
+    for c in changed {
+        if c.x < 0 || c.y < 0 || c.w < 0 || c.h < 0 || c.x.to_i64() + c.w.to_i64() > w.to_i64() || c.y.to_i64() + c.h.to_i64() > h.to_i64() { fail Malformed { what: "it changes pixels outside the picture" } }
+        size += c.w.to_u64() * c.h.to_u64() * 4
+    }
+    if !compressed {
+        let rows = r.take(size) ?? fail Malformed { what: "it was cut short" }
+        return .Pixels { at, w, h, changed, rows: rows.to_vec() }
+    }
+    let raw = u32_in(mut r)?
+    let packed = u32_in(mut r)?
+    if raw.to_u64() != size { fail Malformed { what: "its pixels don't fill the picture" } }
+    let block = r.take(packed.to_u64()) ?? fail Malformed { what: "it was cut short" }
+    let rows = lz4.decompress_block(block, size) catch { _ => fail Malformed { what: "its pixels can't be unpacked" } }
+    .Pixels { at, w, h, changed, rows }
+}
+
+priv fn role_of(number: u32) -> Role {
+    match number { 0 => .None, 1 => .Toplevel, 2 => .Subsurface, 4 => .Popup, _ => .Other }
+}
+
+priv fn read_surface(mut r: std.bytes.Reader) -> Frame fails { Malformed } {
+    let at = surface_in(mut r)?
+    let role = role_of(u32_in(mut r)?)
+    let _scale = i32_in(mut r)?
+    let view_w = i32_in(mut r)?
+    let view_h = i32_in(mut r)?
+    let state = u32_in(mut r)?
+    let root = u32_in(mut r)?
+    let parent = u32_in(mut r)?
+    let x = i32_in(mut r)?
+    let y = i32_in(mut r)?
+    let z = i32_in(mut r)?
+    .Surface { at, record: Record {
+        role, view_w, view_h, root, parent, x, y, z
+        maximized: state & 1 != 0, fullscreen: state & 2 != 0, minimized: state & 4 != 0
+        geometry: rect_in(mut r)?
+    } }
+}
+
+priv fn read_event(mut r: std.bytes.Reader) -> Frame fails { Malformed } {
+    let op = r.u16_le() ?? fail Malformed { what: "it was cut short" }
+    let size = u32_in(mut r)?
+    let body = r.take(size.to_u64()) ?? fail Malformed { what: "it was cut short" }
+    let a = std.bytes.Reader.new(body)
+    match op {
+        2 => .Title { at: surface_in(mut a)?, title: text_in(mut a)? }
+        3 => {
+            let at = surface_in(mut a)?
+            if u32_in(mut a)? == DESTROYED { .Destroyed { at } } else { .Unused }
+        }
+        4 => {
+            let at = surface_in(mut a)?
+            .Interactive { at, what: match u32_in(mut a)? { 0 | 1 => .MoveOrResize, 4 => .DragStarted, 5 => .DragEnded, _ => .Other } }
+        }
+        7 => .TextInput { conn: u32_in(mut a)?, active: u32_in(mut a)? != 0 }
+        8 => {
+            let at = surface_in(mut a)?
+            let whole = u32_in(mut a)? != 0
+            let n = u32_in(mut a)?
+            let rects = rects_in(mut a, n)?
+            .InputRegion { at, r#region: if whole { .None } else { .Some(rects) } }
+        }
+        9 => {
+            let at = surface_in(mut a)?
+            .PointerLock { conn: at.conn, wanted_by: if at.id == 0 { .None } else { .Some(at) } }
+        }
+        13 => .Synced
+        14 => .AppId { at: surface_in(mut a)?, app_id: text_in(mut a)? }
+        15 => {
+            let at = surface_in(mut a)?
+            let _min_w = i32_in(mut a)?
+            let _min_h = i32_in(mut a)?
+            .SizeLimits { at, max_w: i32_in(mut a)?, max_h: i32_in(mut a)? }
+        }
+        17 => .Configured { at: surface_in(mut a)? }
+        _ => .Unused
+    }
+}

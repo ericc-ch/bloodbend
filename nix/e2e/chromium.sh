@@ -14,7 +14,7 @@ long=$(printf 'abcdefghi %.0s' $(seq 12000))
 has "a very long text" "inserted 120000 characters" b keyboard insert --window "$page" --text "$long"
 does window wait-for-text --window "$page" --text "length 120000" --timeout-ms 60000
 does keyboard press --window "$page" --keys ctrl+a
-does execute --code "await tools.keyboard.insert({ window: $page, text: 'one\\ntwo\\n' })"
+does execute --code "await tools.keyboard.insert({ window: '$page', text: 'one\\ntwo\\n' })"
 has "inserted line breaks all arrive, the last one too" "waited" b window wait-for-text --window "$page" --text "length 8 "
 inserts=$XDG_STATE_HOME/bloodbend/actions.jsonl
 grep -q '"action":"insert 120000 characters in window' "$inserts" || fail "the log has the inserts" ""
@@ -58,9 +58,9 @@ does window wait-for-text --window "$big" --text "THE END" --timeout-ms 3000
 does control click --ref "$(ref "$big" "Pick a file")"
 for _ in $(seq 50); do b window list | grep -q '"Open File"' && break; sleep 0.1; done
 dialog=$(b window list | grep '"Open File"' | cut -d' ' -f1)
-no "a dialog that doesn't describe itself isn't read as its page" "doesn't describe itself" b window read --window "$dialog"
+no "a dialog that doesn't describe itself isn't read as its page" "doesn't describe its controls" b window read --window "$dialog"
 does window close --window "$dialog"
-b launch -- chromium --user-data-dir="$work/controls" --ozone-platform=wayland --new-window "$work/controls.html" > /dev/null 2>&1 || true
+b launch --compositor niri -- chromium --user-data-dir="$work/controls" --ozone-platform=wayland --new-window "$work/controls.html" > /dev/null 2>&1 || true
 [ "$(b window list | grep -c '"controls - Chromium"')" = 2 ] || fail "two windows with one title" "$(b window list)"
 no "two windows with one title aren't mixed" "apart from" b window read --window "$big"
 for twin in $(b window list | grep '"controls - Chromium"' | cut -d' ' -f1); do does window close --window "$twin"; done

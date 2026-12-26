@@ -21,20 +21,19 @@ priv fn dial(path: str) -> std.os.Fd needs { std.sys.Unix } fails { desktop.Erro
 
 // WORKAROUND: takes the socket's path, because a layer that needs `Env` can't use `with_timeout` yet. https://github.com/anomalyco/blood/issues/5610
 pub layer Screen.Wlr(path: str): desktop.Screen needs { fds.Fds, std.sys.Fs, std.sys.Net, std.sys.Unix, std.tasks.Tasks } {
-    fn capture(output: str, area: Option<desktop.Rect>) -> image.Image fails { desktop.Error } {
+    fn capture(output: str) -> image.Image fails { desktop.Error } {
         let conn = dial(path)?
         defer std.sys.Net.close_quiet(move conn)
-        try { with_timeout(std.time.millis(TIMEOUT_MS)) { capture_on(conn, output, area)? } } catch {
+        try { with_timeout(std.time.millis(TIMEOUT_MS)) { capture_on(conn, output)? } } catch {
             std.tasks.Timeout => fail .Unavailable("the compositor didn't finish the capture in time")
             e => fail adapted(e)
         }
     }
 }
 
-priv fn capture_on(conn: std.os.Fd, output: str, area: Option<desktop.Rect>) -> image.Image needs { fds.Fds, std.sys.Fs, std.sys.Net } fails { wayland.Error } {
+priv fn capture_on(conn: std.os.Fd, output: str) -> image.Image needs { fds.Fds, std.sys.Fs, std.sys.Net } fails { wayland.Error } {
     let c = wayland.Connection.new(conn)
     c.load_globals()?
     let copier = wayland.Screencopy.bind(mut c)?
-    let part: Option<wayland.Region> = if area is .Some(r) { .Some(wayland.Region { x: r.x, y: r.y, w: r.w, h: r.h }) } else { .None }
-    copier.capture(mut c, copier.output(output)?, part, .Hidden)?
+    copier.capture(mut c, copier.output(output)?, .None, .Hidden)?
 }

@@ -2,12 +2,13 @@ log=$XDG_STATE_HOME/bloodbend/actions.jsonl
 grep -q '"action":"type [0-9]* characters in window' "$log" || fail "the log has the actions" ""
 if grep -qE 'Zoë|日本' "$log"; then fail "the log must never hold what was typed" ""; fi
 
+does compositor start --name brief --type wland --size 800x600
 does daemon stop
 no "a daemon that stopped" "daemon start --background" b window list
 no "stopping it twice" "isn't running" b daemon stop
 no "a daemon that can't start" "WAYLAND_DISPLAY" env -u WAYLAND_DISPLAY bloodbend daemon start --background
 has "starting it again" "running in the background" env BLOODBEND_DESKTOP="$work/run" bloodbend daemon start --background
-does window list
+has "a compositor ends with the daemon" 1 sh -c "bloodbend compositor list | wc -l"
 
 does daemon stop
 has "a restart with the same state folder" "running in the background" env BLOODBEND_DESKTOP="$work/run" bloodbend daemon start --background

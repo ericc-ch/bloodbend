@@ -50,7 +50,7 @@ switch_and_click() {
 }
 printf 'animations { horizontal-view-movement { spring damping-ratio=1.0 stiffness=400 epsilon=0.0001; }; }\n' > "$work/slow.kdl"
 aside=$(opened zenity --info --text=Aside)
-for one in "$viewer" "$aside"; do niri msg action move-window-to-tiling --id "$one"; niri msg action set-window-width --id "$one" 100%; done
+for one in "$viewer" "$aside"; do niri msg action move-window-to-tiling --id "${one#niri:}"; niri msg action set-window-width --id "${one#niri:}" 100%; done
 switch_and_click
 still=$(pressed_at)
 [ -n "$still" ] || fail "a click after a focus" "$(seen)"

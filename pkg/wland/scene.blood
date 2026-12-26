@@ -1,0 +1,404 @@
+namespace wland
+
+const LEFT: u32 = 0x110
+
+@derive(Eq, Show)
+pub enum Phase { Starting, Running, Ended { why: str } }
+
+pub struct Surface {
+    pub at: SurfaceId
+    pub record: Record
+    pub shown: bool = false
+    pub buffer_w: u32 = 0
+    pub buffer_h: u32 = 0
+    pub pixels: std.bytes.Bytes
+    pub input: Option<Vec<desktop.Rect>> = .None
+    pub age: u64
+    pub number: u64 = 0
+    pub title: str = ""
+    pub app_id: str = ""
+    pub fixed_size: bool = false
+    pub sized: bool = false
+    pub height: i64 = 0
+    pub told: Option<desktop.Point> = .None
+}
+
+pub struct Scene {
+    pub w: i32
+    pub h: i32
+    pub version: str = ""
+    pub phase: Phase = .Starting
+    pub surfaces: Vec<Surface> = []
+    pub calls: Vec<Call> = []
+    priv births: u64 = 0
+    priv windows: u64 = 0
+    priv top: i64 = 0
+    priv bottom: i64 = 0
+    pub focused: Option<SurfaceId> = .None
+    priv newest_conn: u32 = 0
+    priv conn_at_launch: u32 = 0
+    priv writable: Vec<u32> = []
+    priv lent: Vec<u32> = []
+    priv mouse: Mouse = Mouse {}
+}
+
+@derive(Copy)
+priv enum Holding { Nothing, Drag, Window }
+
+@derive(Copy)
+priv struct Mouse {
+    at: desktop.Point = desktop.Point { x: 0, y: 0 }
+    over: Option<SurfaceId> = .None
+    pressed_on: Option<SurfaceId> = .None
+    buttons: u32 = 0
+    holding: Holding = .Nothing
+    locked_by: Option<SurfaceId> = .None
+}
+
+@derive(Copy)
+priv struct Hit { at: SurfaceId, x: f64, y: f64 }
+
+pub fn Scene.new(w: i32, h: i32) -> Scene { Scene { w, h } }
+
+fn Surface.size(s: Surface) -> desktop.Point {
+    if s.record.view_w > 0 && s.record.view_h > 0 { return desktop.Point { x: s.record.view_w, y: s.record.view_h } }
+    desktop.Point { x: s.buffer_w.to_i32(), y: s.buffer_h.to_i32() }
+}
+
+fn Surface.geometry(s: Surface) -> desktop.Rect {
+    if s.record.geometry.w > 0 && s.record.geometry.h > 0 { return s.record.geometry }
+    let size = s.size()
+    desktop.Rect { x: 0, y: 0, w: size.x, h: size.y }
+}
+
+fn Surface.is_window(s: Surface) -> bool { s.record.role == .Toplevel && s.shown }
+
+fn Surface.fills(s: Surface) -> bool { s.record.maximized || s.record.fullscreen }
+
+fn Scene.position(s: Scene, window: Surface) -> desktop.Point {
+    if window.fills() { return desktop.Point { x: 0, y: 0 } }
+    let g = window.geometry()
+    desktop.Point { x: std.num.max(0, (s.w - g.w) / 2), y: std.num.max(0, (s.h - g.h) / 2) }
+}
+
+fn Scene.origin(s: Scene, window: Surface) -> desktop.Point {
+    let at = s.position(window)
+    let g = window.geometry()
+    desktop.Point { x: at.x - g.x, y: at.y - g.y }
+}
+
+fn Scene.index(s: Scene, at: SurfaceId) -> Option<u64> {
+    for i in 0..s.surfaces.len() { if s.surfaces[i].at == at { return .Some(i) } }
+    .None
+}
+
+pub fn Scene.window(s: Scene, number: u64) -> Option<SurfaceId> {
+    for one in s.surfaces { if one.is_window() && one.number == number { return .Some(one.at) } }
+    .None
+}
+
+fn Scene.stack(s: Scene) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for i in 0..s.surfaces.len() { if s.surfaces[i].is_window() && !s.surfaces[i].record.minimized { out.push(i) } }
+    out.sort_by_key({ i => s.surfaces[i].height })
+    out
+}
+
+pub fn Scene.is_visible(s: Scene, at: SurfaceId) -> bool {
+    let covered = true
+    for i in s.stack() {
+        if s.surfaces[i].at == at { covered = false } else if s.surfaces[i].fills() { covered = true }
+    }
+    !covered
+}
+
+fn Scene.layers(s: Scene, window: u64) -> Vec<u64> {
+    let out: Vec<u64> = []
+    s.add_layers(window, s.surfaces[window].at, mut out)
+    out
+}
+
+priv fn Scene.add_layers(s: Scene, at: u64, root: SurfaceId, mut out: Vec<u64>) {
+    if out.contains(at) { return }
+    let me = s.surfaces[at].at
+    let children: Vec<u64> = []
+    for i in 0..s.surfaces.len() {
+        let c = s.surfaces[i]
+        if c.shown && i != at && c.at.conn == me.conn && c.record.root == root.id && c.record.parent == me.id && (c.record.role == .Subsurface || c.record.role == .Popup) { children.push(i) }
+    }
+    children.sort_by_key({ i => s.rank(i) })
+    for c in children { if s.is_below(c) { s.add_layers(c, root, mut out) } }
+    out.push(at)
+    for c in children { if !s.is_below(c) { s.add_layers(c, root, mut out) } }
+}
+
+priv fn Scene.is_below(s: Scene, i: u64) -> bool { s.surfaces[i].record.role == .Subsurface && s.surfaces[i].record.z < 0 }
+
+priv fn Scene.rank(s: Scene, i: u64) -> (u32, i32, u64) {
+    let one = s.surfaces[i]
+    if one.record.role == .Popup { (1, 0, one.age) } else { (0, one.record.z, one.age) }
+}
+
+priv fn Scene.hit(s: Scene, at: desktop.Point) -> Option<Hit> {
+    let windows = s.stack()
+    for n in 0..windows.len() {
+        let window = windows[windows.len() - 1 - n]
+        let origin = s.origin(s.surfaces[window])
+        let layers = s.layers(window)
+        for m in 0..layers.len() {
+            let one = s.surfaces[layers[layers.len() - 1 - m]]
+            let x = at.x - origin.x - one.record.x
+            let y = at.y - origin.y - one.record.y
+            if takes_input(one, x, y) { return .Some(Hit { at: one.at, x: x.to_f64(), y: y.to_f64() }) }
+        }
+    }
+    .None
+}
+
+priv fn takes_input(s: Surface, x: i32, y: i32) -> bool {
+    let size = s.size()
+    if x < 0 || y < 0 || x >= size.x || y >= size.y { return false }
+    if s.input is .Some(rects) { rects.any({ r => x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h }) } else { true }
+}
+
+priv fn Scene.point_on(s: Scene, at: SurfaceId) -> Option<Hit> {
+    let i = s.index(at) ?? return .None
+    let one = s.surfaces[i]
+    let root = s.index(SurfaceId { conn: at.conn, id: one.record.root }) ?? i
+    let origin = s.origin(s.surfaces[root])
+    .Some(Hit { at, x: (s.mouse.at.x - origin.x - one.record.x).to_f64(), y: (s.mouse.at.y - origin.y - one.record.y).to_f64() })
+}
+
+pub fn Scene.receive(mut s: Scene, frame: Frame) {
+    match frame {
+        .SessionReady => { s.calls.push(.Init); s.calls.push(.DesktopSize { w: s.w, h: s.h }); s.calls.push(.Resume) }
+        .Synced => s.phase = .Running
+        .Disconnected { conn } => {
+            s.surfaces = s.surfaces.filter { one => one.at.conn != conn }
+            s.writable = s.writable.filter { c => c != conn }
+            s.forget_lost()
+        }
+        .Surface { at, record } => s.note(at, record)
+        .Pixels { at, w, h, changed, rows } => s.paint(at, w, h, changed, rows)
+        .Title { at, title } => if s.index(at) is .Some(i) { s.surfaces[i].title = title.clone() }
+        .AppId { at, app_id } => if s.index(at) is .Some(i) { s.surfaces[i].app_id = app_id.clone() }
+        .Destroyed { at } => {
+            s.surfaces = s.surfaces.filter { one => one.at != at }
+            s.forget_lost()
+        }
+        .Interactive { at, what } => s.interact(at, what)
+        .TextInput { conn, active } => {
+            s.writable = s.writable.filter { c => c != conn }
+            if active { s.writable.push(conn) }
+        }
+        .InputRegion { at, r#region } => if s.index(at) is .Some(i) { s.surfaces[i].input = r#region.clone() }
+        .PointerLock { conn, wanted_by } => {
+            if s.mouse.locked_by is .Some(by) && by.conn == conn { s.mouse.locked_by = .None }
+            if wanted_by is .Some(at) { s.mouse.locked_by = .Some(at); s.calls.push(.PointerLockGranted { at }) }
+        }
+        .SizeLimits { at, max_w, max_h } => if s.index(at) is .Some(i) { s.surfaces[i].fixed_size = max_w > 0 && max_w < s.w || max_h > 0 && max_h < s.h }
+        .Configured { at } => if s.index(at) is .Some(i) && !s.surfaces[i].sized {
+            s.surfaces[i].sized = true
+            if !s.surfaces[i].fixed_size { s.calls.push(.SetMaximized { at }) }
+        }
+        .Unused => {}
+    }
+    s.tell_positions()
+}
+
+priv fn Scene.note(mut s: Scene, at: SurfaceId, record: Record) {
+    s.newest_conn = std.num.max(s.newest_conn, at.conn)
+    let i = s.index(at) ?? {
+        s.births += 1
+        s.surfaces.push(Surface { at, record, pixels: std.bytes.Bytes.new(), age: s.births })
+        s.surfaces.len() - 1
+    }
+    s.surfaces[i].record = record
+    if record.role == .Toplevel && s.surfaces[i].number == 0 { s.windows += 1; s.surfaces[i].number = s.windows }
+    if record.role == .None { s.surfaces[i].shown = false; s.surfaces[i].sized = false; s.surfaces[i].number = 0 }
+    if record.role == .None || record.minimized { s.forget_lost() }
+}
+
+priv fn Scene.paint(mut s: Scene, at: SurfaceId, w: u32, h: u32, changed: Vec<desktop.Rect>, rows: Vec<u8>) {
+    let i = s.index(at) ?? return
+    let stride = w.to_u64() * 4
+    if s.surfaces[i].buffer_w != w || s.surfaces[i].buffer_h != h {
+        s.surfaces[i].buffer_w = w
+        s.surfaces[i].buffer_h = h
+        s.surfaces[i].pixels = std.bytes.Bytes.new()
+        s.surfaces[i].pixels.resize(stride * h.to_u64(), 0)
+    }
+    let from: u64 = 0
+    for c in changed {
+        let width = c.w.to_u64() * 4
+        for y in c.y..c.y + c.h {
+            s.surfaces[i].pixels.copy_from_slice(y.to_u64() * stride + c.x.to_u64() * 4, rows, from, width)
+            from += width
+        }
+    }
+    let opens = !s.surfaces[i].shown
+    s.surfaces[i].shown = true
+    if opens && s.surfaces[i].is_window() {
+        s.raise(i)
+        s.focus(at)
+    }
+}
+
+priv fn Scene.interact(mut s: Scene, at: SurfaceId, what: Interaction) {
+    match what {
+        .MoveOrResize => if s.mouse.buttons > 0 { s.let_mouse_go(at.conn, .Window) }
+        .DragStarted => if s.mouse.buttons > 0 { s.let_mouse_go(at.conn, .Drag) } else { s.calls.push(.DragCancel) }
+        .DragEnded => s.mouse.holding = .Nothing
+        .Other => {}
+    }
+}
+
+priv fn Scene.let_mouse_go(mut s: Scene, conn: u32, holding: Holding) {
+    s.calls.push(.PointerLeave { conn })
+    s.mouse.over = .None
+    s.mouse.pressed_on = .None
+    s.mouse.holding = holding
+}
+
+priv fn Scene.raise(mut s: Scene, i: u64) { s.top += 1; s.surfaces[i].height = s.top }
+
+priv fn Scene.focus(mut s: Scene, at: SurfaceId) {
+    if s.focused == .Some(at) { return }
+    if s.focused is .Some(old) { s.calls.push(.KeyboardLeave { conn: old.conn }) }
+    s.focused = .Some(at)
+    s.calls.push(.KeyboardEnter { at })
+}
+
+priv fn Scene.focus_top(mut s: Scene) {
+    let windows = s.stack()
+    if windows.len() > 0 { s.focus(s.surfaces[windows[windows.len() - 1]].at) }
+}
+
+priv fn Scene.is_there(s: Scene, at: SurfaceId) -> bool { if s.index(at) is .Some(i) { s.surfaces[i].shown } else { false } }
+
+priv fn Scene.forget_lost(mut s: Scene) {
+    if s.mouse.over is .Some(at) && !s.is_there(at) { s.mouse.over = .None }
+    if s.mouse.pressed_on is .Some(at) && !s.is_there(at) { s.mouse.pressed_on = .None }
+    if s.mouse.locked_by is .Some(at) && !s.is_there(at) { s.mouse.locked_by = .None }
+    let at = s.focused ?? return
+    if !s.stack().any({ i => s.surfaces[i].at == at }) {
+        s.focused = .None
+        s.focus_top()
+    }
+}
+
+priv fn Scene.tell_positions(mut s: Scene) {
+    for i in s.stack() {
+        let at = s.position(s.surfaces[i])
+        if s.surfaces[i].told == .Some(at) { continue }
+        s.surfaces[i].told = .Some(at)
+        s.calls.push(.SetWindowPosition { at: s.surfaces[i].at, x: at.x, y: at.y })
+    }
+}
+
+pub fn Scene.bring_forward(mut s: Scene, at: SurfaceId) {
+    let i = s.index(at) ?? return
+    if s.surfaces[i].record.minimized { s.surfaces[i].record.minimized = false; s.calls.push(.Unminimize { at }) }
+    s.raise(i)
+    s.focus(at)
+}
+
+pub fn Scene.send_back(mut s: Scene, at: SurfaceId) {
+    let i = s.index(at) ?? return
+    s.bottom -= 1
+    s.surfaces[i].height = s.bottom
+    s.focus_top()
+}
+
+pub fn Scene.note_launch(mut s: Scene) { s.conn_at_launch = s.newest_conn }
+pub fn Scene.is_from_launch(s: Scene, at: SurfaceId) -> bool { at.conn > s.conn_at_launch }
+
+pub fn Scene.takes_text(s: Scene) -> Option<u32> {
+    let at = s.focused ?? return .None
+    if s.writable.contains(at.conn) { .Some(at.conn) } else { .None }
+}
+
+pub fn Scene.move_mouse(mut s: Scene, to: desktop.Point, time: u32) {
+    let dx = (to.x - s.mouse.at.x).to_f64()
+    let dy = (to.y - s.mouse.at.y).to_f64()
+    if s.mouse.locked_by is .Some(at) {
+        let still = s.point_on(at) ?? return
+        s.calls.push(.PointerMotion { conn: at.conn, time, x: still.x, y: still.y, dx, dy })
+        return
+    }
+    s.mouse.at = to
+    match s.mouse.holding {
+        .Window => {}
+        .Drag => {
+            let under = s.hit(to)
+            let (over, x, y): (Option<SurfaceId>, f64, f64) = if under is .Some(h) { (.Some(h.at), h.x, h.y) } else { (.None, 0.0, 0.0) }
+            s.calls.push(.DragMotion { over, time, x, y })
+        }
+        .Nothing => if s.mouse.pressed_on is .Some(at) {
+            let on = s.point_on(at) ?? return
+            s.calls.push(.PointerMotion { conn: at.conn, time, x: on.x, y: on.y, dx, dy })
+        } else if !s.enter_under_mouse() && s.hit(to) is .Some(h) {
+            s.calls.push(.PointerMotion { conn: h.at.conn, time, x: h.x, y: h.y, dx, dy })
+        }
+    }
+}
+
+priv fn Scene.enter_under_mouse(mut s: Scene) -> bool {
+    let under = s.hit(s.mouse.at)
+    let at: Option<SurfaceId> = if under is .Some(h) { .Some(h.at) } else { .None }
+    if at == s.mouse.over { return false }
+    if s.mouse.over is .Some(old) { s.calls.push(.PointerLeave { conn: old.conn }) }
+    s.mouse.over = at
+    if under is .Some(h) { s.calls.push(.PointerEnter { at: h.at, x: h.x, y: h.y }) }
+    true
+}
+
+pub fn Scene.press_button(mut s: Scene, button: desktop.Button, time: u32) {
+    if !(s.mouse.locked_by is .Some(_)) { let _ = s.enter_under_mouse() }
+    for one in s.surfaces { if one.record.role == .Popup && one.shown && s.mouse.over != .Some(one.at) { s.calls.push(.DismissPopup { at: one.at }) } }
+    s.mouse.buttons += 1
+    let at = s.mouse.over ?? return
+    s.mouse.pressed_on = .Some(at)
+    if s.index(at) is .Some(i) && s.index(SurfaceId { conn: at.conn, id: s.surfaces[i].record.root }) is .Some(window) && s.surfaces[window].is_window() {
+        s.raise(window)
+        s.focus(s.surfaces[window].at)
+    }
+    s.calls.push(.PointerButton { conn: at.conn, time, button: button_code(button), pressed: true })
+}
+
+pub fn Scene.release_button(mut s: Scene, button: desktop.Button, time: u32) {
+    if s.mouse.buttons > 0 { s.mouse.buttons -= 1 }
+    match s.mouse.holding {
+        .Drag => s.calls.push(.DragDrop)
+        .Window => {}
+        .Nothing => if s.mouse.pressed_on is .Some(at) { s.calls.push(.PointerButton { conn: at.conn, time, button: button_code(button), pressed: false }) }
+    }
+    if s.mouse.buttons > 0 { return }
+    s.mouse.holding = .Nothing
+    s.mouse.pressed_on = .None
+    let _ = s.enter_under_mouse()
+}
+
+priv fn button_code(button: desktop.Button) -> u32 { match button { .Left => LEFT, .Right => LEFT + 1, .Middle => LEFT + 2 } }
+
+const NOTCH: i32 = 15
+
+pub fn Scene.turn_wheel(mut s: Scene, axis: gestures.Axis, step: i32, time: u32) {
+    let _ = s.enter_under_mouse()
+    let at = s.mouse.over ?? return
+    s.calls.push(.PointerAxis { conn: at.conn, time, axis: match axis { .Vertical => 0, .Horizontal => 1 }, by: (step * NOTCH).to_f64(), notches_120: step * 120 })
+}
+
+pub fn Scene.key(mut s: Scene, key: u32, pressed: bool, time: u32) {
+    if s.focused is .Some(at) { s.calls.push(.Key { conn: at.conn, time, key, pressed }) }
+}
+
+fn Scene.lend_keys(mut s: Scene, lent: Vec<u32>) {
+    if s.lent == lent { return }
+    s.calls.push(if lent.is_empty() { Call.SetKeymap { text: "", modifiers: [] } } else { typing_keymap(lent) })
+    s.lent = lent.clone()
+}
+
+pub fn Scene.take_calls(mut s: Scene) -> Vec<Call> {
+    std.mem.take(mut s.calls)
+}

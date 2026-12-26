@@ -1,4 +1,4 @@
-namespace wayland_desktop
+namespace gestures
 
 const GLIDE_STEP_MS: u64 = 8
 const GLIDE_MIN_MS: f64 = 120.0
@@ -6,11 +6,17 @@ const GLIDE_MAX_MS: f64 = 900.0
 const BEND_MAX: f64 = 80.0
 
 @derive(Copy, Eq, Show)
+pub enum Press { Pressed, Released }
+
+@derive(Copy, Eq, Show)
+pub enum Axis { Vertical, Horizontal }
+
+@derive(Copy, Eq, Show)
 pub enum Deed {
     Move(desktop.Point)
     Hold(u32)
-    Button(desktop.Button, wayland.Press)
-    Wheel(wayland.Axis, i32)
+    Button(desktop.Button, Press)
+    Wheel(Axis, i32)
 }
 
 @derive(Copy, Eq, Show)
@@ -45,7 +51,7 @@ pub fn plan_click(desk: desktop.Rect, at: desktop.Point, button: desktop.Button,
 
 pub fn plan_scroll(desk: desktop.Rect, at: desktop.Point, down: i32, right: i32, pace: desktop.Pace, mut rng: std.rand.Rng) -> Vec<Timed> {
     let out = plan_hover(desk, at, pace, mut rng)
-    let axes: [(wayland.Axis, i32); 2] = [(.Vertical, down), (.Horizontal, right)]
+    let axes: [(Axis, i32); 2] = [(.Vertical, down), (.Horizontal, right)]
     for (axis, notches) in axes {
         let step: i32 = if notches < 0 { -1 } else { 1 }
         for _ in 0..notches * step { out.push(Timed { after_ms: pause_of(pace, 25, 90, mut rng), deed: .Wheel(axis, step) }) }

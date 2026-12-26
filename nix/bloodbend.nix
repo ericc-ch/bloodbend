@@ -2,8 +2,10 @@
   lib,
   stdenvNoCC,
   cacert,
+  xwayland-satellite,
   blood,
   vendor,
+  wlandr,
   commit,
 }:
 let
@@ -36,7 +38,7 @@ let
     '';
     dontFixup = true;
     outputHashMode = "recursive";
-    outputHash = "sha256-qOENRL5XZh6seeUT8zuOBfM9/FTaeo8DezSeEtG54qo=";
+    outputHash = "sha256-YqnzudA6sj+jUfdsiNDohs1zionwkI9NiABbqEbIh28=";
   };
 in
 stdenvNoCC.mkDerivation {
@@ -49,7 +51,10 @@ stdenvNoCC.mkDerivation {
   nativeBuildInputs = [ blood ];
 
   postPatch = ''
-    substituteInPlace app/main.blood --replace-fail 'COMMIT: str = "unknown"' 'COMMIT: str = "${commit}"'
+    substituteInPlace app/main.blood \
+      --replace-fail 'COMMIT: str = "unknown"' 'COMMIT: str = "${commit}"' \
+      --replace-fail 'WLANDR: str = "wlandr"' 'WLANDR: str = "${lib.getExe wlandr}"' \
+      --replace-fail 'XWAYLAND_SATELLITE: str = "auto"' 'XWAYLAND_SATELLITE: str = "${lib.getExe xwayland-satellite}"'
   '';
 
   configurePhase = ''

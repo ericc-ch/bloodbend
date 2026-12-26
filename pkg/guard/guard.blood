@@ -1,6 +1,7 @@
 namespace guard
 
 pub const BEFORE_THAT: str = "characters before that"
+pub const STOPPED: str = "the user pressed stop; ask them, and they can run `bloodbend resume`"
 const KEY_CHUNK: u64 = 24
 const HUMAN_KEY_CHUNK: u64 = 6
 const INSERT_CHUNK: u64 = 1000
@@ -11,17 +12,17 @@ const FOCUS_WAIT_MS: i64 = 25
 
 pub service Gate {
     fn open() fails { desktop.Error };
-    fn admit(window: u64) -> desktop.Window fails { desktop.Error };
-    fn admit_focused(window: u64) fails { desktop.Error };
+    fn admit(window: desktop.WindowId) -> desktop.Window fails { desktop.Error };
+    fn admit_focused(window: desktop.WindowId) fails { desktop.Error };
 }
 
-pub layer Gate.Live(stop_file: str): Gate needs { desktop.Session, desktop.Windows, std.sys.Fs } {
+pub layer Gate.Live(stop_file: str): Gate needs { desktop.Lock, desktop.Windows, std.sys.Fs } {
     fn open() fails { desktop.Error } { check_open(stop_file)? }
-    fn admit(window: u64) -> desktop.Window fails { desktop.Error } {
+    fn admit(window: desktop.WindowId) -> desktop.Window fails { desktop.Error } {
         check_open(stop_file)?
         desktop.find_window(window)?
     }
-    fn admit_focused(window: u64) fails { desktop.Error } {
+    fn admit_focused(window: desktop.WindowId) fails { desktop.Error } {
         check_open(stop_file)?
         let all = desktop.Windows.list()?
         let target = all.find({ w => w.id == window }) ?? fail .Refused("there is no window $window")
@@ -31,31 +32,31 @@ pub layer Gate.Live(stop_file: str): Gate needs { desktop.Session, desktop.Windo
     }
 }
 
-priv fn check_open(stop_file: str) needs { desktop.Session, std.sys.Fs } fails { desktop.Error } {
+priv fn check_open(stop_file: str) needs { desktop.Lock, std.sys.Fs } fails { desktop.Error } {
     let stopped = std.sys.Fs.exists(stop_file) catch { std.sys.IoError { kind, .. } => fail .Unavailable("$stop_file: $kind") }
-    if stopped { fail .Blocked("the user pressed stop; ask them, and they can run `bloodbend resume`") }
-    if desktop.Session.locked()? { fail .Blocked("the screen is locked") }
+    if stopped { fail .Blocked(STOPPED.clone()) }
+    if desktop.Lock.locked()? { fail .Blocked("the screen is locked") }
 }
 
 pub service Hands {
-    fn focus(window: u64) fails { desktop.Error };
-    fn close(window: u64) fails { desktop.Error };
+    fn focus(window: desktop.WindowId) fails { desktop.Error };
+    fn close(window: desktop.WindowId) fails { desktop.Error };
     fn launch(command: Vec<str>) fails { desktop.Error };
-    fn hide(window: u64, keep_focus_on: Option<u64>) fails { desktop.Error };
-    fn click(window: u64, at: desktop.Point, button: desktop.Button, count: u32, holding: str, pace: desktop.Pace) -> desktop.Point fails { desktop.Error };
-    fn hover(window: u64, at: desktop.Point, pace: desktop.Pace) -> desktop.Point fails { desktop.Error };
-    fn drag(window: u64, from_at: desktop.Point, to_at: desktop.Point, pace: desktop.Pace) -> desktop.Point fails { desktop.Error };
-    fn scroll(window: u64, at: desktop.Point, down: i32, right: i32, pace: desktop.Pace) -> desktop.Point fails { desktop.Error };
-    fn type_text(window: u64, text: str, instant: bool) fails { desktop.Error };
-    fn insert_text(window: u64, text: str) fails { desktop.Error };
-    fn press(window: u64, keys: str, instant: bool) fails { desktop.Error };
-    fn press_control(window: u64, at: desktop.Handle) fails { desktop.Error };
-    fn fill_control(window: u64, at: desktop.Handle, text: str) fails { desktop.Error };
-    fn focus_control(window: u64, at: desktop.Handle) fails { desktop.Error };
+    fn hide(window: desktop.WindowId, keep_focus_on: Option<desktop.WindowId>) fails { desktop.Error };
+    fn click(window: desktop.WindowId, at: desktop.Point, button: desktop.Button, count: u32, holding: str, pace: desktop.Pace) -> desktop.Point fails { desktop.Error };
+    fn hover(window: desktop.WindowId, at: desktop.Point, pace: desktop.Pace) -> desktop.Point fails { desktop.Error };
+    fn drag(window: desktop.WindowId, from_at: desktop.Point, to_at: desktop.Point, pace: desktop.Pace) -> desktop.Point fails { desktop.Error };
+    fn scroll(window: desktop.WindowId, at: desktop.Point, down: i32, right: i32, pace: desktop.Pace) -> desktop.Point fails { desktop.Error };
+    fn type_text(window: desktop.WindowId, text: str, instant: bool) fails { desktop.Error };
+    fn insert_text(window: desktop.WindowId, text: str) fails { desktop.Error };
+    fn press(window: desktop.WindowId, keys: str, instant: bool) fails { desktop.Error };
+    fn press_control(window: desktop.WindowId, at: desktop.Handle) fails { desktop.Error };
+    fn fill_control(window: desktop.WindowId, at: desktop.Handle, text: str) fails { desktop.Error };
+    fn focus_control(window: desktop.WindowId, at: desktop.Handle) fails { desktop.Error };
 }
 
 pub layer Hands.Guarded: Hands needs { Gate, desktop.Input, desktop.Tree, desktop.Windows, std.sys.Clock } {
-    fn focus(window: u64) fails { desktop.Error } {
+    fn focus(window: desktop.WindowId) fails { desktop.Error } {
         let _ = Gate.admit(window)?
         desktop.Windows.focus(window)?
         for _ in 0..FOCUS_TRIES {
@@ -64,24 +65,24 @@ pub layer Hands.Guarded: Hands needs { Gate, desktop.Input, desktop.Tree, deskto
         }
         fail .Refused("window $window didn't get the focus")
     }
-    fn close(window: u64) fails { desktop.Error } { let _ = Gate.admit(window)?; desktop.Windows.close(window)? }
+    fn close(window: desktop.WindowId) fails { desktop.Error } { let _ = Gate.admit(window)?; desktop.Windows.close(window)? }
     fn launch(command: Vec<str>) fails { desktop.Error } {
         Gate.open()?
         desktop.Windows.launch(command)?
     }
-    fn hide(window: u64, keep_focus_on: Option<u64>) fails { desktop.Error } {
+    fn hide(window: desktop.WindowId, keep_focus_on: Option<desktop.WindowId>) fails { desktop.Error } {
         Gate.open()?
         desktop.Windows.hide(window)?
         let user = keep_focus_on ?? return
         if desktop.Windows.list()?.any({ w => w.id == user && !w.focused }) { desktop.Windows.focus(user)? }
     }
-    fn hover(window: u64, at: desktop.Point, pace: desktop.Pace) -> desktop.Point fails { desktop.Error } {
+    fn hover(window: desktop.WindowId, at: desktop.Point, pace: desktop.Pace) -> desktop.Point fails { desktop.Error } {
         Gate.admit_focused(window)?
         let there = on_desk(at)?
         desktop.Input.hover(desktop.Windows.bounds()?, there, pace)?
         there
     }
-    fn click(window: u64, at: desktop.Point, button: desktop.Button, count: u32, holding: str, pace: desktop.Pace) -> desktop.Point fails { desktop.Error } {
+    fn click(window: desktop.WindowId, at: desktop.Point, button: desktop.Button, count: u32, holding: str, pace: desktop.Pace) -> desktop.Point fails { desktop.Error } {
         if count == 0 || count > 3 { fail .Invalid("count is 1, 2 or 3") }
         Gate.admit_focused(window)?
         let before = desktop.Windows.list()?
@@ -90,13 +91,13 @@ pub layer Hands.Guarded: Hands needs { Gate, desktop.Input, desktop.Tree, deskto
         landed_on(window, before)?
         there
     }
-    fn drag(window: u64, from_at: desktop.Point, to_at: desktop.Point, pace: desktop.Pace) -> desktop.Point fails { desktop.Error } {
+    fn drag(window: desktop.WindowId, from_at: desktop.Point, to_at: desktop.Point, pace: desktop.Pace) -> desktop.Point fails { desktop.Error } {
         Gate.admit_focused(window)?
         let there = on_desk(to_at)?
         desktop.Input.drag(desktop.Windows.bounds()?, on_desk(from_at)?, there, pace)?
         there
     }
-    fn scroll(window: u64, at: desktop.Point, down: i32, right: i32, pace: desktop.Pace) -> desktop.Point fails { desktop.Error } {
+    fn scroll(window: desktop.WindowId, at: desktop.Point, down: i32, right: i32, pace: desktop.Pace) -> desktop.Point fails { desktop.Error } {
         if down == 0 && right == 0 { fail .Invalid("say how far to scroll: down, right or both") }
         if down < -50 || down > 50 || right < -50 || right > 50 { fail .Invalid("scroll at most 50 notches at a time") }
         Gate.admit_focused(window)?
@@ -104,21 +105,21 @@ pub layer Hands.Guarded: Hands needs { Gate, desktop.Input, desktop.Tree, deskto
         desktop.Input.scroll(desktop.Windows.bounds()?, there, down, right, pace)?
         there
     }
-    fn type_text(window: u64, text: str, instant: bool) fails { desktop.Error } { type_into(window, text, instant)? }
-    fn insert_text(window: u64, text: str) fails { desktop.Error } { insert_into(window, text)? }
-    fn press(window: u64, keys: str, instant: bool) fails { desktop.Error } { press_in(window, keys, instant)? }
-    fn press_control(window: u64, at: desktop.Handle) fails { desktop.Error } { let _ = Gate.admit(window)?; desktop.Tree.press(at)? }
-    fn fill_control(window: u64, at: desktop.Handle, text: str) fails { desktop.Error } {
+    fn type_text(window: desktop.WindowId, text: str, instant: bool) fails { desktop.Error } { type_into(window, text, instant)? }
+    fn insert_text(window: desktop.WindowId, text: str) fails { desktop.Error } { insert_into(window, text)? }
+    fn press(window: desktop.WindowId, keys: str, instant: bool) fails { desktop.Error } { press_in(window, keys, instant)? }
+    fn press_control(window: desktop.WindowId, at: desktop.Handle) fails { desktop.Error } { let _ = Gate.admit(window)?; desktop.Tree.press(at)? }
+    fn fill_control(window: desktop.WindowId, at: desktop.Handle, text: str) fails { desktop.Error } {
         let _ = Gate.admit(window)?
         if !desktop.Tree.fill(at, text)? { fail .Refused("this control wasn't filled in the background: it may not be a text field, it may be read-only, or the app may not allow it, as Chromium and Electron apps don't. To write into a text field there, use `window focus`, `control focus` or `mouse click` on it, `keyboard press --keys ctrl+a` and `keyboard insert`") }
     }
-    fn focus_control(window: u64, at: desktop.Handle) fails { desktop.Error } {
+    fn focus_control(window: desktop.WindowId, at: desktop.Handle) fails { desktop.Error } {
         Gate.admit_focused(window)?
         desktop.Tree.grab(at)?
     }
 }
 
-priv fn landed_on(window: u64, before: Vec<desktop.Window>) needs { desktop.Windows } fails { desktop.Error } {
+priv fn landed_on(window: desktop.WindowId, before: Vec<desktop.Window>) needs { desktop.Windows } fails { desktop.Error } {
     let after = desktop.Windows.list()?
     if !after.any({ w => w.id == window && !w.focused }) { return }
     let other = after.find({ w => w.focused }) ?? return
@@ -134,7 +135,7 @@ priv fn check_text(text: str) fails { desktop.Error } {
     }
 }
 
-priv fn type_into(window: u64, text: str, instant: bool) needs { Gate, desktop.Input } fails { desktop.Error } {
+priv fn type_into(window: desktop.WindowId, text: str, instant: bool) needs { Gate, desktop.Input } fails { desktop.Error } {
     check_text(text)?
     let total = text.char_count()
     if !instant && total > HUMAN_KEY_TEXT_MAX { fail .Invalid("`keyboard type` takes at most $HUMAN_KEY_TEXT_MAX characters a call at a person's pace, so nothing was typed; use `keyboard insert`, or instant typing, which takes $KEY_TEXT_MAX") }
@@ -146,7 +147,7 @@ priv fn type_into(window: u64, text: str, instant: bool) needs { Gate, desktop.I
     }
 }
 
-priv fn insert_into(window: u64, text: str) needs { Gate, desktop.Input } fails { desktop.Error } {
+priv fn insert_into(window: desktop.WindowId, text: str) needs { Gate, desktop.Input } fails { desktop.Error } {
     check_text(text)?
     let total = text.char_count()
     let inserted: u64 = 0
@@ -170,11 +171,12 @@ priv fn with_progress(e: desktop.Error, verb: str, done: u64, total: u64) -> des
         .Refused(m) => .Refused("$m$note")
         .Protocol(m) => .Protocol("$m$note")
         .Invalid(m) => .Invalid("$m$note")
+        .Undescribed(m) => .Undescribed("$m$note")
         .Blocked(m) => .Blocked("$m$note")
     }
 }
 
-priv fn press_in(window: u64, keys: str, instant: bool) needs { Gate, desktop.Input } fails { desktop.Error } {
+priv fn press_in(window: desktop.WindowId, keys: str, instant: bool) needs { Gate, desktop.Input } fails { desktop.Error } {
     Gate.admit_focused(window)?
     desktop.Input.press(keys, instant)?
 }

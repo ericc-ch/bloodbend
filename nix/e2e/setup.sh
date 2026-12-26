@@ -18,7 +18,8 @@ no() { local name=$1 text=$2 out; shift 2; if out=$("$@" 2>&1); then fail "$name
 b() { bloodbend "$@"; }
 does() { local out; out=$(bloodbend "$@" 2>&1) || fail "$*" "$out"; }
 ref() { b window read --window "$1" --containing "$2" --only-controls | grep -o 'ref=e[0-9-]*' | head -1 | cut -c5-; }
-opened() { local out; out=$(b launch -- "$@" 2>&1) || fail "launch $*" "$out"; grep -o 'window [0-9]*' <<< "$out" | cut -d' ' -f2 | grep . || fail "launch $* (no window)" "$out"; }
+opened_on() { local out on=$1; shift; out=$(b launch --compositor "$on" -- "$@" 2>&1) || fail "launch $*" "$out"; grep -o "window $on:[0-9]*" <<< "$out" | cut -d' ' -f2 | grep . || fail "launch $* (no window)" "$out"; }
+opened() { opened_on niri "$@"; }
 
 calc=$(opened gnome-calculator)
 does window wait-for-text --window "$calc" --text Undo

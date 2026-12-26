@@ -32,13 +32,13 @@ priv enum Progress {
     Unreachable
 }
 
-priv struct Launched { window: desktop.Window, had_focus: Option<u64> }
+priv struct Launched { window: desktop.Window, had_focus: Option<desktop.WindowId> }
 
 priv fn launch(command: Vec<str>, directory: str, background: bool, paths: Paths) -> Launched needs { desktop.Windows, guard.Hands, std.Log, std.sys.Clock, std.sys.Fs, std.tasks.Tasks } fails { desktop.Error } {
     if command.is_empty() { fail .Invalid("launch needs a command") }
     let program = command[0].clone()
     let open = desktop.Windows.list()?
-    let before = open.map { w => w.id }
+    let before = open.map { w => w.id.clone() }
     let note = "${paths.root}/launch-${std.sys.Clock.now()}"
     std.sys.write_text(note, "") catch { std.sys.IoError { kind, .. } => fail .Unavailable("$note: $kind") }
     defer remove_note(note)
@@ -69,22 +69,25 @@ priv fn launch(command: Vec<str>, directory: str, background: bool, paths: Paths
             .Unreachable => fail .Refused("didn't start $program: the desktop can't enter your directory $directory")
         }
         for w in new {
+            if from_launch(w)? { return Launched { window: w.clone(), had_focus } }
             if w.pid is .Some(pid) && (carries(pid.to_i64(), note) || (shell is .Some(root) && descends(pid.to_i64(), root))) { return Launched { window: w.clone(), had_focus } }
         }
-        if !unclear && !new.is_empty() && (new.any({ w => shows_x11(w) }) || !exited.is_empty() && !anything_carries(note)) {
+        if !unclear && !new.is_empty() && (new.any({ w => is_untraceable(w) }) || !exited.is_empty() && !anything_carries(note)) {
             unclear = true
             deadline = std.num.min(deadline, now_ms() + OTHERS_MS)
         }
         others = move new
         pause(LAUNCH_STEP_MS)?
     }
-    if !failed && others.len() == 1 && shows_x11(others[0]) { return Launched { window: others[0].clone(), had_focus } }
-    if others.is_empty() { fail .Refused("started $program$exited, but no window opened in 10 seconds; it may have used a window that was already open. ${focus_now(desktop.Windows.list()?)}") }
+    if !failed && others.len() == 1 && is_untraceable(others[0]) { return Launched { window: others[0].clone(), had_focus } }
+    if others.is_empty() { fail .Refused("started $program$exited, but no window opened here in 10 seconds; if it was already running, it may have used an old window, also one of another compositor. ${focus_now(desktop.Windows.list()?)}") }
     let list = std.text.join(others.map { w => described(w) }, ", ")
     fail .Refused("started $program$exited, but can't tell which window it opened, probably because the app was already running. New windows: $list. ${focus_now(desktop.Windows.list()?)}")
 }
 
-priv fn shows_x11(window: desktop.Window) -> bool needs { std.sys.Fs } { if window.pid is .Some(pid) { accessibility.is_x11(pid) } else { false } }
+priv fn is_untraceable(window: desktop.Window) -> bool needs { std.sys.Fs } { if window.pid is .Some(pid) { accessibility.is_x11(pid) } else { true } }
+
+priv fn from_launch(window: desktop.Window) -> bool needs { desktop.Windows } fails { desktop.Error } { desktop.Windows.is_from_launch(window.id) catch { desktop.Error.Refused(_) => false, e => fail e } }
 
 priv fn bring_forward(window: desktop.Window) -> str needs { guard.Hands } {
     if window.focused { return "" }
@@ -98,8 +101,8 @@ priv fn focus_now(windows: Vec<desktop.Window>) -> str {
     if windows.find({ w => w.focused }) is .Some(w) { "The focus is on window ${described(w)}" } else { "No window has the focus" }
 }
 
-priv fn focused_in(windows: Vec<desktop.Window>) -> Option<u64> {
-    if windows.find({ w => w.focused }) is .Some(w) { .Some(w.id) } else { .None }
+priv fn focused_in(windows: Vec<desktop.Window>) -> Option<desktop.WindowId> {
+    if windows.find({ w => w.focused }) is .Some(w) { .Some(w.id.clone()) } else { .None }
 }
 
 priv fn progress_in(note: str) -> Progress needs { std.sys.Fs } {
@@ -124,10 +127,7 @@ priv fn descends(pid: i64, ancestor: i64) -> bool needs { std.sys.Fs } {
     let at = pid
     while at > 1 {
         if at == ancestor { return true }
-        let status = std.sys.Fs.read_text("/proc/$at/status") catch { std.sys.IoError { .. } | std.Malformed { .. } => return false }
-        let parent: i64 = 0
-        for line in status.split("\n") { if line.starts_with("PPid:") { parent = std.num.parse_i64(line[5..line.len()].trim()) ?? 0 } }
-        at = parent
+        at = accessibility.parent_of(at) ?? return false
     }
     false
 }

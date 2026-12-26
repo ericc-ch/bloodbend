@@ -12,7 +12,7 @@ pub fn now_ms() -> u64 needs { std.sys.Clock } { std.sys.Clock.now() / 1_000_000
 
 pub fn take_frame() -> image.Image needs { desktop.Screen, desktop.Windows } fails { desktop.Error, image.Error } {
     let on = desktop.Windows.focused_output()?
-    let picture = desktop.Screen.capture(on.name, .None)?
+    let picture = desktop.Screen.capture(on.name)?
     if picture.w == on.w.to_u32() && picture.h == on.h.to_u32() { return picture }
     image.resize(picture, on.w.to_u32(), on.h.to_u32())?
 }
@@ -53,7 +53,7 @@ priv fn save_picture(picture: image.Image, path: Option<str>, paths: Paths) -> P
     Picture { path: target, w: picture.w, h: picture.h }
 }
 
-pub fn screenshot_window(window: u64, save_to: Option<str>, paths: Paths) -> Picture needs { desktop.Windows, guard.Gate, std.sys.Clock, std.sys.Fs } fails { desktop.Error, image.Error, std.sys.IoError } {
+pub fn screenshot_window(window: desktop.WindowId, save_to: Option<str>, paths: Paths) -> Picture needs { desktop.Windows, guard.Gate, std.sys.Clock, std.sys.Fs } fails { desktop.Error, image.Error, std.sys.IoError } {
     let _ = guard.Gate.admit(window)?
     save_picture(desktop.Windows.picture(window)?, save_to, paths)?
 }
@@ -97,7 +97,7 @@ priv fn read_tree(of: desktop.Window) -> Vec<desktop.Node> needs { desktop.Tree,
     } }
 }
 
-pub fn read_window(window: u64, containing: Option<str>, only_controls: bool, state: std.sync.Mutex<State>) -> str needs { desktop.Tree, desktop.Windows, guard.Gate } fails { desktop.Error } {
+pub fn read_window(window: desktop.WindowId, containing: Option<str>, only_controls: bool, state: std.sync.Mutex<State>) -> str needs { desktop.Tree, desktop.Windows, guard.Gate } fails { desktop.Error } {
     let target = guard.Gate.admit(window)?
     let nodes = read_tree(target)?
     state.with({ mut s => s.outlines.write(window, nodes.clone(), containing.clone() ?? "", only_controls) })
@@ -113,14 +113,21 @@ pub fn read_control(id: str, state: std.sync.Mutex<State>) -> Control needs { de
 
 priv fn check_timeout(timeout_ms: u64) fails { desktop.Error } { if timeout_ms > MAX_WAIT_MS { fail .Invalid("wait at most $MAX_WAIT_MS milliseconds") } }
 
-pub fn wait_for_text(window: u64, text: str, present: bool, timeout_ms: u64) -> str needs { desktop.Tree, desktop.Windows, guard.Gate, std.sys.Clock, std.tasks.Tasks } fails { desktop.Error } {
+pub fn wait_for_text(window: desktop.WindowId, text: str, present: bool, timeout_ms: u64) -> str needs { desktop.Tree, desktop.Windows, guard.Gate, std.sys.Clock, std.tasks.Tasks } fails { desktop.Error } {
     check_timeout(timeout_ms)?
     if text.is_empty() { fail .Invalid("the text to wait for is empty") }
     let started = now_ms()
     let wanted = std.text.lower(text)
     loop {
         let target = guard.Gate.admit(window)?
-        let nodes = read_tree(target)?
+        let nodes = read_tree(target) catch {
+            desktop.Error.Undescribed(why) => {
+                if !present || now_ms() >= started + timeout_ms { fail .Undescribed(why) }
+                pause(TREE_STEP_MS)?
+                continue
+            }
+            e => fail e
+        }
         let there = std.text.lower(target.title).contains(wanted)
             || std.slice.any(nodes, { n => std.text.lower(n.name).contains(wanted) || std.text.lower(n.text).contains(wanted) })
         if !there && !present && std.slice.any(nodes, { n => n.is_notice() }) { fail .Refused("window $window holds more than can be read, so its text may still be there; check it another way") }

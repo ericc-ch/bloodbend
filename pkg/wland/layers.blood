@@ -1,0 +1,182 @@
+namespace wland
+
+const FIELD_MS: u64 = 1000
+const FIELD_STEP_MS: i64 = 10
+
+const DETACHER: str = "\"$$@\" > /dev/null 2>&1 &"
+
+const MODIFIER_KEYS: [(u32, u32); 4] = [(gestures.CTRL, 29), (gestures.SHIFT, SHIFT_KEY), (gestures.ALT, 56), (gestures.SUPER, 125)]
+
+priv fn Link.check(link: Link) fails { desktop.Error } {
+    if link.phase() is .Ended { why } { fail .Unavailable("compositor ${link.name} is gone: $why") }
+}
+
+priv fn Link.surface(link: Link, id: desktop.WindowId) -> SurfaceId fails { desktop.Error } {
+    link.check()?
+    let found: Option<SurfaceId> = std.sync.Shared.with_mutex(link.scene, { mut s => s.window(id.number) })
+    found ?? fail .Refused("there is no window $id")
+}
+
+pub layer Windows.Wland(link: view Link, setup: Setup): desktop.Windows needs { std.sys.Fs, std.sys.Process } {
+    fn version() -> str { std.sync.Shared.with_mutex(link.scene, { mut s => s.version.clone() }) }
+    fn list() -> Vec<desktop.Window> fails { desktop.Error } {
+        link.check()?
+        std.sync.Shared.with_mutex(link.scene) { mut s =>
+            let out: Vec<desktop.Window> = []
+            for one in s.surfaces { if one.is_window() {
+                out.push(desktop.Window {
+                    id: desktop.WindowId { compositor: link.name.clone(), number: one.number }
+                    app_id: one.app_id.clone(), title: one.title.clone(), pid: .None, workspace: .None
+                    focused: s.focused == .Some(one.at), floating: !one.fills(), visible: s.is_visible(one.at)
+                })
+            } }
+            out
+        }
+    }
+    fn focused_output() -> desktop.Output fails { desktop.Error } {
+        link.check()?
+        std.sync.Shared.with_mutex(link.scene, { mut s => desktop.Output { name: link.name.clone(), x: 0, y: 0, w: s.w, h: s.h, scale: 1.0 } })
+    }
+    fn bounds() -> desktop.Rect fails { desktop.Error } {
+        link.check()?
+        std.sync.Shared.with_mutex(link.scene, { mut s => desktop.Rect { x: 0, y: 0, w: s.w, h: s.h } })
+    }
+    fn focus(id: desktop.WindowId) fails { desktop.Error } {
+        let at = link.surface(id)?
+        std.sync.Shared.with_mutex(link.scene) { mut s => s.bring_forward(at) }
+        link.send()
+    }
+    fn focus_slides() -> bool { false }
+    fn picture(id: desktop.WindowId) -> image.Image fails { desktop.Error } {
+        let at = link.surface(id)?
+        let taken: Option<image.Image> = std.sync.Shared.with_mutex(link.scene, { mut s => s.window_picture(at) })
+        taken ?? fail .Refused("there is no window $id")
+    }
+    fn hide(id: desktop.WindowId) fails { desktop.Error } {
+        let at = link.surface(id)?
+        std.sync.Shared.with_mutex(link.scene) { mut s => s.send_back(at) }
+        link.send()
+    }
+    fn close(id: desktop.WindowId) fails { desktop.Error } {
+        let at = link.surface(id)?
+        std.sync.Shared.with_mutex(link.scene) { mut s => s.calls.push(.Close { at }) }
+        link.send()
+    }
+    fn launch(command: Vec<str>) fails { desktop.Error } {
+        link.check()?
+        std.sync.Shared.with_mutex(link.scene) { mut s => s.note_launch() }
+        let display = setup.display(link.name)
+        let words: Vec<str> = ["-c", DETACHER.clone(), "sh", "env", "-u", "NIRI_SOCKET", "-u", "XDG_ACTIVATION_TOKEN", "-u", "DESKTOP_STARTUP_ID", "-u", "DISPLAY", "XDG_SESSION_TYPE=wayland", "WAYLAND_DISPLAY=$display"]
+        if x11_display(display) is .Some(number) { words.push("DISPLAY=$number") }
+        for word in command { words.push(word.clone()) }
+        let starter = std.sys.command("sh")
+        starter.args = move words
+        starter.stdout = .Null
+        starter.stderr = .Null
+        let _ = std.sys.Process.run(starter) catch { std.sys.IoError { kind, .. } => fail .Unavailable("sh: $kind"), std.sys.Nonzero { .. } => fail .Unavailable("the app can't be started") }
+    }
+    fn is_from_launch(id: desktop.WindowId) -> bool fails { desktop.Error } {
+        let at = link.surface(id)?
+        std.sync.Shared.with_mutex(link.scene, { mut s => s.is_from_launch(at) })
+    }
+}
+
+priv fn x11_display(display: str) -> Option<str> needs { std.sys.Fs } {
+    let text = std.sys.Fs.read_text("$display.x11") catch { std.sys.IoError { .. } | std.Malformed { .. } => return .None }
+    .Some(text.trim())
+}
+
+pub layer Screen.Wland(link: view Link): desktop.Screen {
+    fn capture(_output: str) -> image.Image fails { desktop.Error } {
+        link.check()?
+        std.sync.Shared.with_mutex(link.scene, { mut s => s.picture() })
+    }
+}
+
+pub layer Lock.Never: desktop.Lock { fn locked() -> bool { false } }
+
+pub layer Input.Wland(link: view Link): desktop.Input needs { std.sys.Clock } {
+    fn click(desk: desktop.Rect, at: desktop.Point, button: desktop.Button, count: u32, holding: str, pace: desktop.Pace) fails { desktop.Error } {
+        let rng = std.rand.seeded(std.sys.Clock.now())
+        play(link, gestures.plan_click(desk, at, button, count, gestures.parse_holding(holding)?, pace, mut rng))?
+    }
+    fn hover(desk: desktop.Rect, at: desktop.Point, pace: desktop.Pace) fails { desktop.Error } {
+        let rng = std.rand.seeded(std.sys.Clock.now())
+        play(link, gestures.plan_hover(desk, at, pace, mut rng))?
+    }
+    fn drag(desk: desktop.Rect, from_at: desktop.Point, to_at: desktop.Point, pace: desktop.Pace) fails { desktop.Error } {
+        let rng = std.rand.seeded(std.sys.Clock.now())
+        play(link, gestures.plan_drag(desk, from_at, to_at, pace, mut rng))?
+    }
+    fn scroll(desk: desktop.Rect, at: desktop.Point, down: i32, right: i32, pace: desktop.Pace) fails { desktop.Error } {
+        let rng = std.rand.seeded(std.sys.Clock.now())
+        play(link, gestures.plan_scroll(desk, at, down, right, pace, mut rng))?
+    }
+    fn type_text(text: str, instant: bool) fails { desktop.Error } { strike(link, gestures.plan(text), instant)? }
+    fn commit_text(text: str) -> bool fails { desktop.Error } {
+        let deadline = std.sys.Clock.now() + FIELD_MS * 1_000_000
+        while std.sys.Clock.now() < deadline {
+            link.check()?
+            let done = std.sync.Shared.with_mutex(link.scene) { mut s =>
+                if s.takes_text() is .Some(conn) { s.calls.push(.CommitText { conn, text: text.clone() }); true } else { false }
+            }
+            link.send()
+            if done { return true }
+            std.sys.Clock.sleep(std.time.millis(FIELD_STEP_MS))
+        }
+        false
+    }
+    fn press(keys: str, instant: bool) fails { desktop.Error } { strike(link, [gestures.Typing { strokes: [gestures.parse_keys(keys)?], lent: [] }], instant)? }
+}
+
+priv fn millis() -> u32 needs { std.sys.Clock } { (std.sys.Clock.now() / 1_000_000 % 0x1_0000_0000).to_u32() }
+
+priv fn rest(ms: u64) needs { std.sys.Clock } { if ms > 0 { std.sys.Clock.sleep(std.time.millis(ms.to_i64())) } }
+
+priv fn play(link: Link, plan: [gestures.Timed]) needs { std.sys.Clock } fails { desktop.Error } {
+    std.sync.Shared.with_mutex(link.scene) { mut s => s.lend_keys([]) }
+    let held: u32 = 0
+    for t in plan {
+        rest(t.after_ms)
+        link.check()?
+        let time = millis()
+        std.sync.Shared.with_mutex(link.scene) { mut s =>
+            match t.deed {
+                .Move(at) => s.move_mouse(at, time)
+                .Hold(modifiers) => {
+                    hold(mut s, held, false, time)
+                    hold(mut s, modifiers, true, time)
+                    held = modifiers
+                }
+                .Button(button, .Pressed) => s.press_button(button, time)
+                .Button(button, .Released) => s.release_button(button, time)
+                .Wheel(axis, step) => s.turn_wheel(axis, step, time)
+            }
+        }
+        link.send()
+    }
+}
+
+priv fn hold(mut s: Scene, modifiers: u32, pressed: bool, time: u32) {
+    for (modifier, key) in MODIFIER_KEYS { if modifiers & modifier != 0 { s.key(key, pressed, time) } }
+}
+
+priv fn strike(link: Link, batches: Vec<gestures.Typing>, instant: bool) needs { std.sys.Clock } fails { desktop.Error } {
+    let rng = std.rand.seeded(std.sys.Clock.now())
+    for batch in batches {
+        std.sync.Shared.with_mutex(link.scene) { mut s => s.lend_keys(batch.lent) }
+        let beats = gestures.rhythm(batch.strokes, instant, mut rng)
+        for n in 0..batch.strokes.len() {
+            let stroke = batch.strokes[n]
+            link.check()?
+            let pressed_at = millis()
+            std.sync.Shared.with_mutex(link.scene) { mut s => hold(mut s, stroke.modifiers, true, pressed_at); s.key(stroke.key, true, pressed_at) }
+            link.send()
+            rest(beats[n].hold_ms)
+            let released_at = millis()
+            std.sync.Shared.with_mutex(link.scene) { mut s => s.key(stroke.key, false, released_at); hold(mut s, stroke.modifiers, false, released_at) }
+            link.send()
+            rest(beats[n].rest_ms)
+        }
+    }
+}

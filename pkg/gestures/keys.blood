@@ -1,12 +1,12 @@
-namespace wayland_desktop
+namespace gestures
 
-const ENTER: u32 = 28
-const TAB: u32 = 15
-const SPACE: u32 = 57
+pub const ENTER: u32 = 28
+pub const TAB: u32 = 15
+pub const SPACE: u32 = 57
 const COMMA: u32 = 51
 const PERIOD: u32 = 52
 
-const ROWS: [(u32, str, str); 5] = [
+pub const US_ROWS: [(u32, str, str); 5] = [
     (2, "1234567890-=", "!@#$$%^&*()_+")
     (16, "qwertyuiop[]", "QWERTYUIOP{}")
     (30, "asdfghjkl;'`", "ASDFGHJKL:\"~")
@@ -14,7 +14,7 @@ const ROWS: [(u32, str, str); 5] = [
     (44, "zxcvbnm,./", "ZXCVBNM<>?")
 ]
 
-const FIRST_SPARE: u32 = 183
+pub const FIRST_SPARE: u32 = 183
 const SPARES: u64 = 12
 
 pub const SHIFT: u32 = 1
@@ -28,13 +28,13 @@ pub struct Stroke { pub key: u32, pub modifiers: u32 }
 @derive(Eq, Show)
 pub struct Typing { pub strokes: Vec<Stroke>, pub lent: Vec<u32> }
 
-pub fn ends_word(s: Stroke) -> bool { s.key == SPACE || s.key == ENTER || s.key == TAB || s.key == COMMA || s.key == PERIOD }
+fn ends_word(s: Stroke) -> bool { s.key == SPACE || s.key == ENTER || s.key == TAB || s.key == COMMA || s.key == PERIOD }
 
 priv fn on_us_keyboard(c: str) -> Option<Stroke> {
     if c == "\n" { return .Some(Stroke { key: ENTER, modifiers: 0 }) }
     if c == "\t" { return .Some(Stroke { key: TAB, modifiers: 0 }) }
     if c == " " { return .Some(Stroke { key: SPACE, modifiers: 0 }) }
-    for (first, plain, shifted) in ROWS {
+    for (first, plain, shifted) in US_ROWS {
         if (try std.text.find(plain, c)) is .Ok(i) { return .Some(Stroke { key: first + i.to_u32(), modifiers: 0 }) }
         if (try std.text.find(shifted, c)) is .Ok(i) { return .Some(Stroke { key: first + i.to_u32(), modifiers: SHIFT }) }
     }
@@ -56,20 +56,6 @@ pub fn plan(text: str) -> Vec<Typing> {
     }
     if !now.strokes.is_empty() { out.push(move now) }
     out
-}
-
-pub fn keymap(lent: Vec<u32>) -> str {
-    let extra = ""
-    for i in 0..lent.len() { extra.push("replace key <FK${13 + i}> { [ U${std.text.fmt_hex_u64_upper(lent[i].to_u64(), 4)} ] };\n") }
-    """
-    xkb_keymap {
-    xkb_keycodes { include "evdev+aliases(qwerty)" };
-    xkb_types { include "complete" };
-    xkb_compatibility { include "complete" };
-    xkb_symbols { include "pc+us+inet(evdev)"
-    $extra};
-    };
-    """
 }
 
 const NAMED: [(str, u32); 49] = [

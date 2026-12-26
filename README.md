@@ -1,10 +1,10 @@
 # bloodbend
 
-Lets an agent see and use a Wayland desktop from the command line. Written in [Blood](https://blood-lang.org). niri is the first compositor it supports.
+Lets an agent see and use a Wayland desktop from the command line. Written in [Blood](https://blood-lang.org). It works in your niri, and in compositors it starts for an agent alone.
 
 ```sh
 bloodbend execute --file - <<'JS'
-const { window } = await tools.launch({ command: ["gnome-calculator"] });
+const { window } = await tools.launch({ compositor: "niri", command: ["gnome-calculator"] });
 await tools.window.wait_for_text({ window, text: "Undo" });
 await tools.keyboard.type({ window, text: "6*7" });
 await tools.keyboard.press({ window, keys: "Enter" });
@@ -13,7 +13,34 @@ return await tools.window.read({ window });
 JS
 ```
 
-An agent does several steps in one call, and gets back only what it returns. Each function is a command too, such as `bloodbend window read --window 12`.
+An agent does several steps in one call, and gets back only what it returns. Each function is a command too, such as `bloodbend window read --window niri:12`.
+
+## Compositors
+
+Every window is in a compositor, and its id says which. `niri` is the one you see. An agent can start others, as many as it needs:
+
+```text
+$ bloodbend compositor start --name pob --type wland --size 1600x1000
+started pob
+$ bloodbend compositor list
+niri  niri 26.04 (Nixpkgs)  1920x1080  attached
+pob   wland 0.1.0-e72f4c9   1600x1000  started by bloodbend
+$ bloodbend launch --compositor pob -- rusty-path-of-building poe2
+opened window pob:1 (rusty-path-of-building-2)
+$ bloodbend window list
+niri:7 zen "Inbox" workspace-id 1 focused
+pob:1 rusty-path-of-building-2 "Path of Building" focused
+$ bloodbend mouse click --window pob:1 --x 70 --y 46
+clicked 70,46
+$ bloodbend compositor stop --name pob
+stopped pob
+```
+
+- The same commands work in all of them. Each has its own screen, mouse, keyboard, focus and clipboard, so work in one doesn't disturb you or another agent in the next.
+- One that bloodbend started has no window or monitor: `screen screenshot` shows it. Each app fills its screen, and `window focus` picks the one in front. It runs [wland](https://github.com/pithings/wland), and X11 apps work too.
+- Apps there use your files, settings, logins and D-Bus session like any other. An app that is already open elsewhere may open its window there instead, and then `launch` fails and says so. A browser needs its own `--user-data-dir`.
+- Apps there draw without the graphics card.
+- `compositor stop` ends one with its apps. So does the daemon when it stops. bloodbend can't stop niri.
 
 ## Commands
 
@@ -21,11 +48,12 @@ Each does one thing, takes named values, and fails when it can't do what it was 
 
 | Group | Commands | Works |
 |---|---|---|
-| `window` | `list`, `read`, `wait-for-text`, `wait-for-text-gone`, `screenshot`, `focus`, `close` | in the background, apart from `focus`. `screenshot` replaces your clipboard |
+| `compositor` | `list`, `start`, `stop` | |
+| `window` | `list`, `read`, `wait-for-text`, `wait-for-text-gone`, `screenshot`, `focus`, `close` | in the background, apart from `focus`. `screenshot` replaces your clipboard on niri |
 | `control` | `read`, `click`, `fill`, `focus`, by the refs that `window read` prints | in the background, apart from `focus` |
-| `mouse` | `click`, `move`, `scroll`, `drag` | in the focused window, with your mouse |
-| `keyboard` | `type`, `insert`, `press` | in the focused window, with your keyboard |
-| `screen` | `screenshot` | on the focused monitor |
+| `mouse` | `click`, `move`, `scroll`, `drag` | in the focused window, with the compositor's mouse: yours on niri |
+| `keyboard` | `type`, `insert`, `press` | in the focused window, with the compositor's keyboard: yours on niri |
+| `screen` | `screenshot` | on the compositor's screen: the focused monitor on niri |
 | | `execute`, `launch`, `notify-user`, `status` | |
 | for you | `stop`, `resume`, `daemon start [--background]`, `daemon stop` | |
 
@@ -46,11 +74,11 @@ The program runs in [Psychoscript](https://github.com/anomalyco/psychoscript), i
 ## Safety
 
 - `bloodbend stop` stops every agent, even in the middle of a program: waits end and queued actions are dropped, even if you `resume` at once. Until `bloodbend resume`, nothing can act, and `window read`, `window wait-for-text` and `window screenshot` fail. `window list`, `screen screenshot` and `status` still work.
-- Looking and waiting never wait in line. Actions run one at a time, and a command that is killed never acts later.
-- The mouse, keyboard and focus are the ones you use. bloodbend doesn't wait until you're idle, so if you use them at the same time, your input and the agent's mix.
+- Looking and waiting never wait in line. In each compositor, actions run one at a time, and a command that is killed never acts later.
+- On niri, the mouse, keyboard and focus are the ones you use. bloodbend doesn't wait until you're idle, so if you use them at the same time, your input and the agent's mix.
 - A click that lands on another window than the one named fails, and says which.
 - Typing only goes to the window the agent named, and only while that window has the focus.
-- A locked screen blocks the same things as `stop`.
+- A locked screen blocks the same things as `stop` on niri. Compositors that bloodbend started go on.
 - `~/.local/state/bloodbend/actions.jsonl` records every action, but never what was typed.
 
 This catches mistakes. It doesn't contain a hostile agent: one that has a shell can go around it.
@@ -75,20 +103,6 @@ services.gnome.at-spi2-core.enable = true;
 
 Log in again afterwards. The daemon tells apps to describe themselves. Chromium and Electron apps need no flags, but only look when they start, so restart those that were open before the daemon.
 
-## A desktop of its own
-
-`nix run .#desktop` starts a second desktop that nobody sees, with its own bloodbend, so an agent can work without getting in your way:
-
-```sh
-nix run .#desktop &
-env=$XDG_RUNTIME_DIR/bloodbend-desktop/env
-until [ -f "$env" ]; do sleep 0.1; done
-source "$env"
-bloodbend window list
-```
-
-The last two lines go in every shell that works there. Apps there use your files and settings like any other. Only the screen, mouse, keyboard, clipboard, D-Bus and runtime folder are separate. The screen lock is yours: while your screen is locked, the agent there is blocked too. A browser that is already open needs its own `--user-data-dir`. Without a GPU, set `WLR_RENDERER=pixman` first.
-
 ## Develop
 
 ```sh
@@ -97,6 +111,7 @@ blood pkg fetch      # once, and after package.lock changes
 blood check          # types; the inner loop
 blood lint --dead app pkg/*  # style, names and functions nobody calls
 nix run .#e2e        # drives real apps on a private desktop, in about a minute
+nix run .#desktop    # a niri that nobody sees, with its own bloodbend, for trying changes
 nix flake check      # everything; GitHub runs this on every push to main and pull request
 ```
 
@@ -104,7 +119,7 @@ There are no unit tests. Every test runs the real command against real programs:
 
 | Test | Covers |
 |---|---|
-| `nix/e2e/*.sh` | GTK apps and Chromium on a private desktop: reading, refs, mouse, keyboard, screenshots, programs, stopping. One script: `flake.nix` joins the files in the order it lists them |
+| `nix/e2e/*.sh` | GTK apps and Chromium on a private niri and in started compositors: reading, refs, mouse, keyboard, screenshots, programs, stopping. Three scripts, each on its own desktop: `flake.nix` joins the files in the order it lists them |
 | `pkg/dbus-test` | the D-Bus library against a private bus and a peer written with another library, and the examples in its README |
 | `pkg/wayland-test` | the Wayland library against a headless sway, and the examples in its README |
 | `nix/vm.nix` | a login session in a virtual machine: a real lock screen blocks the agent until the password is typed. Then runs the e2e checks there. Uses a build that stops at the first memory error. Needs KVM |
@@ -117,8 +132,10 @@ One Blood workspace. `nix develop` puts Psychoscript in `vendor/`, because Blood
 | `pkg/desktop` | the services every adapter provides |
 | `pkg/guard` | whether an agent may act. The only way to the mouse and keyboard |
 | `pkg/niri` | windows, over niri's JSON socket |
+| `pkg/wland` | the compositors that bloodbend starts, over the protocol of `wlandr` |
+| `pkg/gestures` | which mouse moves and key presses make a click, a drag or a text |
 | `pkg/wayland` | a Wayland client library for screenshots and virtual input; see [its README](pkg/wayland/README.md) |
-| `pkg/wayland-desktop` | bloodbend's screenshots, mouse and keyboard, on top of `pkg/wayland` |
+| `pkg/wayland-desktop` | screenshots, mouse and keyboard on niri, on top of `pkg/wayland` |
 | `pkg/atspi` | a typed AT-SPI client library; see [its README](pkg/atspi/README.md) |
 | `pkg/accessibility` | reading and pressing an app's controls, on top of it |
 | `pkg/session` | the screen lock and notifications |

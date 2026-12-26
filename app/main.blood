@@ -1,7 +1,9 @@
 namespace bloodbend
 
-const VERSION: str = "0.0.5"
+const VERSION: str = "0.0.6"
 const COMMIT: str = "unknown"
+const WLANDR: str = "wlandr"
+const XWAYLAND_SATELLITE: str = "auto"
 
 pub fn build() -> str { "$VERSION+$COMMIT" }
 
@@ -38,6 +40,19 @@ impl cli.Value for Area {
     fn read(move texts: Vec<str>) -> Self fails { cli.ValueError } {
         let n = coordinates(4, texts, "four whole numbers, such as 0,0,400,300")?
         Area { rect: desktop.Rect { x: n[0], y: n[1], w: n[2], h: n[3] } }
+    }
+    fn choices() -> Vec<str> { [] }
+}
+
+impl cli.Value for Size {
+    fn kind() -> cli.Kind { cli.Kind.One }
+    fn read(move texts: Vec<str>) -> Self fails { cli.ValueError } {
+        let expected = "a width and height, such as 1600x1000"
+        let text = std.text.join(texts, " ")
+        let parts = text.split("x")
+        if parts.len() != 2 { fail cli.ValueError { text: text.clone(), expected } }
+        let n = coordinates(2, [std.text.join(parts, ",")], expected)?
+        Size { w: n[0], h: n[1] }
     }
     fn choices() -> Vec<str> { [] }
 }
@@ -101,8 +116,9 @@ priv fn run_daemon() needs { fds.Fds, std.sys.Clock, std.sys.Env, std.sys.Fs, st
     let wayland_socket = wayland_desktop.socket_path()?
     let system_bus = dbus.Address.system() catch { e => fail .Invalid(e.message()) }
     let session_bus = dbus.Address.session() catch { e => fail .Invalid(e.message()) }
+    let setup = wland.Setup { wlandr: WLANDR.clone(), xwayland: XWAYLAND_SATELLITE.clone(), folder: paths.root.clone() }
     let sockets = Sockets { niri: niri_socket, wayland: wayland_socket, session_bus, system_bus }
-    provide { std.Log.Null } { provide { log.File(log.File.Config { path: log_path, max_bytes: 5_000_000, keep: 2, create_parent_dir: true }) } { serve(paths, sockets, state)? } }
+    provide { std.Log.Null } { provide { log.File(log.File.Config { path: log_path, max_bytes: 5_000_000, keep: 2, create_parent_dir: true }) } { serve(paths, sockets, setup, state)? } }
 }
 
 priv fn daemon(cmd: DaemonCmd) -> u8 needs { fds.Fds, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Signals, std.sys.Stdio, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, std.sys.IoError } {
@@ -120,15 +136,15 @@ priv fn daemon(cmd: DaemonCmd) -> u8 needs { fds.Fds, std.sys.Clock, std.sys.Env
 priv fn window(cmd: WindowCmd) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Stdio, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, std.sys.IoError } {
     match cmd {
         .List { json } => send(.ListWindows {}, json)?
-        .Read { window, containing, only_controls, json } => send(.ReadWindow { window, containing: containing.clone(), only_controls }, json)?
-        .WaitForText { window, text, timeout_ms, json } => send(.WaitForText { window, text: text.clone(), timeout_ms }, json)?
-        .WaitForTextGone { window, text, timeout_ms, json } => send(.WaitForTextGone { window, text: text.clone(), timeout_ms }, json)?
+        .Read { window, containing, only_controls, json } => send(.ReadWindow { window: window.clone(), containing: containing.clone(), only_controls }, json)?
+        .WaitForText { window, text, timeout_ms, json } => send(.WaitForText { window: window.clone(), text: text.clone(), timeout_ms }, json)?
+        .WaitForTextGone { window, text, timeout_ms, json } => send(.WaitForTextGone { window: window.clone(), text: text.clone(), timeout_ms }, json)?
         .Screenshot { window, save_to, json } => {
             let path: Option<str> = if save_to is .Some(p) { .Some(absolute(p)?) } else { .None }
-            send(.ScreenshotWindow { window, save_to: path }, json)?
+            send(.ScreenshotWindow { window: window.clone(), save_to: path }, json)?
         }
-        .Focus { window, acting } => send_step(.FocusWindow { window }, acting)?
-        .Close { window, acting } => send_step(.CloseWindow { window }, acting)?
+        .Focus { window, acting } => send_step(.FocusWindow { window: window.clone() }, acting)?
+        .Close { window, acting } => send_step(.CloseWindow { window: window.clone() }, acting)?
     }
 }
 
@@ -143,19 +159,19 @@ priv fn control(cmd: ControlCmd) -> u8 needs { std.sys.Env, std.sys.Net, std.sys
 
 priv fn mouse(cmd: MouseCmd) -> u8 needs { std.sys.Env, std.sys.Net, std.sys.Stdio, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, std.sys.IoError } {
     match cmd {
-        .Click { window, x, y, button, count, holding, instant, acting } => send_step(.ClickMouse { window, x, y, button, count, holding: holding.clone() ?? "", instant }, acting)?
-        .Move { window, x, y, instant, acting } => send_step(.MoveMouse { window, x, y, instant }, acting)?
-        .Scroll { window, x, y, down, right, instant, acting } => send_step(.ScrollMouse { window, x, y, down, right, instant }, acting)?
-        .Drag { window, from, to, instant, acting } => send_step(.DragMouse { window, from: from.point, to: to.point, instant }, acting)?
+        .Click { window, x, y, button, count, holding, instant, acting } => send_step(.ClickMouse { window: window.clone(), x, y, button, count, holding: holding.clone() ?? "", instant }, acting)?
+        .Move { window, x, y, instant, acting } => send_step(.MoveMouse { window: window.clone(), x, y, instant }, acting)?
+        .Scroll { window, x, y, down, right, instant, acting } => send_step(.ScrollMouse { window: window.clone(), x, y, down, right, instant }, acting)?
+        .Drag { window, from, to, instant, acting } => send_step(.DragMouse { window: window.clone(), from: from.point, to: to.point, instant }, acting)?
     }
 }
 
 priv fn screen(cmd: ScreenCmd) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Stdio, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, std.sys.IoError } {
     match cmd {
-        .Screenshot { r#region, save_to, json } => {
+        .Screenshot { compositor, r#region, save_to, json } => {
             let path: Option<str> = if save_to is .Some(p) { .Some(absolute(p)?) } else { .None }
             let area: Option<desktop.Rect> = if r#region is .Some(r) { .Some(r.rect) } else { .None }
-            send(.Screenshot { save_to: path, r#region: area }, json)?
+            send(.Screenshot { compositor: compositor.clone(), save_to: path, r#region: area }, json)?
         }
     }
 }
@@ -165,16 +181,21 @@ priv fn run(cmd: Cmd) -> u8 needs { fds.Fds, std.sys.Clock, std.sys.Env, std.sys
         match cmd {
             .Daemon(c) => daemon(c)?
             .Status { json } => send(.Status {}, json)?
+            .Compositor(c) => match c {
+                .List { json } => send(.ListCompositors {}, json)?
+                .Start { name, r#type, size, json } => send(.StartCompositor { name: name.clone(), r#type, size }, json)?
+                .Stop { name, json } => send(.StopCompositor { name: name.clone() }, json)?
+            }
             .Window(c) => window(c)?
             .Control(c) => control(c)?
             .Mouse(c) => mouse(c)?
             .Keyboard(c) => match c {
-                .Type { window, text, instant, acting } => send_step(.TypeText { window, text: text.clone(), instant }, acting)?
-                .Insert { window, text, acting } => send_step(.InsertText { window, text: text.clone() }, acting)?
-                .Press { window, keys, instant, acting } => send_step(.PressKeys { window, keys: keys.clone(), instant }, acting)?
+                .Type { window, text, instant, acting } => send_step(.TypeText { window: window.clone(), text: text.clone(), instant }, acting)?
+                .Insert { window, text, acting } => send_step(.InsertText { window: window.clone(), text: text.clone() }, acting)?
+                .Press { window, keys, instant, acting } => send_step(.PressKeys { window: window.clone(), keys: keys.clone(), instant }, acting)?
             }
             .Screen(c) => screen(c)?
-            .Launch { command, background, acting } => send_step(.Launch { command: command.clone(), directory: std.path.resolve(".")?, background }, acting)?
+            .Launch { command, compositor, background, acting } => send_step(.Launch { compositor: compositor.clone(), command: command.clone(), directory: std.path.resolve(".")?, background }, acting)?
             .Execute { code, file, timeout_ms, json } => {
                 let program = match (code, file) {
                     (.Some(c), .None) => c.clone()

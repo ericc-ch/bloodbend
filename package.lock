@@ -19,5 +19,14 @@ Lock {
       path: "pkg/log"
       caps: [.Clock, .Env, .Fs, .Stdio]
     }
+    LockedDep {
+      name: "lz4"
+      url: "https://github.com/anomalyco/blood.git"
+      version: "0.1.0"
+      ref: "refs/tags/v0.0.23"
+      commit: "f3fc22cb0beab5bef698feaf274a7d472deb61af"
+      hash: "blake3:2a461986af7f32cfbe7ce98c6821a2320ef234c90f2b7cb86fa59d95cda9f798"
+      path: "pkg/lz4"
+    }
   ]
 }

@@ -19,16 +19,57 @@ priv fn frames_of(mut client: atspi.Client, apps: Vec<atspi.Application>) -> Vec
     out
 }
 
-fn pick(mut client: atspi.Client, of: desktop.Window) -> Picked needs { desktop.Windows, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll } fails { desktop.Error } {
-    let owner: Option<u32> = if of.pid is .Some(pid) && !is_x11(pid) { .Some(pid.to_u32()) } else { .None }
+pub fn parent_of(pid: i64) -> Option<i64> needs { std.sys.Fs } {
+    let status = std.sys.Fs.read_text("/proc/$pid/status") catch { std.sys.IoError { .. } | std.Malformed { .. } => return .None }
+    for line in status.split("\n") {
+        let parent = line.strip_prefix("PPid:") catch { std.NotFound { .. } => continue }
+        return .Some(std.num.parse_i64(parent.trim()) ?? return .None)
+    }
+    .None
+}
+
+priv fn display_of(pid: i64) -> Option<str> needs { std.sys.Fs } {
+    let at = pid
+    while at > 1 {
+        let environment = std.sys.Fs.read("/proc/$at/environ") catch { std.sys.IoError { .. } => return .None }
+        for entry in std.text.from_utf8_lossy(environment).split("\0") {
+            let display = entry.strip_prefix("WAYLAND_DISPLAY=") catch { std.NotFound { .. } => continue }
+            return .Some(display)
+        }
+        at = parent_of(at) ?? return .None
+    }
+    .None
+}
+
+priv fn processes_on(display: str) -> Vec<u32> needs { std.sys.Fs } {
+    let out: Vec<u32> = []
+    for entry in std.sys.Fs.list("/proc") catch { std.sys.IoError { .. } => return out } {
+        let pid = std.num.parse_i64(entry.name) catch { std.Overflow { .. } | std.Malformed { .. } => continue }
+        if display_of(pid) == .Some(display.clone()) { out.push(pid.to_u32()) }
+    }
+    out
+}
+
+priv fn owners(of: desktop.Window, display: Option<str>) -> Option<Vec<u32>> needs { std.sys.Fs } {
+    if of.pid is .Some(pid) && !is_x11(pid) { return .Some([pid.to_u32()]) }
+    if display is .Some(path) { .Some(processes_on(path)) } else { .None }
+}
+
+priv fn undescribed(of: desktop.Window) -> desktop.Error {
+    .Undescribed("window ${of.id} \"${of.title}\" doesn't describe its controls; use a screenshot, or restart the app if accessibility was turned on after it started")
+}
+
+fn pick(mut client: atspi.Client, of: desktop.Window, display: Option<str>) -> Picked needs { desktop.Windows, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll } fails { desktop.Error } {
+    let owner = owners(of, display)
     let apps = client.applications(owner) catch { e => fail failed(e) }
     let frames = frames_of(mut client, apps)?
-    if frames.is_empty() { fail .Refused("${of.app_id} doesn't describe its controls; use a screenshot, or restart the app if accessibility was turned on after it started") }
+    if frames.is_empty() { fail undescribed(of) }
     let siblings = desktop.Windows.list()?.filter { w => of.pid is .None || w.pid == of.pid }
     let twins = siblings.filter { w => w.title == of.title }.len()
     let titled: Vec<Frame> = []
     for f in frames { if f.window.title == of.title { titled.push(f.clone()) } }
     if titled.is_empty() && owner is .Some(_) && frames.len() == 1 && siblings.len() == 1 { titled = move frames }
+    if titled.is_empty() { fail undescribed(of) }
     if titled.len() > 1 && titled.len() == twins {
         let active: Vec<Frame> = []
         for f in titled { if f.window.states.has(.Active) == of.focused { active.push(f.clone()) } }

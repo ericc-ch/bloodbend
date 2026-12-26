@@ -8,39 +8,39 @@ const NOTCH: i32 = 15
 pub layer Input.Wlr(path: str): desktop.Input needs { fds.Fds, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Unix, std.tasks.Tasks } {
     fn click(desk: desktop.Rect, at: desktop.Point, button: desktop.Button, count: u32, holding: str, pace: desktop.Pace) fails { desktop.Error } {
         let rng = std.rand.seeded(std.sys.Clock.now())
-        let plan = plan_click(desk, at, button, count, parse_holding(holding)?, pace, mut rng)
+        let plan = gestures.plan_click(desk, at, button, count, gestures.parse_holding(holding)?, pace, mut rng)
         let conn = dial(path)?
         defer std.sys.Net.close_quiet(move conn)
-        try { with_timeout(std.time.millis(INPUT_TIMEOUT_MS + length_ms(plan).to_i64())) { play(conn, desk, plan)? } } catch { std.tasks.Timeout => fail stalled(), e => fail adapted(e) }
+        try { with_timeout(std.time.millis(INPUT_TIMEOUT_MS + gestures.length_ms(plan).to_i64())) { play(conn, desk, plan)? } } catch { std.tasks.Timeout => fail stalled(), e => fail adapted(e) }
     }
     fn hover(desk: desktop.Rect, at: desktop.Point, pace: desktop.Pace) fails { desktop.Error } {
         let rng = std.rand.seeded(std.sys.Clock.now())
-        let plan = plan_hover(desk, at, pace, mut rng)
+        let plan = gestures.plan_hover(desk, at, pace, mut rng)
         let conn = dial(path)?
         defer std.sys.Net.close_quiet(move conn)
-        try { with_timeout(std.time.millis(INPUT_TIMEOUT_MS + length_ms(plan).to_i64())) { play(conn, desk, plan)? } } catch { std.tasks.Timeout => fail stalled(), e => fail adapted(e) }
+        try { with_timeout(std.time.millis(INPUT_TIMEOUT_MS + gestures.length_ms(plan).to_i64())) { play(conn, desk, plan)? } } catch { std.tasks.Timeout => fail stalled(), e => fail adapted(e) }
     }
     fn drag(desk: desktop.Rect, from_at: desktop.Point, to_at: desktop.Point, pace: desktop.Pace) fails { desktop.Error } {
         let rng = std.rand.seeded(std.sys.Clock.now())
-        let plan = plan_drag(desk, from_at, to_at, pace, mut rng)
+        let plan = gestures.plan_drag(desk, from_at, to_at, pace, mut rng)
         let conn = dial(path)?
         defer std.sys.Net.close_quiet(move conn)
-        try { with_timeout(std.time.millis(INPUT_TIMEOUT_MS + length_ms(plan).to_i64())) { play(conn, desk, plan)? } } catch { std.tasks.Timeout => fail stalled(), e => fail adapted(e) }
+        try { with_timeout(std.time.millis(INPUT_TIMEOUT_MS + gestures.length_ms(plan).to_i64())) { play(conn, desk, plan)? } } catch { std.tasks.Timeout => fail stalled(), e => fail adapted(e) }
     }
     fn scroll(desk: desktop.Rect, at: desktop.Point, down: i32, right: i32, pace: desktop.Pace) fails { desktop.Error } {
         let rng = std.rand.seeded(std.sys.Clock.now())
-        let plan = plan_scroll(desk, at, down, right, pace, mut rng)
+        let plan = gestures.plan_scroll(desk, at, down, right, pace, mut rng)
         let conn = dial(path)?
         defer std.sys.Net.close_quiet(move conn)
-        try { with_timeout(std.time.millis(INPUT_TIMEOUT_MS + length_ms(plan).to_i64())) { play(conn, desk, plan)? } } catch { std.tasks.Timeout => fail stalled(), e => fail adapted(e) }
+        try { with_timeout(std.time.millis(INPUT_TIMEOUT_MS + gestures.length_ms(plan).to_i64())) { play(conn, desk, plan)? } } catch { std.tasks.Timeout => fail stalled(), e => fail adapted(e) }
     }
-    fn type_text(text: str, instant: bool) fails { desktop.Error } { strike(path, plan(text), instant)? }
+    fn type_text(text: str, instant: bool) fails { desktop.Error } { strike(path, gestures.plan(text), instant)? }
     fn commit_text(text: str) -> bool fails { desktop.Error } {
         let conn = dial(path)?
         defer std.sys.Net.close_quiet(move conn)
         try { with_timeout(std.time.millis(INPUT_TIMEOUT_MS)) { commit_on(conn, text)? } } catch { std.tasks.Timeout => fail stalled(), e => fail adapted(e) }
     }
-    fn press(keys: str, instant: bool) fails { desktop.Error } { strike(path, [Typing { strokes: [parse_keys(keys)?], lent: [] }], instant)? }
+    fn press(keys: str, instant: bool) fails { desktop.Error } { strike(path, [gestures.Typing { strokes: [gestures.parse_keys(keys)?], lent: [] }], instant)? }
 }
 
 priv fn stalled() -> desktop.Error { desktop.Error.Unavailable("the compositor didn't take the input in time") }
@@ -51,13 +51,14 @@ priv fn move_to(mut out: wayland.Requests, mouse: wayland.VirtualPointer, desk: 
     mouse.motion_absolute(mut out, millis(), at.x.to_u32(), at.y.to_u32(), desk.w.to_u32(), desk.h.to_u32())
     mouse.frame(mut out)
 }
-priv fn switch_button(mut out: wayland.Requests, mouse: wayland.VirtualPointer, button: desktop.Button, press: wayland.Press) needs { std.sys.Clock } {
+priv fn switch_button(mut out: wayland.Requests, mouse: wayland.VirtualPointer, button: desktop.Button, press: gestures.Press) needs { std.sys.Clock } {
     let which: wayland.PointerButton = match button { .Left => .Left, .Right => .Right, .Middle => .Middle }
-    mouse.button(mut out, millis(), which, press)
+    let how: wayland.Press = match press { .Pressed => .Pressed, .Released => .Released }
+    mouse.button(mut out, millis(), which, how)
     mouse.frame(mut out)
 }
 
-priv fn play(conn: std.os.Fd, desk: desktop.Rect, plan: [Timed]) needs { fds.Fds, std.sys.Clock, std.sys.Fs, std.sys.Net } fails { wayland.Error } {
+priv fn play(conn: std.os.Fd, desk: desktop.Rect, plan: [gestures.Timed]) needs { fds.Fds, std.sys.Clock, std.sys.Fs, std.sys.Net } fails { wayland.Error } {
     let c = wayland.Connection.new(conn)
     c.load_globals()?
     let mouse = wayland.VirtualPointer.create(mut c)?
@@ -76,7 +77,7 @@ priv fn play(conn: std.os.Fd, desk: desktop.Rect, plan: [Timed]) needs { fds.Fds
                 held = if press == .Pressed { .Some(button) } else { .None }
             }
             .Wheel(axis, step) => {
-                mouse.wheel(mut out, millis(), axis, step * NOTCH, step)
+                mouse.wheel(mut out, millis(), match axis { .Vertical => .Vertical, .Horizontal => .Horizontal }, step * NOTCH, step)
                 mouse.frame(mut out)
             }
         }
@@ -92,9 +93,9 @@ priv fn let_go(c: wayland.Connection, mouse: wayland.VirtualPointer, held: Optio
     c.send(out.bytes) ?? ()
 }
 
-priv fn strike(path: str, batches: Vec<Typing>, instant: bool) needs { fds.Fds, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error } {
+priv fn strike(path: str, batches: Vec<gestures.Typing>, instant: bool) needs { fds.Fds, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error } {
     let rng = std.rand.seeded(std.sys.Clock.now())
-    let beats = batches.map { one => rhythm(one.strokes, instant, mut rng) }
+    let beats = batches.map { one => gestures.rhythm(one.strokes, instant, mut rng) }
     let lasts: u64 = 0
     for one in beats { for b in one { lasts += b.hold_ms + b.rest_ms } }
     let conn = dial(path)?
@@ -102,7 +103,7 @@ priv fn strike(path: str, batches: Vec<Typing>, instant: bool) needs { fds.Fds, 
     try { with_timeout(std.time.millis(INPUT_TIMEOUT_MS + lasts.to_i64())) { strike_on(conn, batches, beats)? } } catch { std.tasks.Timeout => fail stalled(), e => fail adapted(e) }
 }
 
-priv fn strike_on(conn: std.os.Fd, batches: Vec<Typing>, beats: Vec<Vec<Beat>>) needs { fds.Fds, std.sys.Clock, std.sys.Fs, std.sys.Net } fails { wayland.Error } {
+priv fn strike_on(conn: std.os.Fd, batches: Vec<gestures.Typing>, beats: Vec<Vec<gestures.Beat>>) needs { fds.Fds, std.sys.Clock, std.sys.Fs, std.sys.Net } fails { wayland.Error } {
     let c = wayland.Connection.new(conn)
     c.load_globals()?
     let board = wayland.VirtualKeyboard.create(mut c)?
@@ -141,4 +142,18 @@ priv fn commit_on(conn: std.os.Fd, text: str) -> bool needs { std.sys.Clock, std
     c.send(out.bytes)?
     let _ = c.sync()?
     true
+}
+
+priv fn keymap(lent: Vec<u32>) -> str {
+    let extra = ""
+    for i in 0..lent.len() { extra.push("replace key <FK${13 + i}> { [ U${std.text.fmt_hex_u64_upper(lent[i].to_u64(), 4)} ] };\n") }
+    """
+    xkb_keymap {
+    xkb_keycodes { include "evdev+aliases(qwerty)" };
+    xkb_types { include "complete" };
+    xkb_compatibility { include "complete" };
+    xkb_symbols { include "pc+us+inet(evdev)"
+    $extra};
+    };
+    """
 }

@@ -76,7 +76,7 @@ priv fn query<T: std.Json>(request: str) -> T needs { Ipc } fails { desktop.Erro
     reply.ok ?? fail .Protocol("$request got an empty reply")
 }
 
-pub layer Windows.Niri(picture_file: str): desktop.Windows needs { Ipc, std.sys.Clock, std.sys.Fs } {
+pub layer Windows.Niri(name: str, picture_file: str): desktop.Windows needs { Ipc, std.sys.Clock, std.sys.Fs } {
     fn version() -> str fails { desktop.Error } {
         let r: VersionReply = query("\"Version\"")?
         "niri ${r.version}"
@@ -87,7 +87,7 @@ pub layer Windows.Niri(picture_file: str): desktop.Windows needs { Ipc, std.sys.
         let all: WorkspacesReply = query("\"Workspaces\"")?
         for w in all.workspaces { if w.is_active { on_screen.push(w.id) } }
         r.windows.map { w => desktop.Window {
-            id: w.id, title: w.title.clone() ?? "", app_id: w.app_id.clone() ?? "", pid: w.pid
+            id: desktop.WindowId { compositor: name.clone(), number: w.id }, title: w.title.clone() ?? "", app_id: w.app_id.clone() ?? "", pid: w.pid
             workspace: w.workspace_id, focused: w.is_focused, floating: w.is_floating
             visible: if w.workspace_id is .Some(id) { on_screen.contains(id) } else { false }
         } }
@@ -112,12 +112,13 @@ pub layer Windows.Niri(picture_file: str): desktop.Windows needs { Ipc, std.sys.
         if x0 > x1 { fail .Refused("every output is off") }
         desktop.Rect { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }
     }
-    fn focus(id: u64) fails { desktop.Error } { act(.FocusWindow { id })? }
-    fn picture(id: u64) -> image.Image fails { desktop.Error } {
+    fn focus(id: desktop.WindowId) fails { desktop.Error } { act(.FocusWindow { id: id.number })? }
+    fn focus_slides() -> bool { true }
+    fn picture(id: desktop.WindowId) -> image.Image fails { desktop.Error } {
         let r: WindowsReply = query("\"Windows\"")?
-        if r.windows.any({ w => w.id == id && !w.is_focused }) { std.sys.Clock.sleep(std.time.millis(UNFOCUSED_REDRAW_MS)) }
+        if r.windows.any({ w => w.id == id.number && !w.is_focused }) { std.sys.Clock.sleep(std.time.millis(UNFOCUSED_REDRAW_MS)) }
         try { std.sys.Fs.write(picture_file, [])? } catch { std.sys.IoError { kind, .. } => fail .Unavailable("$picture_file: $kind") }
-        act(.ScreenshotWindow { id, write_to_disk: true, show_pointer: false, path: picture_file.clone() })?
+        act(.ScreenshotWindow { id: id.number, write_to_disk: true, show_pointer: false, path: picture_file.clone() })?
         for _ in 0..PICTURE_TRIES {
             if finished_picture(picture_file) is .Some(png) {
                 return image.decode(png, image.Caps {}) catch { _ => fail .Protocol("niri's picture of window $id can't be read") }
@@ -126,12 +127,13 @@ pub layer Windows.Niri(picture_file: str): desktop.Windows needs { Ipc, std.sys.
         }
         fail .Unavailable("niri didn't take a picture of window $id in time")
     }
-    fn hide(id: u64) fails { desktop.Error } {
+    fn hide(id: desktop.WindowId) fails { desktop.Error } {
         let empty = last_workspace(id)?
-        act(.MoveWindowToWorkspace { window_id: id, reference: WorkspaceRef { id: empty }, focus: false })?
+        act(.MoveWindowToWorkspace { window_id: id.number, reference: WorkspaceRef { id: empty }, focus: false })?
     }
-    fn close(id: u64) fails { desktop.Error } { act(.CloseWindow { id })? }
+    fn close(id: desktop.WindowId) fails { desktop.Error } { act(.CloseWindow { id: id.number })? }
     fn launch(command: Vec<str>) fails { desktop.Error } { act(.Spawn { command: command.clone() })? }
+    fn is_from_launch(_id: desktop.WindowId) -> bool { false }
 }
 
 const PNG_END: str = "IEND"
@@ -146,9 +148,9 @@ priv fn finished_picture(path: str) -> Option<Vec<u8>> needs { std.sys.Fs } {
     .Some(png)
 }
 
-priv fn last_workspace(window: u64) -> u64 needs { Ipc } fails { desktop.Error } {
+priv fn last_workspace(window: desktop.WindowId) -> u64 needs { Ipc } fails { desktop.Error } {
     let r: WindowsReply = query("\"Windows\"")?
-    let at = (r.windows.find({ w => w.id == window }) ?? fail .Refused("there is no window $window")).workspace_id
+    let at = (r.windows.find({ w => w.id == window.number }) ?? fail .Refused("there is no window $window")).workspace_id
     let all: WorkspacesReply = query("\"Workspaces\"")?
     let on = at ?? fail .Refused("window $window is on no workspace")
     let here = all.workspaces.find({ w => w.id == on }) ?? fail .Refused("window $window is on no workspace")

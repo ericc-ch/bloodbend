@@ -2,53 +2,126 @@ namespace bloodbend
 
 pub struct State {
     pub outlines: Outlines
-    pub mouse_at: Option<desktop.Point>
+    pub mouse_at: Map<str, desktop.Point>
 }
 
-pub fn State.new(start: i64) -> State { State { outlines: Outlines.new(start), mouse_at: .None } }
+pub fn State.new(start: i64) -> State { State { outlines: Outlines.new(start), mouse_at: Map.new() } }
 
-pub fn handle(request: Request, paths: Paths, desk: Desk, conn: std.os.Fd, stopped_before: str) -> Response needs { desktop.Screen, desktop.Session, desktop.Tree, desktop.Windows, guard.Gate, guard.Hands, std.Log, std.sys.Clock, std.sys.Fs, std.sys.Poll, std.sys.Process, std.tasks.Tasks } {
-    try { answer_to(request, paths, desk, conn, stopped_before)? } catch {
+pub fn State.mouse_on(s: State, compositor: str) -> Option<desktop.Point> {
+    try { .Some(s.mouse_at.get(compositor)?) } catch { std.NotFound { .. } => .None }
+}
+
+pub fn handle(request: Request, desk: Desk, conn: std.os.Fd, stopped_before: str) -> Response needs { fds.Fds, std.Log, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Unix, std.tasks.Tasks } {
+    try { answer_to(request, desk, conn, stopped_before)? } catch {
         std.sys.IoError { path, kind } => .Failed("$path: $kind")
         image.Error.Malformed | image.Error.Unsupported | image.Error.PixelLimit { .. } => .Failed("the picture can't be encoded")
         e => .Failed(e.message())
     }
 }
 
-priv fn answer_to(request: Request, paths: Paths, desk: Desk, conn: std.os.Fd, stopped_before: str) -> Response needs { desktop.Screen, desktop.Session, desktop.Tree, desktop.Windows, guard.Gate, guard.Hands, std.Log, std.sys.Clock, std.sys.Fs, std.sys.Poll, std.sys.Process, std.tasks.Tasks } fails { desktop.Error, image.Error, std.sys.IoError } {
+priv fn answer_to(request: Request, desk: Desk, conn: std.os.Fd, stopped_before: str) -> Response needs { fds.Fds, std.Log, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, image.Error, std.sys.IoError } {
     match request {
         .Status {} => .Status(Status {
             pid: std.sys.Process.pid()
             version: build()
-            compositor: desktop.Windows.version()?
-            output: desktop.Windows.focused_output()?
-            locked: desktop.Session.locked()?
-            stopped: std.sys.Fs.exists(paths.stop_file())?
+            compositors: every_compositor(desk, conn, stopped_before)?
+            locked: provide { session.Lock.Logind(desk.sockets.system_bus) } { desktop.Lock.locked()? }
+            stopped: std.sys.Fs.exists(desk.paths.stop_file())?
         })
-        .ListWindows {} => .Windows(desktop.Windows.list()?)
-        .ReadWindow { window, containing, only_controls } => .Read(read_window(window, containing, only_controls, desk.state)?)
-        .ReadControl { r#ref } => .Control(read_control(r#ref, desk.state)?)
-        .Screenshot { save_to, r#region } => .Screenshot(screenshot(save_to, r#region, paths)?)
-        .ScreenshotWindow { window, save_to } => {
-            let turn = desk.camera.join()
-            defer desk.camera.leave(turn)
-            desk.camera.wait(turn)?
-            .WindowScreenshot(screenshot_window(window, save_to, paths)?)
+        .ListCompositors {} => .Compositors(every_compositor(desk, conn, stopped_before)?)
+        .ListWindows {} => .Windows(every_window(desk, conn, stopped_before)?)
+        .StartCompositor { name, r#type: .Wland, size } => {
+            check_not_stopped(desk)?
+            desk.compositors.start(name, size)?
+            let what = "start compositor $name"
+            std.Log.info("done", [.Str("action", what)])
+            .Text("started $name")
         }
-        .WaitForText { window, text, timeout_ms } => .Text(wait_for_text(window, text, true, timeout_ms)?)
-        .WaitForTextGone { window, text, timeout_ms } => .Text(wait_for_text(window, text, false, timeout_ms)?)
-        .Act { step } => {
-            let turn = desk.actions.join()
-            defer desk.actions.leave(turn)
-            desk.actions.wait(turn)?
-            still_wanted(conn, paths, stopped_before)?
-            .Done(act(step, paths, desk.state)?)
+        .StopCompositor { name } => {
+            check_not_stopped(desk)?
+            desk.compositors.stop(name)?
+            let what = "stop compositor $name"
+            std.Log.info("done", [.Str("action", what)])
+            .Text("stopped $name")
         }
         .NotifyUser { message } => {
-            desktop.Session.notify("Your agent needs you", message)?
+            provide { session.Notices.Live(desk.sockets.session_bus) } { desktop.Notices.notify("Your agent needs you", message)? }
             std.Log.info("notified the user", [])
             .Text("notified the user; tell them in the chat too, and wait until they say they're done")
         }
         .StopDaemon {} => .Text("stopped the daemon")
+        .Screenshot { compositor, .. } => answer_on(compositor, request, desk, conn, stopped_before)?
+        .ReadWindow { window, .. } | .ScreenshotWindow { window, .. } | .WaitForText { window, .. } | .WaitForTextGone { window, .. } => answer_on(window.compositor, request, desk, conn, stopped_before)?
+        .ReadControl { r#ref } => answer_on(found(desk.state, r#ref)?.window.compositor, request, desk, conn, stopped_before)?
+        .Act { step } => {
+            let where: std.Result<str, desktop.Error> = desk.state.with({ mut s => try step.compositor(s.outlines) })
+            match where { .Ok(name) => answer_on(name, request, desk, conn, stopped_before)?, .Err(e) => fail e.clone() }
+        }
+    }
+}
+
+priv fn check_not_stopped(desk: Desk) needs { std.sys.Fs } fails { desktop.Error, std.sys.IoError } {
+    if std.sys.Fs.exists(desk.paths.stop_file())? { fail desktop.Error.Blocked(guard.STOPPED.clone()) }
+}
+
+priv fn every_compositor(desk: Desk, conn: std.os.Fd, stopped_before: str) -> Vec<Compositor> needs { fds.Fds, std.Log, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, image.Error, std.sys.IoError } {
+    let out: Vec<Compositor> = []
+    for name in desk.running() { if answer_on(name, .ListCompositors {}, desk, conn, stopped_before)? is .Compositors(some) { for c in some { out.push(c.clone()) } } }
+    for (name, why) in desk.compositors.gone() { out.push(Compositor { name: name.clone(), version: "", w: 0, h: 0, started_by_bloodbend: true, gone: .Some(why.clone()) }) }
+    out
+}
+
+priv fn every_window(desk: Desk, conn: std.os.Fd, stopped_before: str) -> Vec<desktop.Window> needs { fds.Fds, std.Log, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, image.Error, std.sys.IoError } {
+    let out: Vec<desktop.Window> = []
+    for name in desk.running() { if answer_on(name, .ListWindows {}, desk, conn, stopped_before)? is .Windows(some) { for w in some { out.push(w.clone()) } } }
+    out
+}
+
+priv fn answer_on(name: str, request: Request, desk: Desk, conn: std.os.Fd, stopped_before: str) -> Response needs { fds.Fds, std.Log, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, image.Error, std.sys.IoError } {
+    let sockets = desk.sockets
+    if name == NIRI {
+        return provide {
+            niri.Ipc.Live(sockets.niri), niri.Windows.Niri(NIRI, "${desk.paths.root}/window.png")
+            wayland_desktop.Screen.Wlr(sockets.wayland), wayland_desktop.Input.Wlr(sockets.wayland)
+            session.Lock.Logind(sockets.system_bus), accessibility.Tree.Live(sockets.session_bus, .None)
+            guard.Gate.Live(desk.paths.stop_file()), guard.Hands.Guarded
+        } { answer_here(name, request, desk, conn, stopped_before)? }
+    }
+    let link = desk.compositors.find(name)?
+    defer wland.Link.release(move link)
+    provide {
+        wland.Windows.Wland(link, desk.wland), wland.Screen.Wland(link), wland.Input.Wland(link), wland.Lock.Never
+        accessibility.Tree.Live(sockets.session_bus, .Some(desk.wland.display(name)))
+        guard.Gate.Live(desk.paths.stop_file()), guard.Hands.Guarded
+    } { answer_here(name, request, desk, conn, stopped_before)? }
+}
+
+priv fn answer_here(name: str, request: Request, desk: Desk, conn: std.os.Fd, stopped_before: str) -> Response needs { desktop.Screen, desktop.Tree, desktop.Windows, guard.Gate, guard.Hands, std.Log, std.sys.Clock, std.sys.Fs, std.sys.Poll, std.tasks.Tasks } fails { desktop.Error, image.Error, std.sys.IoError } {
+    match request {
+        .ListCompositors {} => {
+            let screen = desktop.Windows.focused_output()?
+            .Compositors([Compositor { name: name.clone(), version: desktop.Windows.version()?, w: screen.w, h: screen.h, started_by_bloodbend: name != NIRI, gone: .None }])
+        }
+        .ListWindows {} => .Windows(desktop.Windows.list()?)
+        .ReadWindow { window, containing, only_controls } => .Read(read_window(window, containing, only_controls, desk.state)?)
+        .ReadControl { r#ref } => .Control(read_control(r#ref, desk.state)?)
+        .Screenshot { save_to, r#region, .. } => .Screenshot(screenshot(save_to, r#region, desk.paths)?)
+        .ScreenshotWindow { window, save_to } => {
+            let line = "$name camera"
+            let turn = desk.lines.join(line)
+            defer desk.lines.leave(line, turn)
+            desk.lines.wait(line, turn)?
+            .WindowScreenshot(screenshot_window(window, save_to, desk.paths)?)
+        }
+        .WaitForText { window, text, timeout_ms } => .Text(wait_for_text(window, text, true, timeout_ms)?)
+        .WaitForTextGone { window, text, timeout_ms } => .Text(wait_for_text(window, text, false, timeout_ms)?)
+        .Act { step } => {
+            let turn = desk.lines.join(name)
+            defer desk.lines.leave(name, turn)
+            desk.lines.wait(name, turn)?
+            still_wanted(conn, desk.paths, stopped_before)?
+            .Done(act(step, desk.paths, desk.state)?)
+        }
+        .Status {} | .StartCompositor { .. } | .StopCompositor { .. } | .NotifyUser { .. } | .StopDaemon {} => fail desktop.Error.Invalid("this isn't about one compositor")
     }
 }

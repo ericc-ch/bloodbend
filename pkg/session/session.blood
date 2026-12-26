@@ -13,7 +13,7 @@ priv struct Names {
     notify: dbus.protocol.MemberName
 }
 
-pub layer Session.Live(system: dbus.Address, user: dbus.Address): desktop.Session needs { std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Unix } fails { desktop.Error } {
+pub layer Lock.Logind(system: dbus.Address): desktop.Lock needs { std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Unix } fails { desktop.Error } {
     let names: Names = session_names()?
 
     fn locked() -> bool fails { desktop.Error } {
@@ -29,6 +29,11 @@ pub layer Session.Live(system: dbus.Address, user: dbus.Address): desktop.Sessio
         let .Bool(locked) = hint else { fail .Protocol("logind's LockedHint isn't a bool") }
         locked
     }
+}
+
+pub layer Notices.Live(user: dbus.Address): desktop.Notices needs { std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Unix } fails { desktop.Error } {
+    let names: Names = session_names()?
+
     fn notify(title: str, body: str) fails { desktop.Error } {
         let bus = open(user)?
         defer bus.close()

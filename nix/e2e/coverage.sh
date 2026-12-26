@@ -7,7 +7,7 @@ has "a program from a file" "42" b execute --file "$work/program.js"
 has "windows as JSON" '"app_id":"org.gnome.Calculator"' b window list --json
 has "a read as JSON" '{"text":"- ' b window read --window "$calc" --json
 has "the status as JSON" '"stopped":false' b status --json
-has "a screenshot as JSON" '"monitor":"' b screen screenshot --json
+has "a screenshot as JSON" '"monitor":"' b screen screenshot --compositor niri --json
 has "an action as JSON" '{"text":"focused window ' b window focus --window "$calc" --json
 has "a text that isn't there is gone" "waited" b window wait-for-text-gone --window "$calc" --text "not there"
 no "a text that stays" 'still showed "Undo"' b window wait-for-text-gone --window "$calc" --text Undo --timeout-ms 200
@@ -22,7 +22,7 @@ has "notifying the user" "notified the user" b notify-user --message "your turn"
 has "the notification arrives" "Your agent needs you" makoctl list
 
 has "a program uses the other window tools" '[false,true,true,true]' b execute --file - <<X
-const window = $dialog;
+const window = '$dialog';
 await tools.window.focus({ window });
 const ref = (await tools.window.read({ window, containing: "text box" })).match(/ref=(e[\d-]+)/)[1];
 await tools.control.fill({ ref, text: "swapped" });
@@ -38,7 +38,7 @@ wait "$mako" 2> /dev/null || true
 
 mark
 has "a program moves, scrolls and drags" '["moved the mouse to 700,500","scrolled","dragged to 800,500"]' b execute --file - <<X
-const window = $viewer;
+const window = '$viewer';
 await tools.window.focus({ window });
 const moved = await tools.mouse.move({ window, x: 700, y: 500 });
 const scrolled = await tools.mouse.scroll({ window, x: 700, y: 500, down: 1 });
@@ -51,7 +51,7 @@ count "the program's wheel" 'axis: 0 \(vertical\), value120: 120' 1
 
 does stop
 has "windows can be listed while stopped" "org.gnome.Calculator" b window list
-has "the screen can be seen while stopped" "monitor: " b screen screenshot
+has "the screen can be seen while stopped" "monitor: " b screen screenshot --compositor niri
 no "a window can't be read while stopped" "the user pressed stop" b window read --window "$calc"
 no "or pictured while stopped" "the user pressed stop" b window screenshot --window "$calc"
 does resume

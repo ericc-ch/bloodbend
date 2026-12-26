@@ -26,8 +26,9 @@
       pkgs = nixpkgs.legacyPackages.${system};
       blood = pkgs.callPackage ./nix/blood.nix { inherit blood-src; };
       vendor = pkgs.callPackage ./nix/vendor.nix { inherit blood-src psychoscript-src; };
+      wlandr = pkgs.callPackage ./nix/wlandr.nix { };
       bloodbend = pkgs.callPackage ./nix/bloodbend.nix {
-        inherit blood vendor;
+        inherit blood vendor wlandr;
         commit = self.shortRev or self.dirtyShortRev or "unknown";
       };
       lint-comments = pkgs.callPackage ./nix/lint-comments.nix { inherit blood blood-src; };
@@ -70,7 +71,7 @@
       e2eWith =
         bloodbend:
         let
-          half =
+          part =
             name: topics:
             pkgs.writeShellApplication {
               name = "bloodbend-e2e-${name}";
@@ -96,7 +97,7 @@
         pkgs.writeShellApplication {
           name = "bloodbend-e2e";
           runtimeInputs = [
-            (half "apps" [
+            (part "apps" [
               "help"
               "calculator"
               "background"
@@ -105,7 +106,8 @@
               "firefox"
               "x11"
             ])
-            (half "input" [
+            (part "compositors" [ "compositor" ])
+            (part "input" [
               "typing"
               "mouse"
               "keyboard"
@@ -125,12 +127,13 @@
         inherit
           blood
           bloodbend
+          wlandr
           ;
         desktop = desktopWith bloodbend;
         e2e = e2eWith bloodbend;
         default = bloodbend;
         ci-cache = pkgs.linkFarm "bloodbend-ci-cache" {
-          inherit blood lint-comments;
+          inherit blood lint-comments wlandr;
           blood-src = blood-src.outPath;
           psychoscript-src = psychoscript-src.outPath;
         };
@@ -179,6 +182,8 @@
         packages = [
           blood
           lint-comments
+          wlandr
+          pkgs.xwayland-satellite
         ];
         shellHook = ''
           root=$(git rev-parse --show-toplevel)

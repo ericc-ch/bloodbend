@@ -96,7 +96,7 @@ testers.runNixOSTest {
     alice("systemd-run --user -E NIRI_SOCKET -E WAYLAND_DISPLAY bloodbend daemon start")
     machine.wait_until_succeeds("test -S /run/user/1000/bloodbend/daemon.sock")
 
-    alice("bloodbend launch -- zenity --entry --title=Ask --text=x")
+    alice("bloodbend launch --compositor niri -- zenity --entry --title=Ask --text=x")
     ask = json.loads(alice("bloodbend window list --json"))[0]["id"]
     alice(f"bloodbend window wait-for-text --window {ask} --text Cancel")
     alice(f"bloodbend window focus --window {ask}")

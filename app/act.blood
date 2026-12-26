@@ -16,7 +16,7 @@ pub fn act(step: Step, paths: Paths, state: std.sync.Mutex<State>) -> Done needs
 pub fn Step.describe(s: Step, known: Outlines) -> str {
     match s {
         .FocusWindow { window } => "focus window $window"
-        .Launch { command, background, .. } => "launch ${if command.is_empty() { "nothing" } else { command[0] }}${if background { " in the background" } else { "" }}"
+        .Launch { compositor, command, background, .. } => "launch ${if command.is_empty() { "nothing" } else { command[0] }} on $compositor${if background { " in the background" } else { "" }}"
         .CloseWindow { window } => "close window $window"
         .ClickControl { r#ref } => "click ${known.describe(r#ref)}"
         .ClickMouse { window, x, y, button, count, holding, instant: _ } => "${button.name()} click x$count at $x,$y in window $window${if holding.is_empty() { "" } else { " holding $holding" }}"
@@ -31,16 +31,26 @@ pub fn Step.describe(s: Step, known: Outlines) -> str {
     }
 }
 
+pub fn Step.compositor(s: Step, known: Outlines) -> str fails { desktop.Error } {
+    match s {
+        .Launch { compositor, .. } => compositor.clone()
+        .FocusWindow { window } | .CloseWindow { window } | .InsertText { window, .. } => window.compositor.clone()
+        .ClickMouse { window, .. } | .MoveMouse { window, .. } | .ScrollMouse { window, .. } | .DragMouse { window, .. } => window.compositor.clone()
+        .TypeText { window, .. } | .PressKeys { window, .. } => window.compositor.clone()
+        .ClickControl { r#ref } | .FillControl { r#ref, .. } | .FocusControl { r#ref } => known.find(r#ref)?.window.compositor.clone()
+    }
+}
+
 priv fn perform(step: Step, paths: Paths, state: std.sync.Mutex<State>) -> Done needs { desktop.Screen, desktop.Tree, desktop.Windows, guard.Hands, std.Log, std.sys.Clock, std.sys.Fs, std.tasks.Tasks } fails { desktop.Error } {
-    let opened: Option<u64> = .None
+    let opened: Option<desktop.WindowId> = .None
     let text = match step {
-        .FocusWindow { window } => { 
+        .FocusWindow { window } => {
             guard.Hands.focus(window)?
-            "focused window $window${if comes_to_rest(now_ms() + MOVING_MS)? { "" } else { MAY_MOVE }}"
+            "focused window $window${if !desktop.Windows.focus_slides() || comes_to_rest(now_ms() + MOVING_MS)? { "" } else { MAY_MOVE }}"
         }
-        .Launch { command, directory, background } => {
+        .Launch { command, directory, background, .. } => {
             let Launched { window: w, had_focus } = launch(command, directory, background, paths)?
-            opened = .Some(w.id)
+            opened = .Some(w.id.clone())
             let placed = if background {
                 guard.Hands.hide(w.id, had_focus)?
                 " in the background"
@@ -63,8 +73,8 @@ priv fn perform(step: Step, paths: Paths, state: std.sync.Mutex<State>) -> Done 
             guard.Hands.focus_control(r.window, r.handle)?
             "focused ${r.id}"
         }
-        .ClickMouse { window, x, y, button, count, holding, instant } => { left_at(state, guard.Hands.click(window, desktop.Point { x, y }, button, count, holding, pace(state, instant))?); "clicked $x,$y" }
-        .MoveMouse { window, x, y, instant } => { left_at(state, guard.Hands.hover(window, desktop.Point { x, y }, pace(state, instant))?); "moved the mouse to $x,$y" }
+        .ClickMouse { window, x, y, button, count, holding, instant } => { left_at(state, window, guard.Hands.click(window, desktop.Point { x, y }, button, count, holding, pace(state, window, instant))?); "clicked $x,$y" }
+        .MoveMouse { window, x, y, instant } => { left_at(state, window, guard.Hands.hover(window, desktop.Point { x, y }, pace(state, window, instant))?); "moved the mouse to $x,$y" }
         .TypeText { window, text, instant } => {
             guard.Hands.type_text(window, text, instant)?
             let warning = if past_bmp(text) { "; Chromium and Electron apps corrupt emoji and other characters above U+FFFF, so use `keyboard insert` there" } else { "" }
@@ -72,18 +82,18 @@ priv fn perform(step: Step, paths: Paths, state: std.sync.Mutex<State>) -> Done 
         }
         .InsertText { window, text } => { guard.Hands.insert_text(window, text)?; "inserted ${counted(text)}" }
         .PressKeys { window, keys, instant } => { guard.Hands.press(window, keys, instant)?; "pressed $keys" }
-        .ScrollMouse { window, x, y, down, right, instant } => { left_at(state, guard.Hands.scroll(window, desktop.Point { x, y }, down, right, pace(state, instant))?); "scrolled" }
-        .DragMouse { window, from, to, instant } => { left_at(state, guard.Hands.drag(window, from, to, pace(state, instant))?); "dragged to ${to.x},${to.y}" }
+        .ScrollMouse { window, x, y, down, right, instant } => { left_at(state, window, guard.Hands.scroll(window, desktop.Point { x, y }, down, right, pace(state, window, instant))?); "scrolled" }
+        .DragMouse { window, from, to, instant } => { left_at(state, window, guard.Hands.drag(window, from, to, pace(state, window, instant))?); "dragged to ${to.x},${to.y}" }
     }
     Done { text, window: opened }
 }
 
-priv fn pace(state: std.sync.Mutex<State>, instant: bool) -> desktop.Pace {
+priv fn pace(state: std.sync.Mutex<State>, window: desktop.WindowId, instant: bool) -> desktop.Pace {
     if instant { return .Instant }
-    .HumanLike { mouse_at: state.with({ mut s => s.mouse_at }) }
+    .HumanLike { mouse_at: state.with({ mut s => s.mouse_on(window.compositor) }) }
 }
 
-priv fn left_at(state: std.sync.Mutex<State>, at: desktop.Point) { state.with({ mut s => s.mouse_at = .Some(at) }) }
+priv fn left_at(state: std.sync.Mutex<State>, window: desktop.WindowId, at: desktop.Point) { state.with({ mut s => s.mouse_at.insert(window.compositor.clone(), at) }) }
 
 priv fn past_bmp(text: str) -> bool {
     for c in text.chars() {

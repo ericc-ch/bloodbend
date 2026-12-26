@@ -1,0 +1,4 @@
+Package {
+    name: "gestures"
+    deps: [Dep { name: "desktop", caps: [] }]
+}

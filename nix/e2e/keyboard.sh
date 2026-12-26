@@ -1,7 +1,7 @@
 many=$(printf 'abc %.0s' $(seq 2500))
-kill -STOP "$(b window list --json | grep -o "\"id\":$viewer,[^}]*" | grep -o '"pid":[0-9]*' | cut -d: -f2)"
+kill -STOP "$(b window list --json | grep -o "\"id\":\"$viewer\",[^}]*" | grep -o '"pid":[0-9]*' | cut -d: -f2)"
 no "a hung app can't be flooded" "at most 10000 characters a call, so nothing was typed; use \`keyboard insert\`" b keyboard type --window "$viewer" --text "$many$many" --instant
-kill -CONT "$(b window list --json | grep -o "\"id\":$viewer,[^}]*" | grep -o '"pid":[0-9]*' | cut -d: -f2)"
+kill -CONT "$(b window list --json | grep -o "\"id\":\"$viewer\",[^}]*" | grep -o '"pid":[0-9]*' | cut -d: -f2)"
 has "and is still there" "$viewer wev" b window list
 keys=$(grep -c 'key: ' "$events")
 (until [ "$(grep -c 'key: ' "$events")" -gt $((keys + 200)) ]; do sleep 0.02; done; b stop) > /dev/null &

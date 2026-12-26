@@ -1,0 +1,68 @@
+namespace wland
+
+const BLACK: u32 = 0xff00_0000
+
+pub fn Scene.picture(s: Scene) -> image.Image {
+    let canvas = Canvas.new(s.w, s.h)
+    for window in s.stack() { s.draw(window, s.origin(s.surfaces[window]), mut canvas) }
+    canvas.finish()
+}
+
+pub fn Scene.window_picture(s: Scene, at: SurfaceId) -> Option<image.Image> {
+    let i = s.index(at) ?? return .None
+    let g = s.surfaces[i].geometry()
+    let canvas = Canvas.new(g.w, g.h)
+    s.draw(i, desktop.Point { x: -g.x, y: -g.y }, mut canvas)
+    .Some(canvas.finish())
+}
+
+priv fn Scene.draw(s: Scene, window: u64, origin: desktop.Point, mut canvas: Canvas) {
+    for i in s.layers(window) {
+        let one = s.surfaces[i]
+        canvas.place(one, origin.x + one.record.x, origin.y + one.record.y)
+    }
+}
+
+priv struct Canvas { w: i32, h: i32, pixels: std.bytes.Bytes }
+
+priv fn Canvas.new(w: i32, h: i32) -> Canvas {
+    let pixels = std.bytes.Bytes.new()
+    for _ in 0..w.to_u64() * h.to_u64() { pixels.push_u32_le(BLACK) }
+    Canvas { w, h, pixels }
+}
+
+priv fn Canvas.finish(c: Canvas) -> image.Image {
+    image.Image { w: c.w.to_u32(), h: c.h.to_u32(), pixels: c.pixels.view_of().to_vec() }
+}
+
+priv fn Canvas.place(mut c: Canvas, one: Surface, x: i32, y: i32) {
+    let size = one.size()
+    let left = std.num.max(0, x)
+    let right = std.num.min(c.w, x + size.x)
+    if left >= right { return }
+    let same_width = size.x.to_u32() == one.buffer_w
+    for row in std.num.max(0, y)..std.num.min(c.h, y + size.y) {
+        let from_row = (row - y).to_u64() * one.buffer_h.to_u64() / size.y.to_u64() * one.buffer_w.to_u64()
+        let to_row = row.to_u64() * c.w.to_u64()
+        for column in left..right {
+            let across = (column - x).to_u64()
+            let from = from_row + if same_width { across } else { across * one.buffer_w.to_u64() / size.x.to_u64() }
+            let new = std.bytes.load_u32_le(one.pixels, from * 4)
+            let alpha = new >> 24
+            if alpha == 0 { continue }
+            let at = (to_row + column.to_u64()) * 4
+            c.pixels.put_u32_le(at, if alpha == 255 { new } else { over(new, std.bytes.load_u32_le(c.pixels, at), alpha) })
+        }
+    }
+}
+
+priv fn over(new: u32, old: u32, alpha: u32) -> u32 {
+    let out = BLACK
+    let shift: u32 = 0
+    while shift < 24 {
+        let channel = (new >> shift & 255) + (old >> shift & 255) * (255 - alpha) / 255
+        out = out | std.num.min(channel, 255) << shift
+        shift += 8
+    }
+    out
+}
