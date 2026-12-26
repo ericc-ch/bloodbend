@@ -36,7 +36,8 @@ const MAX_SAFE: f64 = 9007199254740991.0
 const CALL: str = "__call_tool"
 
 priv fn request_for(tool: Tool, input: str, show_changes: bool) -> Request needs { std.sys.Fs } fails { std.json.Bad, std.sys.IoError } {
-    let named = "{\"do\":\"${tool.request}\"${if input == "{}" { "}" } else { ",${input[1..input.len()]}" }}"
+    let here = if tool.request == "launch" { ",\"directory\":${std.json.encode(std.path.resolve(".")?)}" } else { "" }
+    let named = "{\"do\":\"${tool.request}\"$here${if input == "{}" { "}" } else { ",${input[1..input.len()]}" }}"
     if tool.acts { return .Act { step: std.json.decode<Step>(named)?, show_changes } }
     match std.json.decode<Request>(named)? {
         .ScreenshotWindow { window, save_to: .Some(p) } => .ScreenshotWindow { window, save_to: .Some(absolute(p)?) }

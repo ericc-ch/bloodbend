@@ -75,7 +75,7 @@ pub enum Cmd {
       tools.screen.screenshot({ region?: Rect, save_to?: string }): Promise<{ id: string | null, monitor: string, path: string, w: number, h: number }>
       tools.screen.read_changes({ since: string }): Promise<{ id: string, changes: Change[] }>
       tools.screen.wait_until_still({ timeout_ms?: number }): Promise<string>
-      tools.launch({ command: string[], background?: boolean }): Promise<Done>   // window is the new window's id
+      tools.launch({ command: string[], background?: boolean }): Promise<Done>   // window is the new one's id. Your directory, the desktop's environment
       tools.notify_user({ message: string }): Promise<string>
       tools.status(): Promise<{ pid: number, compositor: string, output: object, locked: boolean, stopped: boolean }>
 
@@ -114,9 +114,13 @@ pub enum Cmd {
     @cli.Command(help: """
     Start a program and wait for its window
 
-    Prints the new window's id. The window opens in front of the user with the focus, unless you add --background.
-    Fails when no window opens in 10 seconds, or when the app was already running, and then lists the
-    windows that did open.
+    Prints the new window's id. The window opens in front of the user with the focus, unless you add
+    --background. The program starts in your working directory, so relative paths work, but it gets the
+    desktop's environment, not yours.
+
+    Fails when the program can't run, when it exits with an error before it opens a window, or when no
+    window opens in 10 seconds. An app that was already running may open a window that can't be told
+    apart, or use an old one. The error then says which windows are new and which has the focus.
 
     Examples:
       bloodbend launch -- gnome-calculator --mode=basic

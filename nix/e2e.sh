@@ -91,6 +91,25 @@ does window focus --window "$page"
 no "a program that does not exist" "there is no program nothing-here" b launch -- nothing-here
 no "launch only vouches for its own window" "can't tell which window" b launch -- chromium --user-data-dir="$work/chromium" --ozone-platform=wayland --new-window about:blank
 does window close --window "$(b window list | grep about:blank | cut -d' ' -f1)"
+
+mkdir "$work/here"
+printf '#!/bin/sh\npwd > started-in\nexec zenity --info --text=here\n' > "$work/here/own.sh"
+chmod +x "$work/here/own.sh"
+pushd "$work/here" > /dev/null
+own=$(opened ./own.sh)
+[ "$(cat started-in)" = "$work/here" ] || fail "launch starts the program in the caller's directory" "$(cat started-in)"
+does window close --window "$own"
+rm started-in
+own=$(b execute --code "return (await tools.launch({ command: ['./own.sh'] })).window")
+[ "$(cat started-in)" = "$work/here" ] || fail "so does a program's launch" "$(cat started-in)"
+does window close --window "$own"
+no "a file that can't run" "./started-in isn't an executable file" b launch -- ./started-in
+popd > /dev/null
+no "a program that fails without a window" "false exited with status 1 without opening a window" b launch -- false
+no "a program that leaves before its window opens is still waited for" "which exited with status 0, but can't tell which window it opened" b launch -- sh -c '(sleep 0.3; exec zenity --info --text=late) & exit 0'
+does window close --window "$(b window list | grep ' zenity "Information"' | cut -d' ' -f1)"
+no "a launch without a window says who has the focus" "no window opened in 10 seconds; it may have used a window that was already open. The focus is on window $page chromium-browser" b launch -- true
+
 does window focus --window "$page"
 field=$(ref "$page" "Your name")
 no "Chromium fields can't be filled in the background" "in the background" b control fill --ref "$field" --text Zoe

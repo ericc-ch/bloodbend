@@ -3,37 +3,70 @@ namespace bloodbend
 const LAUNCH_MS: u64 = 10_000
 const LAUNCH_STEP_MS: i64 = 10
 const OTHERS_MS: u64 = 1500
-const NOT_FOUND: i64 = 0
+
+const STARTER: str = """
+cd -- "$$1" || { echo unreachable >> "$$0"; exit; }
+shift
+if ! command -v -- "$$1" > /dev/null; then
+    case $$1 in */*) if [ -e "$$1" ]; then echo unrunnable >> "$$0"; exit; fi ;; esac
+    echo missing >> "$$0"
+    exit
+fi
+echo "pid $$$$" >> "$$0"
+(exec "$$@")
+status=$$?
+if [ -e "$$0" ]; then echo "exit $$status" >> "$$0"; fi
+"""
+
+@derive(Copy)
+priv enum Progress {
+    Starting
+    Running { program: i64 }
+    Exited { status: i64 }
+    Missing
+    Unrunnable
+    Unreachable
+}
 
 priv struct Launched { window: desktop.Window, had_focus: Option<u64> }
 
-priv fn launch(command: Vec<str>, paths: Paths) -> Launched needs { desktop.Windows, guard.Hands, std.sys.Clock, std.sys.Fs } fails { desktop.Error } {
+priv fn launch(command: Vec<str>, directory: str, paths: Paths) -> Launched needs { desktop.Windows, guard.Hands, std.Log, std.sys.Clock, std.sys.Fs } fails { desktop.Error } {
     if command.is_empty() { fail .Invalid("launch needs a command") }
+    let program = command[0].clone()
     let open = desktop.Windows.list()?
     let before = open.map { w => w.id }
-    let note = "${paths.root}/launched"
+    let note = "${paths.root}/launch-${std.sys.Clock.now()}"
     std.sys.write_text(note, "") catch { std.sys.IoError { kind, .. } => fail .Unavailable("$note: $kind") }
-    let shell: Vec<str> = ["sh", "-c", "command -v \"$$1\" > /dev/null || { echo $NOT_FOUND > \"$$0\"; exit; }; echo $$$$ > \"$$0\"; exec \"$$@\"", note.clone()]
-    for word in command { shell.push(word.clone()) }
-    guard.Hands.launch(shell)?
+    defer remove_note(note)
+    let starter: Vec<str> = ["sh", "-c", STARTER.clone(), note.clone(), directory.clone()]
+    for word in command { starter.push(word.clone()) }
+    guard.Hands.launch(starter)?
     let had_focus = focused_in(open)
     let others: Vec<desktop.Window> = []
+    let exited = ""
     let deadline = now_ms() + LAUNCH_MS
     while now_ms() < deadline {
         let all = desktop.Windows.list()?
         let new = all.filter { w => !before.contains(w.id) }
         if !new.any({ w => w.focused }) { had_focus = focused_in(all) }
-        if number_in(note) is .Some(program) {
-            if program == NOT_FOUND { fail .Refused("there is no program ${command[0]}") }
-            for w in new { if w.pid is .Some(pid) && descends(pid.to_i64(), program) { return Launched { window: w.clone(), had_focus } } }
+        match progress_in(note) {
+            .Starting => {}
+            .Running { program: started } => for w in new { if w.pid is .Some(pid) && descends(pid.to_i64(), started) { return Launched { window: w.clone(), had_focus } } }
+            .Exited { status } => {
+                if status != 0 && new.is_empty() { fail .Refused("$program exited with status $status without opening a window; run it in a shell to see why") }
+                exited = ", which exited with status $status"
+            }
+            .Missing => fail .Refused("there is no program $program")
+            .Unrunnable => fail .Refused("$program isn't an executable file")
+            .Unreachable => fail .Refused("didn't start $program: the desktop can't enter your directory $directory")
         }
         if others.is_empty() && !new.is_empty() { deadline = std.num.min(deadline, now_ms() + OTHERS_MS) }
         others = move new
         std.sys.Clock.sleep(std.time.millis(LAUNCH_STEP_MS))
     }
-    if others.is_empty() { fail .Refused("started ${command[0]}, but no window opened in 10 seconds; it may have used a window that was already open") }
-    let list = std.text.join(others.map { w => "${w.id} ${w.app_id} ${std.json.encode(w.title)}" }, ", ")
-    fail .Refused("started ${command[0]}, but can't tell which window it opened, probably because the app was already running. New windows: $list")
+    if others.is_empty() { fail .Refused("started $program$exited, but no window opened in 10 seconds; it may have used a window that was already open. ${focus_now(desktop.Windows.list()?)}") }
+    let list = std.text.join(others.map { w => described(w) }, ", ")
+    fail .Refused("started $program$exited, but can't tell which window it opened, probably because the app was already running. New windows: $list. ${focus_now(desktop.Windows.list()?)}")
 }
 
 priv fn bring_forward(window: desktop.Window) -> str needs { guard.Hands } {
@@ -42,14 +75,34 @@ priv fn bring_forward(window: desktop.Window) -> str needs { guard.Hands } {
     ""
 }
 
+priv fn described(w: desktop.Window) -> str { "${w.id} ${w.app_id} ${std.json.encode(w.title)}" }
+
+priv fn focus_now(windows: Vec<desktop.Window>) -> str {
+    for w in windows { if w.focused { return "The focus is on window ${described(w)}" } }
+    "No window has the focus"
+}
+
 priv fn focused_in(windows: Vec<desktop.Window>) -> Option<u64> {
     for w in windows { if w.focused { return .Some(w.id) } }
     .None
 }
 
-priv fn number_in(path: str) -> Option<i64> needs { std.sys.Fs } {
-    let text = std.sys.Fs.read_text(path) catch { std.sys.IoError { .. } | std.Malformed { .. } => return .None }
-    .Some(std.num.parse_i64(text.trim()) catch { std.Overflow { .. } | std.Malformed { .. } => return .None })
+priv fn progress_in(note: str) -> Progress needs { std.sys.Fs } {
+    let text = std.sys.Fs.read_text(note) catch { std.sys.IoError { .. } | std.Malformed { .. } => return .Starting }
+    let lines = text.split("\n")
+    let progress: Progress = .Starting
+    for i in 0..lines.len() - 1 {
+        let words = lines[i].split(" ")
+        let number: i64 = if words.len() == 2 { std.num.parse_i64(words[1]) ?? 0 } else { 0 }
+        progress = match words[0] {
+            "pid" => .Running { program: number }
+            "exit" => .Exited { status: number }
+            "missing" => .Missing
+            "unrunnable" => .Unrunnable
+            _ => .Unreachable
+        }
+    }
+    progress
 }
 
 priv fn descends(pid: i64, ancestor: i64) -> bool needs { std.sys.Fs } {
@@ -62,4 +115,11 @@ priv fn descends(pid: i64, ancestor: i64) -> bool needs { std.sys.Fs } {
         at = parent
     }
     false
+}
+
+priv fn remove_note(note: str) needs { std.Log, std.sys.Fs } {
+    std.sys.Fs.remove(note) catch { std.sys.IoError { kind, .. } => {
+        let why = "$kind"
+        std.Log.warn("left behind", [.Str("path", note.clone()), .Str("why", why.clone())])
+    } }
 }

@@ -17,7 +17,7 @@ pub fn act(step: Step, show_changes: bool, paths: Paths, state: State) -> Done n
 pub fn Step.describe(s: Step, known: Outlines) -> str {
     match s {
         .FocusWindow { window } => "focus window $window"
-        .Launch { command, background } => "launch ${if command.is_empty() { "nothing" } else { command[0] }}${if background { " in the background" } else { "" }}"
+        .Launch { command, background, .. } => "launch ${if command.is_empty() { "nothing" } else { command[0] }}${if background { " in the background" } else { "" }}"
         .CloseWindow { window } => "close window $window"
         .ClickControl { r#ref } => "click ${known.describe(r#ref)}"
         .ClickMouse { window, x, y, button, count, holding } => "${button.name()} click x$count at $x,$y in window $window${if holding.is_empty() { "" } else { " holding $holding" }}"
@@ -31,12 +31,12 @@ pub fn Step.describe(s: Step, known: Outlines) -> str {
     }
 }
 
-priv fn perform(step: Step, paths: Paths, state: State) -> Done needs { desktop.Tree, desktop.Windows, guard.Hands, std.sys.Clock, std.sys.Fs } fails { desktop.Error } {
+priv fn perform(step: Step, paths: Paths, state: State) -> Done needs { desktop.Tree, desktop.Windows, guard.Hands, std.Log, std.sys.Clock, std.sys.Fs } fails { desktop.Error } {
     let opened: Option<u64> = .None
     let text = match step {
         .FocusWindow { window } => { guard.Hands.focus(window)?; "focused window $window" }
-        .Launch { command, background } => {
-            let Launched { window: w, had_focus } = launch(command, paths)?
+        .Launch { command, directory, background } => {
+            let Launched { window: w, had_focus } = launch(command, directory, paths)?
             opened = .Some(w.id)
             let placed = if background {
                 guard.Hands.hide(w.id, had_focus)?
