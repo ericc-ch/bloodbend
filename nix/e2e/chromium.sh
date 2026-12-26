@@ -16,7 +16,7 @@ does window wait-for-text --window "$page" --text "length 120000" --timeout-ms 6
 does keyboard press --window "$page" --keys ctrl+a
 does execute --code "await tools.keyboard.insert({ window: $page, text: 'one\\ntwo\\n' })"
 has "inserted line breaks all arrive, the last one too" "waited" b window wait-for-text --window "$page" --text "length 8 "
-inserts=$XDG_STATE_HOME/bloodbend-desktop/bloodbend/actions.jsonl
+inserts=$XDG_STATE_HOME/bloodbend/actions.jsonl
 grep -q '"action":"insert 120000 characters in window' "$inserts" || fail "the log has the inserts" ""
 if grep -q abcdefghi "$inserts"; then fail "the log must never hold what was inserted" ""; fi
 does keyboard press --window "$page" --keys F2

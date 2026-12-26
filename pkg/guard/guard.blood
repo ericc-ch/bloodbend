@@ -1,6 +1,7 @@
 namespace guard
 
 const HUMAN_MS: u64 = 1000
+pub const BEFORE_THAT: str = "characters before that"
 const PATIENCE_MS: u64 = 10_000
 const IDLE_STEP_MS: i64 = 100
 const KEY_CHUNK: u64 = 24
@@ -149,6 +150,7 @@ priv fn landed_on(window: u64, before: Vec<desktop.Window>) needs { desktop.Wind
 }
 
 priv fn check_text(text: str) fails { desktop.Error } {
+    if text.is_empty() { fail .Invalid("the text is empty") }
     for c in text.chars() {
         let code: u32 = c
         if code == '\r' { fail .Invalid("the text holds a carriage return; replace \\r\\n with \\n") }
@@ -192,7 +194,7 @@ priv fn admit_part(window: u64, patience_ms: u64, done: u64) -> u64 needs { Gate
 
 priv fn with_progress(e: desktop.Error, verb: str, done: u64, total: u64) -> desktop.Error {
     if done == 0 { return e.clone() }
-    let note = "; $verb $done of $total characters before that"
+    let note = "; $verb $done of $total $BEFORE_THAT"
     match e {
         .Unavailable(m) => .Unavailable("$m$note")
         .Refused(m) => .Refused("$m$note")

@@ -21,7 +21,7 @@ Each does one thing, takes named values, and fails when it can't do what it was 
 
 | Group | Commands | Works |
 |---|---|---|
-| `window` | `list`, `read`, `read-changes`, `wait-for-text`, `wait-for-text-gone`, `screenshot`, `focus`, `close` | in the background, apart from `focus`. `screenshot` replaces your clipboard |
+| `window` | `list`, `read`, `read-changes`, `wait-for-text`, `wait-for-text-gone`, `screenshot`, `focus`, `close` | in the background, apart from `focus`. `close` waits until you rest, and `screenshot` replaces your clipboard |
 | `control` | `read`, `click`, `fill`, `focus`, by the refs that `window read` prints | in the background, apart from `focus` |
 | `mouse` | `click`, `move`, `scroll`, `drag` | in the focused window, with your mouse |
 | `keyboard` | `type`, `insert`, `press` | in the focused window, with your keyboard |

@@ -98,6 +98,8 @@ pub struct Node {
     pub handle: Handle
 }
 
+pub fn Node.is_notice(node: Node) -> bool { node.handle.path.is_empty() }
+
 pub service Tree {
     fn enable() fails { Error };
     fn read(of: Window) -> Vec<Node> fails { Error };

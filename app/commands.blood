@@ -28,7 +28,7 @@ HOW TO WORK
   2. Act: do the steps you're sure of, then wait for a text that proves they worked.
   3. Check what changed before you decide the next steps. Never guess a ref or a position.
 
-BACKGROUND: window (except focus), control click, control fill and launch --background don't disturb
+BACKGROUND: window (except focus and close), control click, control fill and launch --background don't disturb
   the user. Prefer them. Only `window screenshot` replaces their clipboard.
 FOREGROUND: mouse, keyboard and control focus use the user's own. Run `window focus` first.
   An action that needs the mouse, keyboard or focus waits until the user hasn't used them for 1
@@ -303,7 +303,7 @@ pub enum WindowCmd {
     @cli.Command(help: """
     Ask a window to close, as its close button does
 
-    The app may still ask whether to save.
+    The app may still ask whether to save. As closing can move the focus, it waits until the user rests.
 
     Example:
       bloodbend window close --window 12
@@ -443,6 +443,7 @@ pub enum KeyboardCmd {
     One key for each character, at most 10000 in a call, added to what is there. A line break presses
     Enter, which may send a message. A tab presses Tab, which in forms and web pages moves to the next
     field. Chromium and Electron apps turn emoji and other characters above U+FFFF into other characters.
+    An app can take seconds to work through thousands of keys: `window wait-for-text` for the last words.
 
     For long text, for those characters in those apps, or for line breaks that must not press Enter, use
     `keyboard insert`.

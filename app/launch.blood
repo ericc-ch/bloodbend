@@ -49,7 +49,7 @@ priv fn launch(command: Vec<str>, directory: str, background: bool, paths: Paths
     let others: Vec<desktop.Window> = []
     let exited = ""
     let failed = false
-    let handed_over = false
+    let unclear = false
     let shell: Option<i64> = .None
     let deadline = now_ms() + LAUNCH_MS
     while now_ms() < deadline {
@@ -71,24 +71,20 @@ priv fn launch(command: Vec<str>, directory: str, background: bool, paths: Paths
         for w in new {
             if w.pid is .Some(pid) && (carries(pid.to_i64(), note) || (shell is .Some(root) && descends(pid.to_i64(), root))) { return Launched { window: w.clone(), had_focus } }
         }
-        if !handed_over && !exited.is_empty() && !new.is_empty() && !anything_carries(note) {
-            handed_over = true
+        if !unclear && !new.is_empty() && (new.any({ w => shows_x11(w) }) || !exited.is_empty() && !anything_carries(note)) {
+            unclear = true
             deadline = std.num.min(deadline, now_ms() + OTHERS_MS)
         }
         others = move new
         pause(LAUNCH_STEP_MS)?
     }
-    if !failed && others.len() == 1 && is_x11(others[0]) { return Launched { window: others[0].clone(), had_focus } }
+    if !failed && others.len() == 1 && shows_x11(others[0]) { return Launched { window: others[0].clone(), had_focus } }
     if others.is_empty() { fail .Refused("started $program$exited, but no window opened in 10 seconds; it may have used a window that was already open. ${focus_now(desktop.Windows.list()?)}") }
     let list = std.text.join(others.map { w => described(w) }, ", ")
     fail .Refused("started $program$exited, but can't tell which window it opened, probably because the app was already running. New windows: $list. ${focus_now(desktop.Windows.list()?)}")
 }
 
-priv fn is_x11(window: desktop.Window) -> bool needs { std.sys.Fs } {
-    let pid = window.pid ?? return false
-    let command = std.sys.Fs.read_text("/proc/$pid/cmdline") catch { std.sys.IoError { .. } | std.Malformed { .. } => return false }
-    command.split("\0")[0].ends_with("xwayland-satellite")
-}
+priv fn shows_x11(window: desktop.Window) -> bool needs { std.sys.Fs } { if window.pid is .Some(pid) { accessibility.is_x11(pid) } else { false } }
 
 priv fn bring_forward(window: desktop.Window) -> str needs { guard.Hands } {
     if window.focused { return "" }

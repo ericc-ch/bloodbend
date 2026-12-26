@@ -48,4 +48,5 @@ out=$(b window read --window "$held")
 if grep -qE 'QUEUED|GHOST' <<< "$out"; then fail "a command that was dropped never acts" "$out"; fi
 checks=$((checks + 1))
 has "a request over 1 MiB" "ok" js "await tools.window.read({ window: $held, containing: 'x'.repeat(2000000) }); return 'ok'"
+no "nothing to type" "the text is empty" b keyboard type --window "$held" --text ""
 does window close --window "$held"

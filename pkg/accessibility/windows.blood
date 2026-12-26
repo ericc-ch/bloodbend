@@ -6,9 +6,9 @@ priv struct Frame { window: atspi.Window, toolkit: str }
 
 struct Picked { windows: Vec<atspi.Object>, toolkit: str }
 
-priv fn is_x11(pid: i32) -> bool needs { std.sys.Fs } {
+pub fn is_x11(pid: i32) -> bool needs { std.sys.Fs } {
     let command = std.sys.Fs.read_text("/proc/$pid/cmdline") catch { std.sys.IoError { .. } | std.Malformed { .. } => return false }
-    command.contains(SATELLITE)
+    command.split("\0")[0].ends_with(SATELLITE)
 }
 
 priv fn frames_of(mut client: atspi.Client, apps: Vec<atspi.Application>) -> Vec<Frame> needs { std.sys.Clock, std.sys.Net, std.sys.Poll } fails { desktop.Error } {

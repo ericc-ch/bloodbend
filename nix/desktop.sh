@@ -37,7 +37,7 @@ BLOODBEND_DESKTOP=$dir XDG_STATE_HOME=$state bloodbend daemon start --background
 
 cat > "$dir/env.new" <<X
 export PATH='$(dirname "$(command -v bloodbend)")':"\$PATH"
-export XDG_RUNTIME_DIR='$dir' DBUS_SESSION_BUS_ADDRESS='$DBUS_SESSION_BUS_ADDRESS' NIRI_SOCKET='$NIRI_SOCKET' WAYLAND_DISPLAY='$WAYLAND_DISPLAY'
+export XDG_RUNTIME_DIR='$dir' DBUS_SESSION_BUS_ADDRESS='$DBUS_SESSION_BUS_ADDRESS' NIRI_SOCKET='$NIRI_SOCKET' WAYLAND_DISPLAY='$WAYLAND_DISPLAY' XDG_STATE_HOME='$state'
 unset DISPLAY NO_AT_BRIDGE GTK_A11Y
 X
 mv "$dir/env.new" "$dir/env"

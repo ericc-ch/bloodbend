@@ -153,8 +153,9 @@ priv fn unless_interrupted(conn: std.os.Fd, request: Request, paths: Paths, desk
 }
 
 priv fn stopped_after(failure: str) -> str {
-    let parts = failure.split("; typed ")
-    if parts.len() == 2 { "$STOPPED; typed ${parts[1]}" } else { STOPPED.clone() }
+    let parts = failure.split("; ")
+    let progress = parts[parts.len() - 1]
+    if progress.ends_with(guard.BEFORE_THAT) { "$STOPPED; $progress" } else { STOPPED.clone() }
 }
 
 priv fn interrupted(conn: std.os.Fd, paths: Paths, stopped_before: str) -> Option<Interruption> needs { std.sys.Fs, std.sys.Poll, std.sys.Stdio } {

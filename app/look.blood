@@ -192,8 +192,10 @@ pub fn wait_for_text(window: u64, text: str, present: bool, timeout_ms: u64) -> 
     let wanted = std.text.lower(text)
     loop {
         let target = guard.Gate.admit(.Look, window)?
+        let nodes = read_tree(target)?
         let there = std.text.lower(target.title).contains(wanted)
-            || std.slice.any(read_tree(target)?, { n => std.text.lower(n.name).contains(wanted) || std.text.lower(n.text).contains(wanted) })
+            || std.slice.any(nodes, { n => std.text.lower(n.name).contains(wanted) || std.text.lower(n.text).contains(wanted) })
+        if !there && !present && std.slice.any(nodes, { n => n.is_notice() }) { fail .Refused("window $window holds more than can be read, so its text may still be there; check it another way") }
         if there == present { break "waited ${now_ms() - started} ms" }
         if now_ms() >= started + timeout_ms { fail .Refused("window $window ${if present { "didn't show" } else { "still showed" }} ${std.json.encode(text)} after $timeout_ms ms") }
         pause(TREE_STEP_MS)?
