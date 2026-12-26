@@ -117,6 +117,20 @@ One Blood workspace. `nix develop` puts Psychoscript in `vendor/`, because Blood
 | `pkg/socket` | reading one line from a socket |
 | `pkg/fds` | descriptor passing, the only package here that calls C |
 
+## Libraries
+
+Other Blood projects can use the packages under `pkg/` through a Git dependency with `path:`. Nothing is published
+elsewhere, and their APIs can change.
+
+```text
+Dep { name: "fds", source: .Git { url: "https://github.com/ericc-ch/bloodbend.git", rev: "COMMIT", path: "pkg/fds" }, caps: [.Fs, .Net], allow_ffi: true }
+```
+
+`caps` is what the package's `package.blood` declares; `fds` and `wayland` also need `allow_ffi`. Use the same `rev`
+for every package you take from here. A package that brings another with it, as `atspi` brings `dbus`, also needs a
+`grants` entry for it unless you depend on that one yourself; `blood pkg add` prints the line. `nix flake check` builds
+a project that depends on all of them.
+
 ## Upgrade Blood
 
 The version is in four places, and they must match:

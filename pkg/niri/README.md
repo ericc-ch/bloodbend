@@ -8,6 +8,8 @@ Dep { name: "desktop", source: .Git { url: "https://github.com/ericc-ch/bloodben
 Dep { name: "niri", source: .Git { url: "https://github.com/ericc-ch/bloodbend.git", rev: "COMMIT", path: "pkg/niri" }, caps: [.Clock, .Env, .Fs, .Net, .Scheduler] }
 ```
 
+`niri` brings `socket` with it, so also add `Grant { via: ["niri", "socket"], caps: [.Net] }` to `grants`.
+
 `niri.socket_path()` reads `NIRI_SOCKET`. `niri.Windows.Niri` takes the file that window pictures are written to.
 
 ```blood
