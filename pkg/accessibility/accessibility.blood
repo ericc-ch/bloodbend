@@ -5,7 +5,7 @@ const ACT_TIMEOUT_MS: i64 = 3000
 const PAGE_TRIES: u64 = 40
 const PAGE_WAIT_MS: i64 = 50
 
-pub layer Tree.Live(session: dbus.Address): desktop.Tree needs { std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Unix } {
+pub layer Tree.Live(session: dbus.Address): desktop.Tree needs { desktop.Windows, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Unix } {
     fn enable() fails { desktop.Error } {
         atspi.enable(session, std.time.millis(ACT_TIMEOUT_MS)) catch { e => fail failed(e) }
     }

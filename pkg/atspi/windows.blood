@@ -11,16 +11,17 @@ fn Client.children(mut c: Client, at: Object) -> Vec<Object> needs { std.sys.Clo
     objects_in(c.ask(listing)?)?
 }
 
-pub fn Client.applications_of(mut c: Client, pid: u32) -> Vec<Application> needs { std.sys.Clock, std.sys.Net, std.sys.Poll } fails { Error } {
+pub fn Client.applications(mut c: Client, pid: Option<u32>) -> Vec<Application> needs { std.sys.Clock, std.sys.Net, std.sys.Poll } fails { Error } {
     let apps = c.children(c.names.root.clone())?
     let calls: Vec<dbus.Call> = []
     for a in apps { calls.push(c.call(c.names.daemon, c.names.process_id, [.Str(a.bus.text())], [.Uint32])) }
     let pids = c.ask_all(calls)?
     let out: Vec<Application> = []
     for i in 0..apps.len() {
-        if pids[i] != .Some(.Uint32(pid)) { continue }
+        let found = number_in(pids[i])
+        if pid is .Some(wanted) && found != wanted { continue }
         let toolkit = string_in(c.ask(c.property(apps[i], c.names.application, "ToolkitName"))?)
-        out.push(Application { root: apps[i].clone(), pid, toolkit })
+        out.push(Application { root: apps[i].clone(), pid: found, toolkit })
     }
     out
 }

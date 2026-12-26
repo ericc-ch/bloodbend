@@ -1,28 +1,43 @@
 namespace accessibility
 
+const SATELLITE: str = "xwayland-satellite"
+
+priv struct Frame { window: atspi.Window, toolkit: str }
+
 struct Picked { windows: Vec<atspi.Object>, toolkit: str }
 
-fn pick(mut client: atspi.Client, of: desktop.Window) -> Picked needs { std.sys.Clock, std.sys.Net, std.sys.Poll } fails { desktop.Error } {
-    let pid = of.pid ?? fail .Refused("window ${of.id} has no process")
-    let apps = client.applications_of(pid.to_u32()) catch { e => fail failed(e) }
-    let all: Vec<atspi.Window> = []
-    let toolkit = ""
+priv fn is_x11(pid: i32) -> bool needs { std.sys.Fs } {
+    let command = std.sys.Fs.read_text("/proc/$pid/cmdline") catch { std.sys.IoError { .. } | std.Malformed { .. } => return false }
+    command.contains(SATELLITE)
+}
+
+priv fn frames_of(mut client: atspi.Client, apps: Vec<atspi.Application>) -> Vec<Frame> needs { std.sys.Clock, std.sys.Net, std.sys.Poll } fails { desktop.Error } {
+    let out: Vec<Frame> = []
     for app in apps {
-        toolkit = app.toolkit.clone()
-        for w in client.windows_of(app) catch { e => fail failed(e) } { all.push(w.clone()) }
+        for window in client.windows_of(app) catch { e => fail failed(e) } { out.push(Frame { window: window.clone(), toolkit: app.toolkit.clone() }) }
     }
-    if all.is_empty() { fail .Refused("${of.app_id} doesn't describe its controls; use a screenshot, or restart the app if accessibility was turned on after it started") }
-    let titled: Vec<atspi.Window> = []
-    for w in all { if w.title == of.title { titled.push(w.clone()) } }
-    if titled.is_empty() && all.len() == 1 { titled = move all }
-    let matching = titled.len()
-    if titled.len() > 1 {
-        let active: Vec<atspi.Window> = []
-        for w in titled { if w.states.has(.Active) == of.focused { active.push(w.clone()) } }
-        titled = move active
+    out
+}
+
+fn pick(mut client: atspi.Client, of: desktop.Window) -> Picked needs { desktop.Windows, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll } fails { desktop.Error } {
+    let pid = of.pid ?? fail .Refused("window ${of.id} has no process")
+    let x11 = is_x11(pid)
+    let wanted: Option<u32> = if x11 { .None } else { .Some(pid.to_u32()) }
+    let apps = client.applications(wanted) catch { e => fail failed(e) }
+    let frames = frames_of(mut client, apps)?
+    if frames.is_empty() { fail .Refused("${of.app_id} doesn't describe its controls; use a screenshot, or restart the app if accessibility was turned on after it started") }
+    let siblings = desktop.Windows.list()?.filter { w => w.pid == of.pid }
+    let twins = siblings.filter { w => w.title == of.title }.len()
+    let titled: Vec<Frame> = []
+    for f in frames { if f.window.title == of.title { titled.push(f.clone()) } }
+    if titled.is_empty() && !x11 && frames.len() == 1 && siblings.len() == 1 { titled = move frames }
+    if titled.len() > 1 && titled.len() == twins {
+        let active: Vec<Frame> = []
+        for f in titled { if f.window.states.has(.Active) == of.focused { active.push(f.clone()) } }
+        if active.len() == 1 { return Picked { windows: [active[0].window.object.clone()], toolkit: active[0].toolkit.clone() } }
     }
-    if titled.len() != 1 {
-        fail .Refused("can't tell which of ${of.app_id}'s windows is window ${of.id}: ${matching} are titled \"${of.title}\" and the app doesn't say which has the focus; use `bloodbend window screenshot --window ${of.id}`")
+    if titled.len() != 1 || twins > 1 {
+        fail .Refused("window ${of.id} \"${of.title}\" doesn't describe itself apart from ${of.app_id}'s other windows; use `bloodbend window screenshot --window ${of.id}`")
     }
-    Picked { windows: [titled[0].object.clone()], toolkit }
+    Picked { windows: [titled[0].window.object.clone()], toolkit: titled[0].toolkit.clone() }
 }

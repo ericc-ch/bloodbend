@@ -8,7 +8,7 @@ priv fn ready(tree: atspi.Tree, toolkit: str) -> bool {
     tree.nodes.len() > 1
 }
 
-fn read_window(mut client: atspi.Client, of: desktop.Window) -> Vec<desktop.Node> needs { std.sys.Clock, std.sys.Net, std.sys.Poll } fails { desktop.Error } {
+fn read_window(mut client: atspi.Client, of: desktop.Window) -> Vec<desktop.Node> needs { desktop.Windows, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll } fails { desktop.Error } {
     let picked = pick(mut client, of)?
     let limits = atspi.Limits { nodes: MAX_NODES, depth: MAX_DEPTH }
     let tree = client.read(picked.windows, limits) catch { e => fail failed(e) }
