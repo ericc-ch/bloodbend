@@ -2,6 +2,7 @@ Package {
     name: "consumer"
     entry: "consumer.main"
     deps: [
+        Dep { name: "accessibility", source: .Git { url: "@repository@", branch: "main", path: "pkg/accessibility" }, caps: [.Clock, .Env, .Fs, .Net] }
         Dep { name: "atspi", source: .Git { url: "@repository@", branch: "main", path: "pkg/atspi" }, caps: [.Clock, .Env, .Net] }
         Dep { name: "desktop", source: .Git { url: "@repository@", branch: "main", path: "pkg/desktop" }, caps: [] }
         Dep { name: "evdev", source: .Git { url: "@repository@", branch: "main", path: "pkg/evdev" }, caps: [.Clock, .Fs] }
