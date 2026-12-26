@@ -35,6 +35,18 @@ priv fn holds_text(role: Role) -> bool {
     }
 }
 
+priv fn holds_prose(role: Role) -> bool {
+    match role {
+        .Paragraph | .Section | .Heading | .TableCell | .Label | .Static | .StatusBar | .ListItem | .Notification | .Alert => true
+        .BlockQuote | .Caption | .Footer | .Header | .Article | .Landmark | .Form => true
+        _ => false
+    }
+}
+
+priv fn says_itself(nodes: Vec<Node>, node: Node) -> bool {
+    holds_text(node.role) || (holds_prose(node.role) && node.name.is_empty() && !std.slice.any(node.children, { child => nodes[child].role == .Static }))
+}
+
 priv fn holds_range(role: Role) -> bool {
     match role {
         .Slider | .SpinButton | .ProgressBar | .ScrollBar | .LevelBar | .Dial => true
@@ -89,7 +101,7 @@ fn Client.read_texts(mut c: Client, mut nodes: Vec<Node>) needs { std.sys.Clock,
     let fields: Vec<u64> = []
     let calls: Vec<dbus.Call> = []
     for i in 0..nodes.len() {
-        if !holds_text(nodes[i].role) { continue }
+        if !says_itself(nodes, nodes[i]) { continue }
         fields.push(i)
         calls.push(c.call(nodes[i].object, c.names.get_text, [.Int32(0), .Int32(-1)], [.Str]))
     }

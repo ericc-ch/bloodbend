@@ -37,8 +37,9 @@ priv fn notice(cut: atspi.Cut) -> desktop.Node {
 
 priv fn outline(nodes: Vec<atspi.Node>, at: u64, depth: u32, mut out: Vec<desktop.Node>) {
     let n = nodes[at]
+    if n.role == .DocumentWeb && !n.states.has(.Showing) { return }
     let control = is_control(n.role)
-    let text = shown_text(n)
+    let text = shown_text(nodes, n)
     let shown = control || !n.name.is_empty() || !text.is_empty()
     if shown {
         out.push(desktop.Node {
@@ -54,19 +55,33 @@ priv fn number(x: f64) -> str {
     if text.ends_with(".0") { text[0..text.len() - 2].clone() } else { text }
 }
 
-priv fn shown_text(n: atspi.Node) -> str {
+priv fn prose(nodes: Vec<atspi.Node>, n: atspi.Node) -> str {
+    let parts = n.text.split("\u{FFFC}")
+    let out = parts[0].clone()
+    for i in 1..parts.len() {
+        if i - 1 < n.children.len() {
+            let child = nodes[n.children[i - 1]]
+            out.push(if child.text.is_empty() { child.name.clone() } else { prose(nodes, child) })
+        }
+        out.push(parts[i])
+    }
+    out.trim_end()
+}
+
+priv fn shown_text(nodes: Vec<atspi.Node>, n: atspi.Node) -> str {
     if !n.selected.is_empty() { return n.selected.clone() }
     if n.range is .Some(r) {
         if n.role == .SpinButton && !n.text.is_empty() { return n.text.clone() }
         return "${number(r.current)} of ${number(r.min)} to ${number(r.max)}"
     }
-    n.text.replace("\u{FFFC}", "").trim_end()
+    prose(nodes, n)
 }
 
 priv fn is_control(role: atspi.Role) -> bool {
     match role {
         .Button | .ToggleButton | .PushButtonMenu | .MenuItem | .CheckMenuItem | .RadioMenuItem | .TearoffMenuItem => true
         .CheckBox | .RadioButton | .Switch | .ComboBox | .Slider | .SpinButton | .ListItem | .TreeItem => true
+        .TableCell | .TableRow => true
         .Text | .Entry | .PasswordText | .Link | .PageTab => true
         _ => false
     }
