@@ -502,8 +502,9 @@ pub enum ScreenCmd {
     @cli.Command(help: """
     Wait until the focused monitor stops changing, such as after an animation
 
-    Changes to less than 0.5% of it, such as a blinking cursor, don't count. Fails when the time runs
-    out, as it does during a full-screen video.
+    Still means that no pixel changed for a quarter of a second. A blinking text cursor pauses longer
+    than that, so it doesn't keep you waiting. A video or a spinner never gets still.
+    Fails when the time runs out.
 
     Example:
       bloodbend screen wait-until-still

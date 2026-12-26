@@ -2,7 +2,9 @@ namespace bloodbend
 
 const KEPT_SHOTS: u64 = 20
 const KEPT_PICTURES: u64 = 5
-const SETTLE_STEP_MS: i64 = 60
+const SETTLE_STEP_MS: i64 = 30
+const STILL_MS: u64 = 250
+const STILL_FRAMES: u64 = 3
 const TREE_STEP_MS: i64 = 250
 const SEE_MS: u64 = 3000
 const MAX_WAIT_MS: u64 = 60_000
@@ -117,12 +119,16 @@ priv struct Settled { frame: image.Image, rested: bool }
 
 priv fn settle(deadline_ms: u64) -> Settled needs { desktop.Screen, desktop.Windows, std.sys.Clock } fails { desktop.Error, image.Error } {
     let last = take_frame()?
-    let still: u64 = 0
-    while still < 2 {
+    let since = now_ms()
+    let same: u64 = 0
+    while same < STILL_FRAMES || now_ms() < since + STILL_MS {
         if now_ms() >= deadline_ms { return Settled { frame: move last, rested: false } }
         std.sys.Clock.sleep(std.time.millis(SETTLE_STEP_MS))
         let next = take_frame()?
-        still = if next.w == last.w && next.h == last.h && at_rest(last, next)? { still + 1 } else { 0 }
+        if next.w == last.w && next.h == last.h && at_rest(last, next)? { same += 1 } else {
+            same = 0
+            since = now_ms()
+        }
         last = move next
     }
     Settled { frame: move last, rested: true }

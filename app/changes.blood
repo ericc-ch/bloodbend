@@ -77,7 +77,7 @@ priv fn join_closest(mut boxes: Vec<Box>) {
 
 pub fn at_rest(a: image.Image, b: image.Image) -> bool fails { image.Error } {
     let r = image.diff(a, b, image.DiffOptions.within(TOLERANCE))?
-    r.mismatched * 200 <= r.total_pixels()
+    r.passed()
 }
 
 pub fn crop(source: image.Image, to: desktop.Rect) -> image.Image {
