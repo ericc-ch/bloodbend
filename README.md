@@ -120,7 +120,8 @@ One Blood workspace. `nix develop` puts Psychoscript in `vendor/`, because Blood
 ## Libraries
 
 Other Blood projects can use the packages under `pkg/` through a Git dependency with `path:`. Nothing is published
-elsewhere, and their APIs can change.
+elsewhere, and their APIs can change. The libraries are [`dbus`](pkg/dbus/README.md), [`fds`](pkg/fds/README.md),
+[`niri`](pkg/niri/README.md), [`evdev`](pkg/evdev/README.md), `wayland` and `atspi`.
 
 ```text
 Dep { name: "fds", source: .Git { url: "https://github.com/ericc-ch/bloodbend.git", rev: "COMMIT", path: "pkg/fds" }, caps: [.Fs, .Net], allow_ffi: true }
