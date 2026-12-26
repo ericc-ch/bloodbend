@@ -1,11 +1,9 @@
 namespace socket
 
-const MAX_LINE_BYTES: u64 = 1_048_576
-
 pub fn read_line(conn: std.os.Fd) -> str needs { std.sys.Net } fails { std.sys.IoError, std.Malformed } {
     let line = std.bytes.Bytes.new()
     while line.is_empty() || line.view_of()[line.len() - 1] != '\n' {
-        if line.len() > MAX_LINE_BYTES || std.sys.Net.recv(conn, mut line)? == 0 { fail std.Malformed { at: line.len() } }
+        if std.sys.Net.recv(conn, mut line)? == 0 { fail std.Malformed { at: line.len() } }
     }
     let text = line.to_str()?
     text.trim()

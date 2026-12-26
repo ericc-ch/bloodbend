@@ -1,0 +1,30 @@
+namespace bloodbend
+
+const TURN_STEP_MS: i64 = 10
+
+priv struct Waiting { last: u64 = 0, tickets: Vec<u64> = [] }
+
+pub struct Line { priv waiting: std.sync.Mutex<Waiting> }
+
+pub fn Line.new() -> Line { Line { waiting: std.sync.Mutex.new<Waiting>(Waiting {}) } }
+
+pub fn Line.close(move line: Line) {
+    let Line { waiting } = line
+    let _ = std.sync.Mutex.into_inner<Waiting>(move waiting)
+}
+
+pub fn Line.join(line: Line) -> u64 {
+    line.waiting.with { mut w => w.last += 1; w.tickets.push(w.last); w.last }
+}
+
+pub fn Line.wait(line: Line, ticket: u64) needs { std.tasks.Tasks } fails { desktop.Error } {
+    while !line.waiting.with({ mut w => w.tickets[0] == ticket }) { pause(TURN_STEP_MS)? }
+}
+
+pub fn Line.leave(line: Line, ticket: u64) {
+    line.waiting.with { mut w => w.tickets = w.tickets.filter({ t => t != ticket }) }
+}
+
+pub fn pause(ms: i64) needs { std.tasks.Tasks } fails { desktop.Error } {
+    std.tasks.sleep(std.time.millis(ms)) catch { std.tasks.Cancelled => fail .Blocked("cancelled") }
+}

@@ -12,8 +12,15 @@ does window close --window "$own"
 no "a file that can't run" "./started-in isn't an executable file" b launch -- ./started-in
 popd > /dev/null
 no "a program that fails without a window" "false exited with status 1 without opening a window" b launch -- false
-no "a program that leaves before its window opens is still waited for" 'zenity "Information". The focus is on window' b launch -- sh -c '(sleep 0.3; exec zenity --info --text=late) & exit 0'
-does window close --window "$(b window list | grep ' zenity "Information"' | cut -d' ' -f1)"
+left=$(opened sh -c '(sleep 0.3; exec zenity --info --text=late) & exit 0')
+does window close --window "$left"
 
 x11=$(opened env GDK_BACKEND=x11 zenity --info --text=x11)
 does window close --window "$x11"
+
+(sleep 0.3; exec zenity --info --text=unrelated) > /dev/null 2>&1 &
+unrelated=$!
+slow=$(opened sh -c 'sleep 2.5; exec zenity --info --text=slow')
+has "an unrelated window doesn't end the wait for a slow program" 'label "slow"' b window read --window "$slow"
+does window close --window "$slow"
+kill $unrelated

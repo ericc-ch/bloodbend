@@ -3,9 +3,9 @@ namespace bloodbend
 const PRESS_MS: i64 = 300
 const NOT_SHOWN: str = "; that is done, but what it changed can't be shown: "
 
-pub fn act(step: Step, show_changes: bool, paths: Paths, state: State) -> Done needs { desktop.Screen, desktop.Tree, desktop.Windows, guard.Hands, std.Log, std.sys.Clock, std.sys.Fs } fails { desktop.Error, image.Error } {
+pub fn act(step: Step, show_changes: bool, paths: Paths, state: std.sync.Mutex<State>) -> Done needs { desktop.Screen, desktop.Tree, desktop.Windows, guard.Hands, std.Log, std.sys.Clock, std.sys.Fs, std.tasks.Tasks } fails { desktop.Error, image.Error } {
     let before: Option<Seen> = if show_changes { .Some(look_at_screen()?) } else { .None }
-    let what = step.describe(state.outlines)
+    let what = state.with({ mut s => step.describe(s.outlines) })
     let done = perform(step, paths, state) catch { e => {
         std.Log.warn("failed", [.Str("action", what), .Str("why", e.message())])
         fail e
@@ -15,7 +15,7 @@ pub fn act(step: Step, show_changes: bool, paths: Paths, state: State) -> Done n
     done
 }
 
-priv fn add_changes(mut done: Done, before: Seen, paths: Paths) needs { desktop.Screen, desktop.Windows, std.sys.Clock, std.sys.Fs } {
+priv fn add_changes(mut done: Done, before: Seen, paths: Paths) needs { desktop.Screen, desktop.Windows, std.sys.Clock, std.sys.Fs, std.tasks.Tasks } {
     try { done.changes = .Some(see_changes(before, paths)?) } catch {
         std.sys.IoError { path, kind } => done.text.push("${NOT_SHOWN}$path: $kind")
         image.Error.Malformed | image.Error.Unsupported | image.Error.PixelLimit { .. } => done.text.push("${NOT_SHOWN}the picture can't be encoded")
@@ -41,7 +41,7 @@ pub fn Step.describe(s: Step, known: Outlines) -> str {
     }
 }
 
-priv fn perform(step: Step, paths: Paths, state: State) -> Done needs { desktop.Tree, desktop.Windows, guard.Hands, std.Log, std.sys.Clock, std.sys.Fs } fails { desktop.Error } {
+priv fn perform(step: Step, paths: Paths, state: std.sync.Mutex<State>) -> Done needs { desktop.Tree, desktop.Windows, guard.Hands, std.Log, std.sys.Clock, std.sys.Fs, std.tasks.Tasks } fails { desktop.Error } {
     let opened: Option<u64> = .None
     let text = match step {
         .FocusWindow { window } => { guard.Hands.focus(window)?; "focused window $window" }
@@ -56,18 +56,18 @@ priv fn perform(step: Step, paths: Paths, state: State) -> Done needs { desktop.
         }
         .CloseWindow { window } => { guard.Hands.close(window)?; "asked window $window to close" }
         .ClickControl { r#ref } => {
-            let r = same_control(state.outlines.find(r#ref)?)?
+            let r = same_control(found(state, r#ref)?)?
             guard.Hands.press_control(r.window, r.handle)?
-            std.sys.Clock.sleep(std.time.millis(PRESS_MS))
+            pause(PRESS_MS)?
             "pressed ${r.id}"
         }
         .FillControl { r#ref, text } => {
-            let r = same_control(state.outlines.find(r#ref)?)?
+            let r = same_control(found(state, r#ref)?)?
             guard.Hands.fill_control(r.window, r.handle, text)?
             "filled ${r.id}"
         }
         .FocusControl { r#ref } => {
-            let r = same_control(state.outlines.find(r#ref)?)?
+            let r = same_control(found(state, r#ref)?)?
             guard.Hands.focus_control(r.window, r.handle)?
             "focused ${r.id}"
         }
@@ -97,6 +97,11 @@ priv fn past_bmp(text: str) -> bool {
 priv fn counted(text: str) -> str {
     let n = text.char_count()
     "$n character${if n == 1 { "" } else { "s" }}"
+}
+
+pub fn found(state: std.sync.Mutex<State>, id: str) -> Ref fails { desktop.Error } {
+    let found: std.Result<Ref, desktop.Error> = state.with({ mut s => try s.outlines.find(id) })
+    match found { .Ok(r) => r.clone(), .Err(e) => fail e.clone() }
 }
 
 pub fn same_control(r: Ref) -> Ref needs { desktop.Tree } fails { desktop.Error } {

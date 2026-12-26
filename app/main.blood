@@ -98,13 +98,11 @@ priv fn run_daemon(input_devices: str) needs { fds.Fds, std.sys.Clock, std.sys.E
     let wayland_socket = wayland_desktop.socket_path()?
     let system_bus = dbus.Address.system() catch { e => fail .Invalid(e.message()) }
     let session_bus = dbus.Address.session() catch { e => fail .Invalid(e.message()) }
+    let sockets = Sockets { niri: niri_socket, wayland: wayland_socket, session_bus, system_bus }
     provide { std.Log.Null } { provide {
         log.File(log.File.Config { path: log_path, max_bytes: 5_000_000, keep: 2, create_parent_dir: true })
-        niri.Ipc.Live(niri_socket), niri.Windows.Niri("${paths.root}/window.png")
-        wayland_desktop.Screen.Wlr(wayland_socket), wayland_desktop.Input.Wlr(wayland_socket)
-        session.Session.Live(system_bus, session_bus), accessibility.Tree.Live(session_bus), evdev.Human.Live(input_devices)
-        guard.Gate.Live(paths.stop_file()), guard.Hands.Guarded
-    } { serve(paths, state)? } }
+        evdev.Human.Live(input_devices)
+    } { serve(paths, sockets, state)? } }
 }
 
 priv fn daemon(cmd: DaemonCmd) -> u8 needs { fds.Fds, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Signals, std.sys.Stdio, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, std.sys.IoError } {
@@ -192,6 +190,7 @@ priv fn run(cmd: Cmd) -> u8 needs { fds.Fds, std.sys.Clock, std.sys.Env, std.sys
             .Stop => {
                 let paths = Paths.from_env()?
                 paths.create_root()?
+                std.sys.write_text(paths.last_stop(), "${std.sys.Clock.wall().ns}")?
                 std.sys.write_text(paths.stop_file(), "")?
                 std.sys.Stdio.write_out("stopped\n")?
                 0

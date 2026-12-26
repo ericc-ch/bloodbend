@@ -14,4 +14,13 @@ has "a restart with the same state folder" "running in the background" env BLOOD
 no "a ref from before a restart" "the daemon restarted since it gave $cancel; read the window again" b control click --ref "$cancel"
 no "a read from before a restart" "the daemon restarted since it gave $look; read the window again" b window read-changes --since "$look"
 no "a screenshot from before a restart" "the daemon restarted since it gave $shot; take a new screenshot" b screen read-changes --since "$shot"
+
+for signal in TERM INT HUP; do
+  [ $signal = TERM ] || does daemon start --background --input-devices "$work/input"
+  kill -$signal "$(b status | sed -n 's/.*pid \([0-9]*\).*/\1/p')"
+  for _ in $(seq 100); do [ -e "$work/run/bloodbend/daemon.sock" ] || break; sleep 0.05; done
+  [ ! -e "$work/run/bloodbend/daemon.sock" ] || fail "SIG$signal leaves cleanly" ""
+  checks=$((checks + 1))
+done
+
 echo "ok: $((checks + 7)) checks"

@@ -4,6 +4,8 @@ const LAUNCH_MS: u64 = 10_000
 const LAUNCH_STEP_MS: i64 = 10
 const OTHERS_MS: u64 = 1500
 
+const MARK: str = "BLOODBEND_LAUNCH="
+
 const STARTER: str = """
 cd -- "$$1" || { echo unreachable >> "$$0"; exit; }
 shift
@@ -15,7 +17,7 @@ if ! command -v -- "$$1" > /dev/null; then
     exit
 fi
 echo "pid $$$$" >> "$$0"
-(exec "$$@")
+(export BLOODBEND_LAUNCH="$$0"; exec "$$@")
 status=$$?
 if [ -e "$$0" ]; then echo "exit $$status" >> "$$0"; fi
 """
@@ -32,7 +34,7 @@ priv enum Progress {
 
 priv struct Launched { window: desktop.Window, had_focus: Option<u64> }
 
-priv fn launch(command: Vec<str>, directory: str, background: bool, paths: Paths) -> Launched needs { desktop.Windows, guard.Hands, std.Log, std.sys.Clock, std.sys.Fs } fails { desktop.Error } {
+priv fn launch(command: Vec<str>, directory: str, background: bool, paths: Paths) -> Launched needs { desktop.Windows, guard.Hands, std.Log, std.sys.Clock, std.sys.Fs, std.tasks.Tasks } fails { desktop.Error } {
     if command.is_empty() { fail .Invalid("launch needs a command") }
     let program = command[0].clone()
     let open = desktop.Windows.list()?
@@ -47,6 +49,8 @@ priv fn launch(command: Vec<str>, directory: str, background: bool, paths: Paths
     let others: Vec<desktop.Window> = []
     let exited = ""
     let failed = false
+    let handed_over = false
+    let shell: Option<i64> = .None
     let deadline = now_ms() + LAUNCH_MS
     while now_ms() < deadline {
         let all = desktop.Windows.list()?
@@ -54,7 +58,7 @@ priv fn launch(command: Vec<str>, directory: str, background: bool, paths: Paths
         if !new.any({ w => w.focused }) { had_focus = focused_in(all) }
         match progress_in(note) {
             .Starting => {}
-            .Running { program: started } => for w in new { if w.pid is .Some(pid) && descends(pid.to_i64(), started) { return Launched { window: w.clone(), had_focus } } }
+            .Running { program: started } => shell = .Some(started)
             .Exited { status } => {
                 if status != 0 && new.is_empty() { fail .Refused("$program exited with status $status without opening a window; run it in a shell to see why") }
                 exited = ", which exited with status $status"
@@ -64,9 +68,15 @@ priv fn launch(command: Vec<str>, directory: str, background: bool, paths: Paths
             .Unrunnable => fail .Refused("$program isn't an executable file")
             .Unreachable => fail .Refused("didn't start $program: the desktop can't enter your directory $directory")
         }
-        if others.is_empty() && !new.is_empty() { deadline = std.num.min(deadline, now_ms() + OTHERS_MS) }
+        for w in new {
+            if w.pid is .Some(pid) && (carries(pid.to_i64(), note) || (shell is .Some(root) && descends(pid.to_i64(), root))) { return Launched { window: w.clone(), had_focus } }
+        }
+        if !handed_over && !exited.is_empty() && !new.is_empty() && !anything_carries(note) {
+            handed_over = true
+            deadline = std.num.min(deadline, now_ms() + OTHERS_MS)
+        }
         others = move new
-        std.sys.Clock.sleep(std.time.millis(LAUNCH_STEP_MS))
+        pause(LAUNCH_STEP_MS)?
     }
     if !failed && others.len() == 1 && is_x11(others[0]) { return Launched { window: others[0].clone(), had_focus } }
     if others.is_empty() { fail .Refused("started $program$exited, but no window opened in 10 seconds; it may have used a window that was already open. ${focus_now(desktop.Windows.list()?)}") }
@@ -122,6 +132,21 @@ priv fn descends(pid: i64, ancestor: i64) -> bool needs { std.sys.Fs } {
         let parent: i64 = 0
         for line in status.split("\n") { if line.starts_with("PPid:") { parent = std.num.parse_i64(line[5..line.len()].trim()) ?? 0 } }
         at = parent
+    }
+    false
+}
+
+priv fn carries(pid: i64, note: str) -> bool needs { std.sys.Fs } {
+    let environment = std.sys.Fs.read("/proc/$pid/environ") catch { std.sys.IoError { .. } => return false }
+    let wanted = "$MARK$note\0"
+    "\0${std.text.from_utf8_lossy(environment)}".contains("\0$wanted")
+}
+
+priv fn anything_carries(note: str) -> bool needs { std.sys.Fs } {
+    let processes = std.sys.Fs.list("/proc") catch { std.sys.IoError { .. } => return false }
+    for entry in processes {
+        let pid = std.num.parse_i64(entry.name) catch { std.Overflow { .. } | std.Malformed { .. } => continue }
+        if carries(pid, note) { return true }
     }
     false
 }

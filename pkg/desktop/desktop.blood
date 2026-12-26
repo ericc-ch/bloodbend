@@ -75,7 +75,7 @@ pub service Input {
     fn press(keys: str) fails { Error };
 }
 
-pub service Human {
+pub shareable service Human {
     fn idle_ms() -> Option<u64> fails { Error };
 }
 

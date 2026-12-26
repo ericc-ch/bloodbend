@@ -1,56 +1,185 @@
 namespace bloodbend
 
-const CLIENT_TIMEOUT_MS: i64 = 2000
-const LISTENER: u64 = 1
-const SIGNAL: u64 = 2
+const CLIENT_TIMEOUT_MS: i64 = 10_000
+const WORKERS: u64 = 32
+const WATCH_STEP_NS: u64 = 20_000_000
+const SUPERVISE_STEP_NS: u64 = 100_000_000
+const SIGNAL: u64 = 1
+const COMPOSITOR: u64 = 2
+const CLIENT: u64 = 3
+const STOPPED: str = "blocked: the user pressed stop; ask them, and they can run `bloodbend resume`"
+
+@derive(Copy)
+priv enum Interruption { HungUp, Stopped }
+
+pub struct Sockets {
+    pub niri: str
+    pub wayland: str
+    pub session_bus: dbus.Address
+    pub system_bus: dbus.Address
+}
+
+pub struct Desk {
+    pub state: std.sync.Mutex<State>
+    pub actions: Line
+    pub camera: Line
+    pub quit: std.sync.Atomic<bool>
+}
+
+priv fn Desk.close(move desk: Desk) {
+    let Desk { state, actions, camera, quit: _ } = desk
+    let _ = std.sync.Mutex.into_inner<State>(move state)
+    Line.close(move actions)
+    Line.close(move camera)
+}
 
 priv fn listen(path: str) -> std.os.Fd needs { std.sys.Fs, std.sys.Unix } fails { std.sys.IoError } {
     if std.sys.Fs.exists(path)? { std.sys.Fs.remove(path)? }
-    std.sys.Unix.listen_with_mode(path, 16, 0o600)?
+    std.sys.Unix.listen_with_mode(path, 64, 0o600)?
 }
 
-pub fn serve(paths: Paths, state_dir: str) needs { desktop.Human, desktop.Screen, desktop.Session, desktop.Tree, desktop.Windows, guard.Gate, guard.Hands, std.Log, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Signals, std.sys.Stdio, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, std.sys.IoError } {
-    let _ = desktop.Human.idle_ms()?
-    desktop.Tree.enable() catch { e => std.sys.Stdio.eprintln("bloodbend: ${e.message()}") }
+pub fn serve(paths: Paths, sockets: Sockets, state_dir: str) needs { desktop.Human, fds.Fds, std.Log, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Signals, std.sys.Stdio, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, std.sys.IoError } {
     let signals = std.sys.Signals.open([.Int, .Term, .Hup])?
     defer std.sys.Signals.close(move signals)?
+    let _ = desktop.Human.idle_ms()?
+    provide { niri.Ipc.Live(sockets.niri.clone()), niri.Windows.Niri("${paths.root}/window.png"), accessibility.Tree.Live(sockets.session_bus.clone()) } {
+        desktop.Tree.enable() catch { e => std.sys.Stdio.eprintln("bloodbend: ${e.message()}") }
+    }
     paths.create_root()?
     let lock = std.sys.Fs.try_lock_path(paths.socket())? ?? fail .Invalid("the daemon is already running")
     defer std.sys.Fs.Lock.release(move lock)
+    let niri_watch = std.sys.Unix.connect(sockets.niri) catch { std.sys.IoError { kind, .. } => fail .Unavailable("niri socket: $kind") }
+    defer std.sys.Net.close_quiet(move niri_watch)
     let listener = listen(paths.socket())?
     defer std.sys.Net.close_quiet(move listener)
     defer std.sys.Fs.remove(paths.socket())?
-    let poller = std.sys.Poll.open()?
-    defer std.sys.Poll.close(mut poller)?
-    std.sys.Poll.register_fd(mut poller, listener.borrow(), std.sys.Token { raw: LISTENER }, std.sys.Interest.of(.Readable))?
-    if std.sys.Signals.poll_fd(signals) is .Some(fd) {
-        std.sys.Poll.register_fd(mut poller, fd, std.sys.Token { raw: SIGNAL }, std.sys.Interest.of(.Readable))?
-    }
+    let desk = Desk { state: std.sync.Mutex.new<State>(State.new(next_start(state_dir)?)), actions: Line.new(), camera: Line.new(), quit: std.sync.Atomic.new<bool>(false) }
     std.sys.Stdio.eprintln("bloodbend: listening on ${paths.socket()}")
-    let events: Vec<std.sys.PollEvent> = []
-    let state = State.new(next_start(state_dir)?)
-    while true {
-        let _ = std.sys.Poll.wait(mut poller, mut events, .None)?
-        for event in events {
-            if event.token.raw == SIGNAL { return }
-            try { if answer(listener, paths, mut state)? { return } } catch {
-                std.sys.IoError { path, kind } => std.sys.Stdio.eprintln("bloodbend: client: $path $kind")
-                std.tasks.Timeout | std.Malformed { .. } => std.sys.Stdio.eprintln("bloodbend: a client left without sending a whole request")
+    let compositor_gone = scope { staff(WORKERS, listener, paths, sockets, desk, signals, niri_watch, std.tasks.scope_token()) }
+    Desk.close(move desk)
+    if compositor_gone { fail .Unavailable("niri is gone, so the daemon ends; start it again once niri runs") }
+}
+
+priv fn staff(left: u64, listener: std.os.Fd, paths: Paths, sockets: Sockets, desk: Desk, signals: std.sys.SignalWatcher, niri_watch: std.os.Fd, everything: std.tasks.CancelToken) -> bool needs { desktop.Human, fds.Fds, std.Log, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Signals, std.sys.Stdio, std.tasks.Tasks } {
+    if left == 0 {
+        let compositor_gone = supervise(signals, niri_watch, desk)
+        everything.cancel()
+        return compositor_gone
+    }
+    scope {
+        let worker = fork { work(listener, paths, sockets, desk) }
+        let compositor_gone = staff(left - 1, listener, paths, sockets, desk, signals, niri_watch, everything)
+        std.tasks.Task.join_ok(move worker)
+        compositor_gone
+    }
+}
+
+priv fn supervise(signals: std.sys.SignalWatcher, niri_watch: std.os.Fd, desk: Desk) -> bool needs { std.sys.Poll, std.sys.Signals, std.sys.Stdio } {
+    try {
+        let poller = std.sys.Poll.open()?
+        defer std.sys.Poll.close(mut poller)?
+        std.sys.Poll.register_fd(mut poller, niri_watch.borrow(), std.sys.Token { raw: COMPOSITOR }, std.sys.Interest.of(.Readable))?
+        if std.sys.Signals.poll_fd(signals) is .Some(fd) {
+            std.sys.Poll.register_fd(mut poller, fd, std.sys.Token { raw: SIGNAL }, std.sys.Interest.of(.Readable))?
+        }
+        let events: Vec<std.sys.PollEvent> = []
+        while !desk.quit.load(std.sync.Ordering.Acquire) {
+            let _ = std.sys.Poll.wait(mut poller, mut events, .Some(SUPERVISE_STEP_NS))?
+            for event in events { return event.token.raw == COMPOSITOR }
+        }
+    } catch { std.sys.IoError { path, kind } => std.sys.Stdio.eprintln("bloodbend: $path $kind") }
+    false
+}
+
+priv fn work(listener: std.os.Fd, paths: Paths, sockets: Sockets, desk: Desk) needs { desktop.Human, fds.Fds, std.Log, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Stdio, std.tasks.Tasks } {
+    try {
+        provide { std.sys.Unix.Live } { provide {
+            niri.Ipc.Live(sockets.niri), niri.Windows.Niri("${paths.root}/window.png")
+            wayland_desktop.Screen.Wlr(sockets.wayland), wayland_desktop.Input.Wlr(sockets.wayland)
+            session.Session.Live(sockets.system_bus, sockets.session_bus), accessibility.Tree.Live(sockets.session_bus)
+            guard.Gate.Live(paths.stop_file()), guard.Hands.Guarded
+        } {
+            while !std.tasks.scope_cancelled() {
+                try { answer(listener, paths, desk)? } catch {
+                    std.sys.IoError { path, kind } => if !std.tasks.scope_cancelled() { std.sys.Stdio.eprintln("bloodbend: client: $path $kind") }
+                    std.tasks.Timeout | std.Malformed { .. } => if !std.tasks.scope_cancelled() { std.sys.Stdio.eprintln("bloodbend: a client left without sending a whole request") }
+                }
             }
+        } }
+    } catch { e => std.sys.Stdio.eprintln("bloodbend: ${e.message()}") }
+}
+
+priv fn answer(listener: std.os.Fd, paths: Paths, desk: Desk) needs { desktop.Screen, desktop.Session, desktop.Tree, desktop.Windows, guard.Gate, guard.Hands, std.Log, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Stdio, std.sys.Unix, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, std.tasks.Timeout } {
+    let conn = std.sys.Unix.accept(listener)?
+    defer std.sys.Net.close_quiet(move conn)
+    let stopped_before = last_stop(paths)
+    let line = with_timeout(std.time.millis(CLIENT_TIMEOUT_MS)) { socket.read_line(conn)? }
+    let ends = false
+    let response: Option<Response> = try {
+        let request = std.json.decode<Request>(line)?
+        ends = request is .StopDaemon {}
+        unless_interrupted(conn, request, paths, desk, stopped_before)
+    } catch { std.json.Bad { .. } => Option<Response>.Some(.Failed("the daemon can't read this request; restart it if you upgraded bloodbend")) }
+    if response is .Some(r) { give(conn, r)? }
+    if ends { desk.quit.store(true, std.sync.Ordering.Release) }
+}
+
+priv fn give(conn: std.os.Fd, response: Response) needs { std.sys.Net, std.tasks.Tasks } fails { std.sys.IoError, std.tasks.Timeout } {
+    let line = "${std.json.encode(response)}\n"
+    with_timeout(std.time.millis(CLIENT_TIMEOUT_MS)) { std.sys.Net.send(conn, std.bytes.of_str(line))? }
+}
+
+priv fn unless_interrupted(conn: std.os.Fd, request: Request, paths: Paths, desk: Desk, stopped_before: str) -> Option<Response> needs { desktop.Screen, desktop.Session, desktop.Tree, desktop.Windows, guard.Gate, guard.Hands, std.Log, std.sys.Clock, std.sys.Fs, std.sys.Poll, std.sys.Process, std.sys.Stdio, std.tasks.Tasks } {
+    let accepted_at = stopped_before.clone()
+    let done = std.sync.Mutex.new<Option<Response>>(.None)
+    let why: Option<Interruption> = race {
+        {
+            let response = handle(request, paths, desk, conn, accepted_at)
+            done.with { mut slot => slot = .Some(response.clone()) }
+            Option<Interruption>.None
+        },
+        interrupted(conn, paths, stopped_before),
+    }
+    let response = std.sync.Mutex.into_inner<Option<Response>>(move done)
+    match why {
+        .None => response
+        .Some(.HungUp) => .None
+        .Some(.Stopped) => match response {
+            .Some(.Failed(message)) => .Some(.Failed(stopped_after(message)))
+            .Some(other) => .Some(other.clone())
+            .None => .Some(.Failed(STOPPED.clone()))
         }
     }
 }
 
-priv fn answer(listener: std.os.Fd, paths: Paths, mut state: State) -> bool needs { desktop.Screen, desktop.Session, desktop.Tree, desktop.Windows, guard.Gate, guard.Hands, std.Log, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Unix, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, std.tasks.Timeout } {
-    let conn = std.sys.Unix.accept(listener)?
-    defer std.sys.Net.close_quiet(move conn)
-    let line = with_timeout(std.time.millis(CLIENT_TIMEOUT_MS)) { socket.read_line(conn)? }
-    let ends = false
-    let response = try {
-        let request = std.json.decode<Request>(line)?
-        ends = request is .StopDaemon {}
-        handle(request, paths, mut state)
-    } catch { std.json.Bad { .. } => Response.Failed("the daemon can't read this request; restart it if you upgraded bloodbend") }
-    std.sys.Net.send(conn, std.bytes.of_str("${std.json.encode(response)}\n"))?
-    ends
+priv fn stopped_after(failure: str) -> str {
+    let parts = failure.split("; typed ")
+    if parts.len() == 2 { "$STOPPED; typed ${parts[1]}" } else { STOPPED.clone() }
+}
+
+priv fn interrupted(conn: std.os.Fd, paths: Paths, stopped_before: str) -> Option<Interruption> needs { std.sys.Fs, std.sys.Poll, std.sys.Stdio } {
+    try {
+        let poller = std.sys.Poll.open()?
+        defer std.sys.Poll.close(mut poller)?
+        std.sys.Poll.register_fd(mut poller, conn.borrow(), std.sys.Token { raw: CLIENT }, std.sys.Interest.of(.Readable))?
+        let events: Vec<std.sys.PollEvent> = []
+        while !std.tasks.scope_cancelled() {
+            if std.sys.Poll.wait(mut poller, mut events, .Some(WATCH_STEP_NS))? > 0 { return .Some(.HungUp) }
+            if last_stop(paths) != stopped_before { return .Some(.Stopped) }
+        }
+    } catch { std.sys.IoError { path, kind } => std.sys.Stdio.eprintln("bloodbend: client: $path $kind") }
+    .None
+}
+
+pub fn still_wanted(conn: std.os.Fd, paths: Paths, stopped_before: str) needs { std.sys.Fs, std.sys.Poll } fails { desktop.Error, std.sys.IoError } {
+    if last_stop(paths) != stopped_before { fail .Blocked(STOPPED.clone()) }
+    let poller = std.sys.Poll.open()?
+    defer std.sys.Poll.close(mut poller)?
+    std.sys.Poll.register_fd(mut poller, conn.borrow(), std.sys.Token { raw: CLIENT }, std.sys.Interest.of(.Readable))?
+    let events: Vec<std.sys.PollEvent> = []
+    if std.sys.Poll.wait(mut poller, mut events, .Some(0))? > 0 { fail .Blocked("the client is gone") }
+}
+
+priv fn last_stop(paths: Paths) -> str needs { std.sys.Fs } {
+    std.sys.Fs.read_text(paths.last_stop()) catch { std.sys.IoError { kind, .. } => "$kind", std.Malformed { at } => "unreadable at $at" }
 }

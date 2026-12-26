@@ -180,6 +180,7 @@
           Service = {
             ExecStart = "${bloodbend}/bin/bloodbend daemon start";
             Restart = "on-failure";
+            RestartSec = 1;
           };
           Install.WantedBy = [ "niri.service" ];
         };

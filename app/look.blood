@@ -37,27 +37,33 @@ priv fn Gallery.add(mut g: Gallery, monitor: str, move frame: image.Image) -> st
     id
 }
 
-pub fn screenshot(save_to: Option<str>, area: Option<desktop.Rect>, paths: Paths, mut state: State) -> Shot needs { desktop.Screen, desktop.Windows, std.sys.Clock, std.sys.Fs } fails { desktop.Error, image.Error, std.sys.IoError } {
+pub fn screenshot(save_to: Option<str>, area: Option<desktop.Rect>, paths: Paths, state: std.sync.Mutex<State>) -> Shot needs { desktop.Screen, desktop.Windows, std.sys.Clock, std.sys.Fs } fails { desktop.Error, image.Error, std.sys.IoError } {
     let on = desktop.Windows.focused_output()?
     if area is .Some(a) {
         check_area(a, on)?
         return save(crop(take_frame()?, a), .None, on.name, save_to, paths)?
     }
     let frame = take_frame()?
-    let id = state.gallery.add(on.name, frame.clone())
+    let id = state.with({ mut s => s.gallery.add(on.name, frame.clone()) })
     save(frame, .Some(id), on.name, save_to, paths)?
 }
 
-pub fn read_screen_changes(since: str, paths: Paths, mut state: State) -> ScreenChanges needs { desktop.Screen, desktop.Windows, std.sys.Clock, std.sys.Fs } fails { desktop.Error, image.Error, std.sys.IoError } {
-    check_start(since, state.gallery.start, "take a new screenshot")?
-    let at = state.gallery.kept.find_index({ p => p.id == since }) ?? fail .Refused("there is no screenshot $since to compare with; only the last $KEPT_PICTURES whole ones are kept, so take a new one")
+pub fn read_screen_changes(since: str, paths: Paths, state: std.sync.Mutex<State>) -> ScreenChanges needs { desktop.Screen, desktop.Windows, std.sys.Clock, std.sys.Fs } fails { desktop.Error, image.Error, std.sys.IoError } {
+    let start = state.with({ mut s => s.gallery.start })
+    check_start(since, start, "take a new screenshot")?
+    let kept: std.Result<(str, image.Image), desktop.Error> = state.with({ mut s => try s.gallery.find(since) })
+    let (old, before) = match kept { .Ok(found) => found.clone(), .Err(e) => fail e.clone() }
     let on = desktop.Windows.focused_output()?
-    let old = state.gallery.kept[at].monitor.clone()
     if on.name != old { fail .Refused("$since shows monitor $old, and the focus is on ${on.name} now; take a new screenshot") }
     let frame = take_frame()?
-    if frame.w != state.gallery.kept[at].frame.w || frame.h != state.gallery.kept[at].frame.h { fail .Refused("monitor $old changed its size since $since; take a new screenshot") }
-    let changes = save_changes(state.gallery.kept[at].frame, frame, on.name, paths)?
-    ScreenChanges { id: state.gallery.add(on.name, move frame), changes }
+    if frame.w != before.w || frame.h != before.h { fail .Refused("monitor $old changed its size since $since; take a new screenshot") }
+    let changes = save_changes(before, frame, on.name, paths)?
+    ScreenChanges { id: state.with({ mut s => s.gallery.add(on.name, frame.clone()) }), changes }
+}
+
+priv fn Gallery.find(g: Gallery, id: str) -> (str, image.Image) fails { desktop.Error } {
+    let at = g.kept.find_index({ p => p.id == id }) ?? fail .Refused("there is no screenshot $id to compare with; only the last $KEPT_PICTURES whole ones are kept, so take a new one")
+    (g.kept[at].monitor.clone(), g.kept[at].frame.clone())
 }
 
 priv fn check_area(a: desktop.Rect, output: desktop.Output) fails { desktop.Error } {
@@ -94,7 +100,9 @@ priv fn prune(dir: str) needs { std.sys.Fs } fails { std.sys.IoError } {
     for entry in std.sys.Fs.list(dir)? { if entry.name.ends_with(".png") { names.push(entry.name.clone()) } }
     if names.len() <= KEPT_SHOTS { return }
     names.sort()
-    for i in 0..names.len() - KEPT_SHOTS { std.sys.Fs.remove("$dir/${names[i]}")? }
+    for i in 0..names.len() - KEPT_SHOTS {
+        std.sys.Fs.remove("$dir/${names[i]}") catch { std.sys.IoError { path, kind } => if !(kind is .NotFound) { fail std.sys.IoError { path, kind } } }
+    }
 }
 
 priv fn save_changes(before: image.Image, after: image.Image, monitor: str, paths: Paths) -> Vec<Change> needs { std.sys.Clock, std.sys.Fs } fails { image.Error, std.sys.IoError } {
@@ -110,7 +118,7 @@ pub fn look_at_screen() -> Seen needs { desktop.Screen, desktop.Windows } fails 
     Seen { monitor, frame: take_frame()? }
 }
 
-pub fn see_changes(before: Seen, paths: Paths) -> Vec<Change> needs { desktop.Screen, desktop.Windows, std.sys.Clock, std.sys.Fs } fails { desktop.Error, image.Error, std.sys.IoError } {
+pub fn see_changes(before: Seen, paths: Paths) -> Vec<Change> needs { desktop.Screen, desktop.Windows, std.sys.Clock, std.sys.Fs, std.tasks.Tasks } fails { desktop.Error, image.Error, std.sys.IoError } {
     let after = settle(SEE_STILL_MS, now_ms() + SEE_MS)?.frame
     let monitor = desktop.Windows.focused_output()?.name
     if monitor != before.monitor { fail .Refused("the focus moved from monitor ${before.monitor} to $monitor; take a screenshot") }
@@ -120,13 +128,13 @@ pub fn see_changes(before: Seen, paths: Paths) -> Vec<Change> needs { desktop.Sc
 
 priv struct Settled { frame: image.Image, rested: bool }
 
-priv fn settle(quiet_ms: u64, deadline_ms: u64) -> Settled needs { desktop.Screen, desktop.Windows, std.sys.Clock } fails { desktop.Error, image.Error } {
+priv fn settle(quiet_ms: u64, deadline_ms: u64) -> Settled needs { desktop.Screen, desktop.Windows, std.sys.Clock, std.tasks.Tasks } fails { desktop.Error, image.Error } {
     let last = take_frame()?
     let since = now_ms()
     let same: u64 = 0
     while same < STILL_FRAMES || now_ms() < since + quiet_ms {
         if now_ms() >= deadline_ms { return Settled { frame: move last, rested: false } }
-        std.sys.Clock.sleep(std.time.millis(SETTLE_STEP_MS))
+        pause(SETTLE_STEP_MS)?
         let next = take_frame()?
         if next.w == last.w && next.h == last.h && at_rest(last, next)? { same += 1 } else {
             same = 0
@@ -144,21 +152,24 @@ priv fn read_tree(of: desktop.Window) -> Vec<desktop.Node> needs { desktop.Tree,
     } }
 }
 
-pub fn read_window(window: u64, containing: Option<str>, only_controls: bool, mut state: State) -> Read needs { desktop.Tree, desktop.Windows, guard.Gate } fails { desktop.Error } {
+pub fn read_window(window: u64, containing: Option<str>, only_controls: bool, state: std.sync.Mutex<State>) -> Read needs { desktop.Tree, desktop.Windows, guard.Gate } fails { desktop.Error } {
     let target = guard.Gate.admit(.Look, window)?
-    let outline = state.outlines.write(window, read_tree(target)?, containing ?? "", only_controls)
+    let nodes = read_tree(target)?
+    let outline = state.with({ mut s => s.outlines.write(window, nodes.clone(), containing.clone() ?? "", only_controls) })
     Read { id: outline.id, text: outline.picked }
 }
 
-pub fn read_window_changes(since: str, mut state: State) -> Read needs { desktop.Tree, desktop.Windows, guard.Gate } fails { desktop.Error } {
-    let before = state.outlines.earlier(since)?
+pub fn read_window_changes(since: str, state: std.sync.Mutex<State>) -> Read needs { desktop.Tree, desktop.Windows, guard.Gate } fails { desktop.Error } {
+    let kept: std.Result<Outline, desktop.Error> = state.with({ mut s => try s.outlines.earlier(since) })
+    let before = match kept { .Ok(found) => found.clone(), .Err(e) => fail e.clone() }
     let target = guard.Gate.admit(.Look, before.window)?
-    let now = state.outlines.write(before.window, read_tree(target)?, "", false)
+    let nodes = read_tree(target)?
+    let now = state.with({ mut s => s.outlines.write(before.window, nodes.clone(), "", false) })
     Read { id: now.id, text: changed_lines(before, now) }
 }
 
-pub fn read_control(id: str, state: State) -> Control needs { desktop.Tree, desktop.Windows, guard.Gate } fails { desktop.Error } {
-    let r = state.outlines.find(id)?
+pub fn read_control(id: str, state: std.sync.Mutex<State>) -> Control needs { desktop.Tree, desktop.Windows, guard.Gate } fails { desktop.Error } {
+    let r = found(state, id)?
     let target = guard.Gate.admit(.Look, r.window)?
     let _ = same_control(r)?
     let node = read_tree(target)?.find({ n => n.handle == r.handle }) ?? fail .Refused("$id still exists, but window ${r.window} doesn't show it now")
@@ -167,14 +178,14 @@ pub fn read_control(id: str, state: State) -> Control needs { desktop.Tree, desk
 
 priv fn check_timeout(timeout_ms: u64) fails { desktop.Error } { if timeout_ms > MAX_WAIT_MS { fail .Invalid("wait at most $MAX_WAIT_MS milliseconds") } }
 
-pub fn wait_until_still(timeout_ms: u64) -> str needs { desktop.Screen, desktop.Windows, guard.Gate, std.sys.Clock } fails { desktop.Error, image.Error } {
+pub fn wait_until_still(timeout_ms: u64) -> str needs { desktop.Screen, desktop.Windows, guard.Gate, std.sys.Clock, std.tasks.Tasks } fails { desktop.Error, image.Error } {
     check_timeout(timeout_ms)?
     guard.Gate.open()?
     if !settle(STILL_MS, now_ms() + timeout_ms)?.rested { fail .Refused("the screen was still changing after $timeout_ms ms") }
     "the screen is still"
 }
 
-pub fn wait_for_text(window: u64, text: str, present: bool, timeout_ms: u64) -> str needs { desktop.Tree, desktop.Windows, guard.Gate, std.sys.Clock } fails { desktop.Error } {
+pub fn wait_for_text(window: u64, text: str, present: bool, timeout_ms: u64) -> str needs { desktop.Tree, desktop.Windows, guard.Gate, std.sys.Clock, std.tasks.Tasks } fails { desktop.Error } {
     check_timeout(timeout_ms)?
     if text.is_empty() { fail .Invalid("the text to wait for is empty") }
     let started = now_ms()
@@ -185,6 +196,6 @@ pub fn wait_for_text(window: u64, text: str, present: bool, timeout_ms: u64) -> 
             || std.slice.any(read_tree(target)?, { n => std.text.lower(n.name).contains(wanted) || std.text.lower(n.text).contains(wanted) })
         if there == present { break "waited ${now_ms() - started} ms" }
         if now_ms() >= started + timeout_ms { fail .Refused("window $window ${if present { "didn't show" } else { "still showed" }} ${std.json.encode(text)} after $timeout_ms ms") }
-        std.sys.Clock.sleep(std.time.millis(TREE_STEP_MS))
+        pause(TREE_STEP_MS)?
     }
 }
