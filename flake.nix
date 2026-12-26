@@ -85,6 +85,7 @@
             "chromium"
             "typing"
             "mouse"
+            "keyboard"
             "execute"
             "stop"
             "daemon"

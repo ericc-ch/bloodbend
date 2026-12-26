@@ -20,5 +20,7 @@ b() { bloodbend "$@"; }
 does() { local out; out=$(bloodbend "$@" 2>&1) || fail "$*" "$out"; }
 ref() { b window read --window "$1" --containing "$2" --only-controls | grep -o 'ref=e[0-9]*' | head -1 | cut -c5-; }
 opened() { local out; out=$(b launch -- "$@" 2>&1) || fail "launch $*" "$out"; grep -o 'window [0-9]*' <<< "$out" | cut -d' ' -f2 | grep . || fail "launch $* (no window)" "$out"; }
-human() { local now; now=$(date +%s); printf '%b' "$(for i in 0 8 16 24; do printf '\\x%02x' $((now >> i & 255)); done)\0\0\0\0\0\0\0\0\0\0\0\0\x02\0\0\0\x05\0\0\0" >&8; }
+event() { local now=${2:-$(date +%s)}; printf '%b' "$(for i in 0 8 16 24; do printf '\\x%02x' $((now >> i & 255)); done)\0\0\0\0\0\0\0\0\0\0\0\0$1\x05\0\0\0" >&8; }
+human() { event '\x02\0\0\0'; }
+touch_moved() { event '\x03\0\x35\0' "$1"; }
 

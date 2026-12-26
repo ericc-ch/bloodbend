@@ -17,7 +17,15 @@ count "wheel left" 'axis: 1 \(horizontal\), value120: -120' 1
 [ "$(grep -c 'state: 1 (pressed)' "$events")" = "$(grep -c 'state: 0 (released)' "$events")" ] || fail "something is still held" "$(tail -20 "$events")"
 
 human
-no "a person at the mouse comes first" "someone is using" b keyboard press --window "$viewer" --keys a
-sleep 1.1
+has "a person at the mouse comes first, and is waited for" "pressed a" b keyboard press --window "$viewer" --keys a
+touch_moved "$(($(date +%s) + 2))"
+started=$(date +%s%N)
 does keyboard press --window "$viewer" --keys a
+[ $((($(date +%s%N) - started) / 1000000)) -ge 1500 ] || fail "so is a finger on a touchpad" ""
+
+over=$(opened zenity --info --text=Covering)
+does window focus --window "$viewer"
+no "a click on a covering window says so" "the click landed on window $over (zenity)" b mouse click --window "$viewer" --x 636 --y 344
+does window close --window "$over"
+does window focus --window "$viewer"
 
