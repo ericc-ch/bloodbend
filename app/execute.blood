@@ -15,6 +15,7 @@ priv fn find_tool(name: str) -> Option<Tool> {
         Tool { name: "window.screenshot", request: "screenshot_window", acts: false }
         Tool { name: "window.focus", request: "focus_window", acts: true }
         Tool { name: "window.close", request: "close_window", acts: true }
+        Tool { name: "control.read", request: "read_control", acts: false }
         Tool { name: "control.click", request: "click_control", acts: true }
         Tool { name: "control.fill", request: "fill_control", acts: true }
         Tool { name: "control.focus", request: "focus_control", acts: true }
@@ -63,7 +64,7 @@ priv layer Tools(socket_root: str): ps.Host needs { std.sys.Fs, std.sys.Net, std
         let response = ask(request, Paths { root: socket_root.clone() })
         match response {
             .Failed(why) => refuse(why)
-            .Text(text) => .Value { value: ps.str(text.trim_end()) }
+            .Text(text) => .Value { value: ps.str(text) }
             _ => .Value { value: from_json(std.json.decode<std.json.Value>(response.to_json()) catch { std.json.Bad { .. } => return refuse("the daemon's answer makes no sense") }) }
         }
     }

@@ -137,6 +137,7 @@ priv fn window(cmd: WindowCmd) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Ne
 
 priv fn control(cmd: ControlCmd) -> u8 needs { std.sys.Env, std.sys.Net, std.sys.Stdio, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, std.sys.IoError } {
     match cmd {
+        .Read { r#ref, json } => send(.ReadControl { r#ref: r#ref.clone() }, json)?
         .Click { r#ref, acting } => send_step(.ClickControl { r#ref: r#ref.clone() }, acting)?
         .Fill { r#ref, text, acting } => send_step(.FillControl { r#ref: r#ref.clone(), text: text.clone() }, acting)?
         .Focus { r#ref, acting } => send_step(.FocusControl { r#ref: r#ref.clone() }, acting)?

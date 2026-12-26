@@ -19,6 +19,9 @@ has "inserted line breaks all arrive, the last one too" "waited" b window wait-f
 inserts=$XDG_STATE_HOME/bloodbend-desktop/bloodbend/actions.jsonl
 grep -q '"action":"insert 120000 characters in window' "$inserts" || fail "the log has the inserts" ""
 if grep -q abcdefghi "$inserts"; then fail "the log must never hold what was inserted" ""; fi
+does keyboard press --window "$page" --keys F2
+does window wait-for-text-gone --window "$page" --text "Your name"
+no "a field the page took away" "$field is gone; read the window again" b control read --ref "$field"
 does mouse move --window "$page" --x 1000 --y 600
 does window wait-for-text --window "$page" --text hovered
 does mouse click --window "$page" --x 1000 --y 600 --holding ctrl

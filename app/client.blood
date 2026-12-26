@@ -34,6 +34,7 @@ pub fn Response.to_json(response: Response) -> str {
         .WindowScreenshot(p) => std.json.encode(p)
         .Read(r) | .WindowChanges(r) => std.json.encode(r)
         .ScreenChanges(c) => std.json.encode(c)
+        .Control(c) => std.json.encode(c)
         .Text(t) => std.json.encode(TextReply { text: t.clone() })
         .Done(d) => std.json.encode(d)
         .Failed(m) => std.json.encode(Failure { error: m.clone() })
@@ -65,10 +66,18 @@ pub fn Response.render(response: Response) -> str {
         .Screenshot(s) => "${if s.id is .Some(id) { "id: $id\n" } else { "" }}monitor: ${s.monitor}\n${s.path} ${s.w}x${s.h}\n"
         .WindowScreenshot(p) => "${p.path} ${p.w}x${p.h}\n"
         .ScreenChanges(c) => "id: ${c.id}\n${render_changes(c.changes)}"
-        .Text(t) => t.clone()
+        .Control(c) => render_control(c)
+        .Text(t) => "$t\n"
         .Done(d) => "${d.text}\n${if d.changes is .Some(c) { render_changes(c) } else { "" }}"
         .Failed(m) => "bloodbend: $m\n"
     }
+}
+
+priv fn render_control(c: Control) -> str {
+    let out = "${c.r#ref} ${c.role}${if c.states.is_empty() { "" } else { " (${std.text.join(c.states, ", ")})" }}\n"
+    if !c.name.is_empty() { out.push("name: ${c.name}\n") }
+    if !c.text.is_empty() { out.push("text:\n${c.text}\n") }
+    out
 }
 
 priv fn render_changes(changes: Vec<Change>) -> str {

@@ -96,6 +96,7 @@
             "execute"
             "coverage"
             "gtk"
+            "reading"
             "stop"
             "daemon"
           ];

@@ -154,7 +154,15 @@ pub fn read_window_changes(since: str, mut state: State) -> Read needs { desktop
     let before = state.outlines.earlier(since)?
     let target = guard.Gate.admit(.Look, before.window)?
     let now = state.outlines.write(before.window, read_tree(target)?, "", false)
-    Read { id: now.id, text: changed_lines(before.whole, now.picked) }
+    Read { id: now.id, text: changed_lines(before, now) }
+}
+
+pub fn read_control(id: str, state: State) -> Control needs { desktop.Tree, desktop.Windows, guard.Gate } fails { desktop.Error } {
+    let r = state.outlines.find(id)?
+    let target = guard.Gate.admit(.Look, r.window)?
+    let _ = same_control(r)?
+    let node = read_tree(target)?.find({ n => n.handle == r.handle }) ?? fail .Refused("$id still exists, but window ${r.window} doesn't show it now")
+    Control { r#ref: id.clone(), role: node.role.clone(), name: node.name.clone(), text: node.text.clone(), states: node.states.clone() }
 }
 
 priv fn check_timeout(timeout_ms: u64) fails { desktop.Error } { if timeout_ms > MAX_WAIT_MS { fail .Invalid("wait at most $MAX_WAIT_MS milliseconds") } }

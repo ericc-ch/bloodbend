@@ -99,8 +99,8 @@ priv fn counted(text: str) -> str {
     "$n character${if n == 1 { "" } else { "s" }}"
 }
 
-priv fn same_control(r: Ref) -> Ref needs { desktop.Tree } fails { desktop.Error } {
-    let (role, name) = desktop.Tree.look(r.handle)? ?? fail .Refused("${r.id} is gone; read the window again")
+pub fn same_control(r: Ref) -> Ref needs { desktop.Tree } fails { desktop.Error } {
+    let (role, name) = desktop.Tree.look(r.handle)?.filter({ found => found.0 != "invalid" }) ?? fail .Refused("${r.id} is gone; read the window again")
     if role != r.role || name != r.name { fail .Refused("${r.id} was ${r.role} ${std.json.encode(r.name)} and is now $role ${std.json.encode(name)}; read the window again") }
     r.clone()
 }

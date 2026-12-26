@@ -27,7 +27,7 @@ has "the notification arrives" "Your agent needs you" makoctl list
 has "a program uses the other window tools" '[false,true,true,true,true]' b execute --file - <<X
 const window = $dialog;
 await tools.window.focus({ window });
-const ref = (await tools.window.read({ window, containing: "text box" })).text.match(/ref=(e\d+)/)[1];
+const ref = (await tools.window.read({ window, containing: "text box" })).text.match(/ref=(e[\d-]+)/)[1];
 const before = await tools.window.read({ window });
 const shot = await tools.screen.screenshot();
 await tools.control.fill({ ref, text: "swapped" });

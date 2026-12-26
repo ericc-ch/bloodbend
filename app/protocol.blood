@@ -7,6 +7,7 @@ pub enum Request {
     ListWindows {}
     ReadWindow { window: u64, containing: Option<str>, only_controls: bool = false }
     ReadWindowChanges { since: str }
+    ReadControl { r#ref: str }
     Screenshot { save_to: Option<str>, r#region: Option<desktop.Rect> }
     ScreenshotWindow { window: u64, save_to: Option<str> }
     ReadScreenChanges { since: str }
@@ -68,6 +69,15 @@ pub struct Read {
 }
 
 @derive(Eq, Show, std.Json)
+pub struct Control {
+    pub r#ref: str
+    pub role: str
+    pub name: str
+    pub text: str
+    pub states: Vec<str>
+}
+
+@derive(Eq, Show, std.Json)
 pub struct ScreenChanges {
     pub id: str
     pub changes: Vec<Change>
@@ -89,6 +99,7 @@ pub enum Response {
     Windows(Vec<desktop.Window>)
     Read(Read)
     WindowChanges(Read)
+    Control(Control)
     Screenshot(Shot)
     WindowScreenshot(Picture)
     ScreenChanges(ScreenChanges)

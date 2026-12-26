@@ -69,6 +69,7 @@ pub enum Cmd {
       tools.window.screenshot({ window: number, save_to?: string }): Promise<{ path: string, w: number, h: number }>
       tools.window.focus({ window: number }): Promise<Done>
       tools.window.close({ window: number }): Promise<Done>
+      tools.control.read({ ref: string }): Promise<{ ref: string, role: string, name: string, text: string, states: string[] }>
       tools.control.click({ ref: string }): Promise<Done>
       tools.control.fill({ ref: string, text: string }): Promise<Done>
       tools.control.focus({ ref: string }): Promise<Done>
@@ -211,7 +212,11 @@ pub enum WindowCmd {
       - button "Save" [ref=e1-7]
       - entry "Name" [ref=e1-8] text="Zoe" (focused)
 
-    A ref works until its control is gone. If the text lacks what you need, the app doesn't describe
+    A long name or text is cut, and says so: "Dear…" [cut, 1500 characters]. --containing and
+    `read-changes` still see all of it. `bloodbend control read --ref REF` prints all of it.
+
+    A ref works for as long as the app keeps its control, also while a read doesn't show it. A web
+    page that takes an element away and brings it back gives it a new ref. If the text lacks what you need, the app doesn't describe
     itself: use `bloodbend screen screenshot`.
 
     Examples:
@@ -220,7 +225,7 @@ pub enum WindowCmd {
     """)
     Read {
         @cli.Command(help: "The window's id, from `bloodbend window list`", value_name: "ID") window: u64
-        @cli.Command(help: "Print only lines that contain this text, in any case", value_name: "TEXT") containing: Option<str>
+        @cli.Command(help: "Print only lines whose role, name, text or state contains this, in any case", value_name: "TEXT") containing: Option<str>
         @cli.Command(help: "Print only controls you can click or fill") only_controls: bool
         @cli.Command(help: "Print JSON: { id, text }") json: bool
     }
@@ -307,6 +312,19 @@ pub enum WindowCmd {
 
 @derive(cli.Command)
 pub enum ControlCmd {
+    @cli.Command(help: """
+    Print all of one control's name and text
+
+    For what `window read` cut. Prints the ref, role and states, then "name: ..." and "text:" with
+    the text as it is on the lines below.
+
+    Example:
+      bloodbend control read --ref e1-8
+    """)
+    Read {
+        @cli.Command(help: "The ref, from `bloodbend window read`", value_name: "REF") r#ref: str
+        @cli.Command(help: "Print JSON: { ref, role, name, text, states }") json: bool
+    }
     @cli.Command(help: """
     Click a control in the background
 
