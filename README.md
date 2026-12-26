@@ -44,7 +44,7 @@ The program runs in [Psychoscript](https://github.com/anomalyco/psychoscript), i
 ## Safety
 
 - `bloodbend stop` stops every agent, even in the middle of a program, until `bloodbend resume`. Nothing can act, and `window read`, `window wait-for-text`, `window screenshot` and `screen wait-until-still` fail. `window list`, `screen screenshot`, `screen read-changes` and `status` still work.
-- An action that needs your mouse, keyboard or focus waits until you haven't used them, touchpad, touchscreen and pen included, for 1 second, for at most 10 seconds, and then fails as blocked, with nothing done. A long `keyboard type` pauses while you use them, and once it has waited 10 seconds in all, stops and says how much it typed.
+- An action that needs your mouse, keyboard or focus waits until you haven't used them, touchpad, touchscreen and pen included, for 1 second, for at most 10 seconds, and then fails as blocked, with nothing done. A long `keyboard type` or `insert` pauses while you use them, and once it has waited 10 seconds in all, stops and says how far it got.
 - A click that lands on another window than the one named fails, and says which.
 - Typing only goes to the window the agent named, and only while that window has the focus.
 - A locked screen blocks the same things as `stop`.
