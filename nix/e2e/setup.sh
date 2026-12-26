@@ -18,7 +18,7 @@ has() { local name=$1 text=$2 out; shift 2; out=$("$@" 2>&1) || fail "$name" "$o
 no() { local name=$1 text=$2 out; shift 2; if out=$("$@" 2>&1); then fail "$name (it worked)" "$out"; fi; grep -qF -- "$text" <<< "$out" || fail "$name" "$out"; checks=$((checks + 1)); }
 b() { bloodbend "$@"; }
 does() { local out; out=$(bloodbend "$@" 2>&1) || fail "$*" "$out"; }
-ref() { b window read --window "$1" --containing "$2" --only-controls | grep -o 'ref=e[0-9]*' | head -1 | cut -c5-; }
+ref() { b window read --window "$1" --containing "$2" --only-controls | grep -o 'ref=e[0-9-]*' | head -1 | cut -c5-; }
 opened() { local out; out=$(b launch -- "$@" 2>&1) || fail "launch $*" "$out"; grep -o 'window [0-9]*' <<< "$out" | cut -d' ' -f2 | grep . || fail "launch $* (no window)" "$out"; }
 word() { local i; for i in 0 8 16 24 32 40 48 56; do printf '\\x%02x' $(($1 >> i & 255)); done; }
 event() { local seconds nanos; read -r seconds nanos <<< "$(date '+%s %N')"; printf '%b' "$(word "${2:-$seconds}")$(word $((10#$nanos / 1000)))$1\x05\0\0\0" >&8; }

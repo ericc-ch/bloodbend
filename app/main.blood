@@ -84,14 +84,15 @@ priv fn report(ran: Ran, json: bool) -> u8 needs { std.sys.Stdio } fails { std.s
     0
 }
 
-priv fn action_log_path() -> str needs { std.sys.Env } fails { desktop.Error } {
+priv fn state_folder() -> str needs { std.sys.Env } fails { desktop.Error } {
     let state = std.sys.state_dir() ?? fail .Unavailable("HOME is not set")
-    std.path.join(state, "bloodbend/actions.jsonl")
+    std.path.join(state, "bloodbend")
 }
 
 priv fn run_daemon(input_devices: str) needs { fds.Fds, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Signals, std.sys.Stdio, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, std.sys.IoError } {
     let paths = Paths.from_env()?
-    let log_path = action_log_path()?
+    let state = state_folder()?
+    let log_path = std.path.join(state, "actions.jsonl")
     // WORKAROUND: the layers below should read these paths themselves. https://github.com/anomalyco/blood/issues/5610
     let niri_socket = niri.socket_path()?
     let wayland_socket = wayland_desktop.socket_path()?
@@ -103,7 +104,7 @@ priv fn run_daemon(input_devices: str) needs { fds.Fds, std.sys.Clock, std.sys.E
         wayland_desktop.Screen.Wlr(wayland_socket), wayland_desktop.Input.Wlr(wayland_socket)
         session.Session.Live(system_bus, session_bus), accessibility.Tree.Live(session_bus), evdev.Human.Live(input_devices)
         guard.Gate.Live(paths.stop_file()), guard.Hands.Guarded
-    } { serve(paths)? } }
+    } { serve(paths, state)? } }
 }
 
 priv fn daemon(cmd: DaemonCmd) -> u8 needs { fds.Fds, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Signals, std.sys.Stdio, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, std.sys.IoError } {

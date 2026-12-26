@@ -22,15 +22,16 @@ pub fn take_frame() -> image.Image needs { desktop.Screen, desktop.Windows } fai
 priv struct KeptPicture { id: str, monitor: str, frame: image.Image }
 
 pub struct Gallery {
+    priv start: i64
     priv given: u64 = 0
     priv kept: Vec<KeptPicture> = []
 }
 
-pub fn Gallery.new() -> Gallery { Gallery {} }
+pub fn Gallery.new(start: i64) -> Gallery { Gallery { start } }
 
 priv fn Gallery.add(mut g: Gallery, monitor: str, move frame: image.Image) -> str {
     g.given += 1
-    let id = "s${g.given}"
+    let id = "s${g.start}-${g.given}"
     if g.kept.len() == KEPT_PICTURES { g.kept.drop_front(1) }
     g.kept.push(KeptPicture { id: id.clone(), monitor: monitor.clone(), frame: move frame })
     id
@@ -48,6 +49,7 @@ pub fn screenshot(save_to: Option<str>, area: Option<desktop.Rect>, paths: Paths
 }
 
 pub fn read_screen_changes(since: str, paths: Paths, mut state: State) -> ScreenChanges needs { desktop.Screen, desktop.Windows, std.sys.Clock, std.sys.Fs } fails { desktop.Error, image.Error, std.sys.IoError } {
+    check_start(since, state.gallery.start, "take a new screenshot")?
     let at = state.gallery.kept.find_index({ p => p.id == since }) ?? fail .Refused("there is no screenshot $since to compare with; only the last $KEPT_PICTURES whole ones are kept, so take a new one")
     let on = desktop.Windows.focused_output()?
     let old = state.gallery.kept[at].monitor.clone()

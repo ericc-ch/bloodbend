@@ -5,7 +5,7 @@ pub struct State {
     pub outlines: Outlines
 }
 
-pub fn State.new() -> State { State { gallery: Gallery.new(), outlines: Outlines.new() } }
+pub fn State.new(start: i64) -> State { State { gallery: Gallery.new(start), outlines: Outlines.new(start) } }
 
 pub fn handle(request: Request, paths: Paths, mut state: State) -> Response needs { desktop.Screen, desktop.Session, desktop.Tree, desktop.Windows, guard.Gate, guard.Hands, std.Log, std.sys.Clock, std.sys.Fs, std.sys.Process } {
     try { answer_to(request, paths, mut state)? } catch {

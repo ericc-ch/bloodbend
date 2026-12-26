@@ -17,14 +17,14 @@ functions, so you act, wait and check in one call, and get back only what you re
 
   bloodbend execute --file - <<'JS'
   const before = await tools.window.read({ window: 12 });
-  await tools.control.fill({ ref: "e8", text: "Zoe" });
-  await tools.control.click({ ref: "e7" });
+  await tools.control.fill({ ref: "e1-8", text: "Zoe" });
+  await tools.control.click({ ref: "e1-7" });
   await tools.window.wait_for_text({ window: 12, text: "Saved" });
   return (await tools.window.read_changes({ since: before.id })).text;
   JS
 
 HOW TO WORK
-  1. Look: `window list`, then `window read`. It gives each control a ref, such as e7.
+  1. Look: `window list`, then `window read`. It gives each control a ref, such as e1-7.
   2. Act: do the steps you're sure of, then wait for a text that proves they worked.
   3. Check what changed before you decide the next steps. Never guess a ref or a position.
 
@@ -48,7 +48,8 @@ pub enum Cmd {
     fails throws an Error, and one that nothing catches ends the program with exit code 1.
     Await every promise: a rejection that nothing awaits can go unnoticed. The returned value must have
     a JSON form, as for JSON.stringify: a BigInt, Map, Set, function or Promise is an error.
-    Variables don't outlive the program. Window ids, refs, and the ids of reads and screenshots do.
+    Variables don't outlive the program. Window ids, refs, and the ids of reads and screenshots do. Refs and
+    those ids end when the daemon restarts.
     All programs share one mouse, keyboard and focus, so two that use them at once garble each other.
 
     It's plain JavaScript. There are no files, network, timers or imports, only `tools`:
@@ -97,7 +98,7 @@ pub enum Cmd {
       await tools.window.wait_for_text({ window, text: "42" });
       // Refs are in the text of a read.
       const { text } = await tools.window.read({ window, containing: '"7"' });
-      await tools.control.click({ ref: text.match(/ref=(e\\d+)/)[1] });
+      await tools.control.click({ ref: text.match(/ref=(e[\\d-]+)/)[1] });
       return { changes, result: (await tools.window.read({ window, containing: "text box" })).text };
       JS
     """)
@@ -206,9 +207,9 @@ pub enum WindowCmd {
     Read a window as text, with a ref for each control
 
     The cheapest way to look. Works in the background. Prints the read's id, and then a tree:
-      id: r1
-      - button "Save" [ref=e7]
-      - entry "Name" [ref=e8] text="Zoe" (focused)
+      id: r1-1
+      - button "Save" [ref=e1-7]
+      - entry "Name" [ref=e1-8] text="Zoe" (focused)
 
     A ref works until its control is gone. If the text lacks what you need, the app doesn't describe
     itself: use `bloodbend screen screenshot`.
@@ -230,10 +231,10 @@ pub enum WindowCmd {
     if the earlier read printed only some of it. The last 50 reads are kept.
 
     Example:
-      bloodbend window read-changes --since r1
+      bloodbend window read-changes --since r1-1
     """)
     ReadChanges {
-        @cli.Command(help: "The id that the earlier read printed, such as r1", value_name: "READ") since: str
+        @cli.Command(help: "The id that the earlier read printed, such as r1-1", value_name: "READ") since: str
         @cli.Command(help: "Print JSON: { id, text }") json: bool
     }
     @cli.Command(help: """
@@ -314,7 +315,7 @@ pub enum ControlCmd {
     For a context menu in Chromium, `control focus` the control, then `keyboard press --keys Menu`.
 
     Example:
-      bloodbend control click --ref e7
+      bloodbend control click --ref e1-7
     """)
     Click { @cli.Command(help: "The control's ref, from `bloodbend window read`", value_name: "REF") r#ref: str, acting: Acting }
     @cli.Command(help: """
@@ -322,12 +323,12 @@ pub enum ControlCmd {
 
     Fails in apps that don't allow it, such as Chromium and Electron apps. There, do it in front:
       bloodbend window focus --window 12
-      bloodbend control focus --ref e8
+      bloodbend control focus --ref e1-8
       bloodbend keyboard press --window 12 --keys ctrl+a
       bloodbend keyboard type --window 12 --text "Zoe"
 
     Example:
-      bloodbend control fill --ref e8 --text "Zoe"
+      bloodbend control fill --ref e1-8 --text "Zoe"
     """)
     Fill {
         @cli.Command(help: "The field's ref, from `bloodbend window read`", value_name: "REF") r#ref: str
@@ -341,7 +342,7 @@ pub enum ControlCmd {
     there, move with `keyboard press --keys Tab`, or use `mouse click`.
 
     Example:
-      bloodbend control focus --ref e8
+      bloodbend control focus --ref e1-8
     """)
     Focus { @cli.Command(help: "The control's ref, from `bloodbend window read`", value_name: "REF") r#ref: str, acting: Acting }
 }
@@ -493,10 +494,10 @@ pub enum ScreenCmd {
     last 5 are kept.
 
     Example:
-      bloodbend screen read-changes --since s1
+      bloodbend screen read-changes --since s1-1
     """)
     ReadChanges {
-        @cli.Command(help: "The id that the earlier screenshot printed, such as s1", value_name: "SCREENSHOT") since: str
+        @cli.Command(help: "The id that the earlier screenshot printed, such as s1-1", value_name: "SCREENSHOT") since: str
         @cli.Command(help: "Print JSON: { id, changes: [{ path, area: { x, y, w, h } }] }") json: bool
     }
     @cli.Command(help: """

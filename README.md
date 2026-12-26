@@ -37,7 +37,7 @@ Commands that act take `--show-changes`, which waits until the screen is still, 
 
 ## Execute
 
-`execute --code JS` or `--file PATH` runs a JavaScript program, in which every command above but `execute` and yours is a function: `tools.control.click({ ref: "e7" })`. A tool that fails throws. It prints what the program logs and returns, so an agent can loop, decide and filter without a round trip for each step. `bloodbend execute --help` has the type of each one.
+`execute --code JS` or `--file PATH` runs a JavaScript program, in which every command above but `execute` and yours is a function: `tools.control.click({ ref: "e1-7" })`. A tool that fails throws. It prints what the program logs and returns, so an agent can loop, decide and filter without a round trip for each step. `bloodbend execute --help` has the type of each one.
 
 The program runs in [Psychoscript](https://github.com/anomalyco/psychoscript), inside the command. It has no files, network or processes of its own, only `tools`.
 

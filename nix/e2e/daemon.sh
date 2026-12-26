@@ -8,4 +8,10 @@ no "stopping it twice" "isn't running" b daemon stop
 no "a daemon that can't start" "WAYLAND_DISPLAY" env -u WAYLAND_DISPLAY bloodbend daemon start --background
 has "starting it again" "running in the background" env BLOODBEND_DESKTOP="$work/run" bloodbend daemon start --background --input-devices "$work/input"
 does window list
+
+does daemon stop
+has "a restart with the same state folder" "running in the background" env BLOODBEND_DESKTOP="$work/run" XDG_STATE_HOME="$XDG_STATE_HOME/bloodbend-desktop" bloodbend daemon start --background --input-devices "$work/input"
+no "a ref from before a restart" "the daemon restarted since it gave $cancel; read the window again" b control click --ref "$cancel"
+no "a read from before a restart" "the daemon restarted since it gave $look; read the window again" b window read-changes --since "$look"
+no "a screenshot from before a restart" "the daemon restarted since it gave $shot; take a new screenshot" b screen read-changes --since "$shot"
 echo "ok: $((checks + 7)) checks"

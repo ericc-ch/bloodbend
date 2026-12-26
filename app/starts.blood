@@ -1,0 +1,20 @@
+namespace bloodbend
+
+pub fn next_start(state_dir: str) -> i64 needs { std.sys.Fs } fails { desktop.Error, std.sys.IoError } {
+    let file = std.path.join(state_dir, "starts")
+    let last: i64 = 0
+    if std.sys.Fs.exists(file)? {
+        let text = std.sys.Fs.read_text(file) catch { std.sys.IoError { path, kind } => fail std.sys.IoError { path, kind }, std.Malformed { .. } => fail .Invalid("$file isn't text; delete it") }
+        last = std.num.parse_i64(text.trim()) ?? fail .Invalid("$file doesn't hold a number; delete it")
+    }
+    std.sys.Fs.make_dir_all(state_dir)?
+    std.sys.Fs.write_atomic(file, std.bytes.of_str("${last + 1}\n"))?
+    last + 1
+}
+
+pub fn check_start(id: str, start: i64, again: str) fails { desktop.Error } {
+    let parts = id.split("-")
+    if parts.len() != 2 || parts[0].is_empty() { return }
+    let given = std.num.parse_i64(parts[0][1..parts[0].len()]) ?? return
+    if given != start { fail .Refused("the daemon restarted since it gave $id; $again") }
+}

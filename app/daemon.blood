@@ -9,7 +9,7 @@ priv fn listen(path: str) -> std.os.Fd needs { std.sys.Fs, std.sys.Unix } fails 
     std.sys.Unix.listen_with_mode(path, 16, 0o600)?
 }
 
-pub fn serve(paths: Paths) needs { desktop.Human, desktop.Screen, desktop.Session, desktop.Tree, desktop.Windows, guard.Gate, guard.Hands, std.Log, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Signals, std.sys.Stdio, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, std.sys.IoError } {
+pub fn serve(paths: Paths, state_dir: str) needs { desktop.Human, desktop.Screen, desktop.Session, desktop.Tree, desktop.Windows, guard.Gate, guard.Hands, std.Log, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Signals, std.sys.Stdio, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, std.sys.IoError } {
     let _ = desktop.Human.idle_ms()?
     desktop.Tree.enable() catch { e => std.sys.Stdio.eprintln("bloodbend: ${e.message()}") }
     let signals = std.sys.Signals.open([.Int, .Term, .Hup])?
@@ -28,7 +28,7 @@ pub fn serve(paths: Paths) needs { desktop.Human, desktop.Screen, desktop.Sessio
     }
     std.sys.Stdio.eprintln("bloodbend: listening on ${paths.socket()}")
     let events: Vec<std.sys.PollEvent> = []
-    let state = State.new()
+    let state = State.new(next_start(state_dir)?)
     while true {
         let _ = std.sys.Poll.wait(mut poller, mut events, .None)?
         for event in events {

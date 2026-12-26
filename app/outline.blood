@@ -8,19 +8,22 @@ pub struct Ref { pub id: str, pub window: u64, pub handle: desktop.Handle, pub r
 pub struct Outline { pub id: str, pub window: u64, pub whole: str, pub picked: str }
 
 pub struct Outlines {
+    priv start: i64
     priv given: u64 = 0
     priv refs: Vec<Ref> = []
     priv reads: u64 = 0
     priv kept: Vec<Outline> = []
 }
 
-pub fn Outlines.new() -> Outlines { Outlines {} }
+pub fn Outlines.new(start: i64) -> Outlines { Outlines { start } }
 
 pub fn Outlines.find(o: Outlines, id: str) -> Ref fails { desktop.Error } {
+    check_start(id, o.start, "read the window again")?
     o.refs.find({ r => r.id == id }) ?? fail .Refused("there is no control $id; read the window again")
 }
 
 pub fn Outlines.earlier(o: Outlines, id: str) -> Outline fails { desktop.Error } {
+    check_start(id, o.start, "read the window again")?
     o.kept.find({ r => r.id == id }) ?? fail .Refused("there is no read $id to compare with; only the last $KEPT_READS are kept, so read the window again")
 }
 
@@ -48,7 +51,7 @@ pub fn Outlines.write(mut o: Outlines, window: u64, nodes: Vec<desktop.Node>, co
     for r in o.refs { if r.window != window { kept.push(r.clone()) } }
     o.refs = move kept
     o.reads += 1
-    let read = Outline { id: "r${o.reads}", window, whole, picked }
+    let read = Outline { id: "r${o.start}-${o.reads}", window, whole, picked }
     if o.kept.len() == KEPT_READS { o.kept.drop_front(1) }
     o.kept.push(read.clone())
     read
@@ -57,7 +60,7 @@ pub fn Outlines.write(mut o: Outlines, window: u64, nodes: Vec<desktop.Node>, co
 priv fn Outlines.id_of(mut o: Outlines, window: u64, h: desktop.Handle) -> str {
     if o.refs.find({ r => r.window == window && r.handle == h }) is .Some(r) { return r.id.clone() }
     o.given += 1
-    "e${o.given}"
+    "e${o.start}-${o.given}"
 }
 
 priv fn short(text: str) -> str {

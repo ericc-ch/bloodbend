@@ -7,7 +7,7 @@ no "a show_changes that is not a boolean" "show_changes: expected true or false"
 has "text comes back as it is" "a \"b\"" js 'return "a \"b\""'
 has "a program's picture" '[90,30]' js 'const s = await tools.screen.screenshot({ region: { x: 1, y: 2, w: 90, h: 30 } }); return [s.w, s.h]'
 has "a program clicks by ref" "pressed" js "const { text } = await tools.window.read({ window: $calc, containing: '\"9\"', only_controls: true });
-  return (await tools.control.click({ ref: text.match(/ref=(e\d+)/)[1] })).text"
+  return (await tools.control.click({ ref: text.match(/ref=(e[\d-]+)/)[1] })).text"
 has "a program uses the mouse" "clicked 1000,600" js "await tools.window.focus({ window: $viewer });
   return (await tools.mouse.click({ window: $viewer, x: 1000, y: 600, button: 'middle' })).text"
 sleep 0.3
