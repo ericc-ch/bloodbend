@@ -2,6 +2,8 @@ cat > "$work/page.html" <<'X'
 <html style="height: 100%" onclick="if (event.ctrlKey) document.title = 'ctrl was held'" onmousemove="if (event.clientY > 300) document.title = 'hovered'">
 <button onclick="document.title = 'pressed'">Save me</button><input aria-label="Your name">
 <textarea aria-label="Long" oninput="document.title = 'length ' + value.length"></textarea>
+<button onclick="spinning = !spinning; spin()">Spin</button><div id="dot" style="width: 16px; height: 16px; background: red"></div>
+<script>let spinning = false, at = 0; function spin() { if (!spinning) return; dot.style.marginLeft = (at = (at + 4) % 200) + 'px'; requestAnimationFrame(spin) }</script>
 X
 page=$(opened chromium --user-data-dir="$work/chromium" --no-first-run --ozone-platform=wayland "$work/page.html")
 does window wait-for-text --window "$page" --text "Save me"

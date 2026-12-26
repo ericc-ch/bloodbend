@@ -24,6 +24,9 @@ does window wait-for-text --window "$page" --text hovered
 does mouse click --window "$page" --x 1000 --y 600 --holding ctrl
 does window wait-for-text --window "$page" --text "ctrl was held"
 no "a key that can't be held" "'x' can't be held" b mouse click --window "$page" --x 1000 --y 600 --holding x
+does control click --ref "$(ref "$page" "Spin")"
+no "a small thing that keeps moving isn't still" "still changing after 2000 ms" b screen wait-until-still --timeout-ms 2000
+does control click --ref "$(ref "$page" "Spin")"
 does keyboard press --window "$page" --keys F11
 does screen wait-until-still
 over=$(opened wev)
