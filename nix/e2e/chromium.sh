@@ -56,5 +56,5 @@ no "a dialog that doesn't describe itself isn't read as its page" "doesn't descr
 does window close --window "$dialog"
 b launch -- chromium --user-data-dir="$work/controls" --ozone-platform=wayland --new-window "$work/controls.html" > /dev/null 2>&1 || true
 [ "$(b window list | grep -c '"controls - Chromium"')" = 2 ] || fail "two windows with one title" "$(b window list)"
-no "two windows with one title aren't mixed" "can't tell which" b window read --window "$big"
+no "two windows with one title aren't mixed" "apart from" b window read --window "$big"
 for twin in $(b window list | grep '"controls - Chromium"' | cut -d' ' -f1); do does window close --window "$twin"; done
