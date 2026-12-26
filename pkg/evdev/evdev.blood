@@ -3,6 +3,10 @@ namespace evdev
 const EVENT_BYTES: u64 = 24
 const EV_KEY: u16 = 1
 const EV_REL: u16 = 2
+const EV_ABS: u16 = 3
+const ABS_PRESSURE: u16 = 0x18
+const ABS_DISTANCE: u16 = 0x19
+const ABS_MT_SLOT: u16 = 0x2f
 
 pub layer Human.Live(dir: str): desktop.Human needs { std.sys.Clock, std.sys.Fs } {
     let devices: std.sync.Mutex<Map<str, i32>> = std.sync.Mutex.new<Map<str, i32>>(std.Map.new())
@@ -58,7 +62,9 @@ pub fn newest_use(events: [u8]) -> Option<u64> {
         let secs = r.u64_le() ?? break
         let micros = r.u64_le() ?? break
         let kind = r.u16_le() ?? break
-        if kind == EV_KEY || kind == EV_REL { newest = .Some(secs * 1_000_000_000 + micros * 1000) }
+        let code = r.u16_le() ?? break
+        let touch = kind == EV_ABS && (code == ABS_PRESSURE || code == ABS_DISTANCE || code >= ABS_MT_SLOT)
+        if kind == EV_KEY || kind == EV_REL || touch { newest = .Some(secs * 1_000_000_000 + micros * 1000) }
     }
     newest
 }
