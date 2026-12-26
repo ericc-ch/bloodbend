@@ -40,7 +40,9 @@ let
 in
 stdenvNoCC.mkDerivation {
   pname = "bloodbend";
-  version = "0.8.0";
+  version = builtins.head (
+    builtins.match ".*const VERSION: str = \"([^\"]+)\".*" (builtins.readFile ../app/main.blood)
+  );
   inherit src;
 
   nativeBuildInputs = [ blood ];
