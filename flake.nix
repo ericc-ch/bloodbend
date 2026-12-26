@@ -73,8 +73,9 @@
             pkgs.chromium
             pkgs.firefox
             pkgs.gnome-calculator
-            pkgs.niri
+            pkgs.kitty
             pkgs.mako
+            pkgs.niri
             pkgs.wev
             pkgs.xwayland-satellite
             pkgs.zenity

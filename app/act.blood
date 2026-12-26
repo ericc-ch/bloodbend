@@ -46,7 +46,7 @@ priv fn perform(step: Step, paths: Paths, state: State) -> Done needs { desktop.
     let text = match step {
         .FocusWindow { window } => { guard.Hands.focus(window)?; "focused window $window" }
         .Launch { command, directory, background } => {
-            let Launched { window: w, had_focus } = launch(command, directory, paths)?
+            let Launched { window: w, had_focus } = launch(command, directory, background, paths)?
             opened = .Some(w.id)
             let placed = if background {
                 guard.Hands.hide(w.id, had_focus)?

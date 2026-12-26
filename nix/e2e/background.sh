@@ -27,3 +27,11 @@ no "a program that does not exist" "there is no program nothing-here" b launch -
 no "launch only vouches for its own window" "can't tell which window" b launch -- chromium --user-data-dir="$work/chromium" --ozone-platform=wayland --new-window about:blank
 does window close --window "$(b window list | grep about:blank | cut -d' ' -f1)"
 
+
+does window focus --window "$calc"
+late=$(b launch --background -- kitty -o confirm_os_window_close=0 sh -c "sleep 60" | grep -o 'window [0-9]*' | cut -d' ' -f2)
+sleep 1
+has "a background program can't ask for the focus after its window opened" "$calc org.gnome.Calculator" sh -c "bloodbend window list | grep focused"
+does window screenshot --window "$late"
+does window close --window "$late"
+has "nor does a picture of it or closing it move the focus" "$calc org.gnome.Calculator" sh -c "bloodbend window list | grep focused"

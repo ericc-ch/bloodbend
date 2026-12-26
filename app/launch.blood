@@ -7,6 +7,8 @@ const OTHERS_MS: u64 = 1500
 const STARTER: str = """
 cd -- "$$1" || { echo unreachable >> "$$0"; exit; }
 shift
+if [ "$$1" = background ]; then unset XDG_ACTIVATION_TOKEN DESKTOP_STARTUP_ID; fi
+shift
 if ! command -v -- "$$1" > /dev/null; then
     case $$1 in */*) if [ -e "$$1" ]; then echo unrunnable >> "$$0"; exit; fi ;; esac
     echo missing >> "$$0"
@@ -30,7 +32,7 @@ priv enum Progress {
 
 priv struct Launched { window: desktop.Window, had_focus: Option<u64> }
 
-priv fn launch(command: Vec<str>, directory: str, paths: Paths) -> Launched needs { desktop.Windows, guard.Hands, std.Log, std.sys.Clock, std.sys.Fs } fails { desktop.Error } {
+priv fn launch(command: Vec<str>, directory: str, background: bool, paths: Paths) -> Launched needs { desktop.Windows, guard.Hands, std.Log, std.sys.Clock, std.sys.Fs } fails { desktop.Error } {
     if command.is_empty() { fail .Invalid("launch needs a command") }
     let program = command[0].clone()
     let open = desktop.Windows.list()?
@@ -38,7 +40,7 @@ priv fn launch(command: Vec<str>, directory: str, paths: Paths) -> Launched need
     let note = "${paths.root}/launch-${std.sys.Clock.now()}"
     std.sys.write_text(note, "") catch { std.sys.IoError { kind, .. } => fail .Unavailable("$note: $kind") }
     defer remove_note(note)
-    let starter: Vec<str> = ["sh", "-c", STARTER.clone(), note.clone(), directory.clone()]
+    let starter: Vec<str> = ["sh", "-c", STARTER.clone(), note.clone(), directory.clone(), if background { "background" } else { "foreground" }]
     for word in command { starter.push(word.clone()) }
     guard.Hands.launch(starter)?
     let had_focus = focused_in(open)
