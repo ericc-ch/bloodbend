@@ -7,16 +7,16 @@ Package {
         Dep { name: "dbus", caps: [.Clock, .Env, .Net] }
         Dep { name: "desktop" }
         Dep { name: "diff", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_diff_abi_version", "blood_diff_lines", "blood_diff_patch", "blood_diff_unified", "blood_differ_free", "blood_differ_lines", "blood_differ_new", "blood_differ_unified", "blood_edit_find", "blood_edit_replace"] }
-        Dep { name: "evdev" }
-        Dep { name: "fds", allow_ffi: true }
-        Dep { name: "guard" }
+        Dep { name: "evdev", caps: [.Clock, .Fs] }
+        Dep { name: "fds", caps: [.Fs, .Net], allow_ffi: true }
+        Dep { name: "guard", caps: [.Clock, .Fs] }
         Dep { name: "image", source: .Blood, caps: [] }
         Dep { name: "log", source: .Blood, caps: [.Clock, .Env, .Fs, .Stdio] }
-        Dep { name: "niri" }
+        Dep { name: "niri", caps: [.Clock, .Env, .Fs, .Net, .Scheduler] }
         // WORKAROUND: vendored by nix/vendor.nix until its manifest says `source: .Blood` for regex, so that Blood can fetch it. https://github.com/anomalyco/psychoscript/blob/336a8a58be83523a3045b5095ba48cc81cdfa249/blood/psychoscript/package.blood
         Dep { name: "psychoscript", caps: [] }
         Dep { name: "session", caps: [.Clock, .Env, .Net] }
-        Dep { name: "socket" }
-        Dep { name: "wayland", allow_ffi: true }
+        Dep { name: "socket", caps: [.Net] }
+        Dep { name: "wayland", caps: [.Clock, .Env, .Fs, .Net, .Scheduler], allow_ffi: true }
     ]
 }

@@ -1,1 +1,5 @@
-Package { name: "evdev", caps: [], deps: [Dep { name: "desktop" }] }
+Package {
+    name: "evdev"
+    caps: [.Clock, .Fs]
+    deps: [Dep { name: "desktop", caps: [] }]
+}

@@ -1,1 +1,1 @@
-Package { name: "socket", caps: [] }
+Package { name: "socket", caps: [.Net] }

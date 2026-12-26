@@ -1,5 +1,5 @@
 Package {
     name: "niri"
-    caps: []
-    deps: [Dep { name: "desktop" }, Dep { name: "image", source: .Blood, caps: [] }, Dep { name: "socket" }]
+    caps: [.Clock, .Env, .Fs, .Net, .Scheduler]
+    deps: [Dep { name: "desktop", caps: [] }, Dep { name: "image", source: .Blood, caps: [] }, Dep { name: "socket", caps: [.Net] }]
 }

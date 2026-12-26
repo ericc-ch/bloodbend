@@ -1,5 +1,5 @@
 Package {
     name: "fds"
-    caps: []
+    caps: [.Fs, .Net]
     ffi: Ffi { symbols: ["sendmsg", "memfd_create", "malloc", "free", "memcpy"] }
 }
