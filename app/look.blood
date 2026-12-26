@@ -128,16 +128,23 @@ priv fn settle(deadline_ms: u64) -> Settled needs { desktop.Screen, desktop.Wind
     Settled { frame: move last, rested: true }
 }
 
-pub fn read_window(window: u64, containing: Option<str>, only_controls: bool, mut state: State) -> Read needs { desktop.Tree, guard.Gate } fails { desktop.Error } {
+priv fn read_tree(of: desktop.Window) -> Vec<desktop.Node> needs { desktop.Tree, desktop.Windows } fails { desktop.Error } {
+    desktop.Tree.read(of) catch { e => {
+        if desktop.Windows.list()?.any({ w => w.id == of.id }) { fail e }
+        fail .Refused("window ${of.id} closed")
+    } }
+}
+
+pub fn read_window(window: u64, containing: Option<str>, only_controls: bool, mut state: State) -> Read needs { desktop.Tree, desktop.Windows, guard.Gate } fails { desktop.Error } {
     let target = guard.Gate.admit(.Look, window)?
-    let outline = state.outlines.write(window, desktop.Tree.read(target)?, containing ?? "", only_controls)
+    let outline = state.outlines.write(window, read_tree(target)?, containing ?? "", only_controls)
     Read { id: outline.id, text: outline.picked }
 }
 
-pub fn read_window_changes(since: str, mut state: State) -> Read needs { desktop.Tree, guard.Gate } fails { desktop.Error } {
+pub fn read_window_changes(since: str, mut state: State) -> Read needs { desktop.Tree, desktop.Windows, guard.Gate } fails { desktop.Error } {
     let before = state.outlines.earlier(since)?
     let target = guard.Gate.admit(.Look, before.window)?
-    let now = state.outlines.write(before.window, desktop.Tree.read(target)?, "", false)
+    let now = state.outlines.write(before.window, read_tree(target)?, "", false)
     Read { id: now.id, text: changed_lines(before.whole, now.picked) }
 }
 
@@ -150,7 +157,7 @@ pub fn wait_until_still(timeout_ms: u64) -> str needs { desktop.Screen, desktop.
     "the screen is still"
 }
 
-pub fn wait_for_text(window: u64, text: str, present: bool, timeout_ms: u64) -> str needs { desktop.Tree, guard.Gate, std.sys.Clock } fails { desktop.Error } {
+pub fn wait_for_text(window: u64, text: str, present: bool, timeout_ms: u64) -> str needs { desktop.Tree, desktop.Windows, guard.Gate, std.sys.Clock } fails { desktop.Error } {
     check_timeout(timeout_ms)?
     if text.is_empty() { fail .Invalid("the text to wait for is empty") }
     let started = now_ms()
@@ -158,7 +165,7 @@ pub fn wait_for_text(window: u64, text: str, present: bool, timeout_ms: u64) -> 
     loop {
         let target = guard.Gate.admit(.Look, window)?
         let there = std.text.lower(target.title).contains(wanted)
-            || std.slice.any(desktop.Tree.read(target)?, { n => std.text.lower(n.name).contains(wanted) || std.text.lower(n.text).contains(wanted) })
+            || std.slice.any(read_tree(target)?, { n => std.text.lower(n.name).contains(wanted) || std.text.lower(n.text).contains(wanted) })
         if there == present { break "waited ${now_ms() - started} ms" }
         if now_ms() >= started + timeout_ms { fail .Refused("window $window ${if present { "didn't show" } else { "still showed" }} ${std.json.encode(text)} after $timeout_ms ms") }
         std.sys.Clock.sleep(std.time.millis(TREE_STEP_MS))
