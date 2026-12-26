@@ -11,7 +11,7 @@ Package {
         Dep { name: "niri", source: .Git { url: "@repository@", branch: "main", path: "pkg/niri" }, caps: [.Clock, .Env, .Fs, .Net, .Scheduler] }
         Dep { name: "session", source: .Git { url: "@repository@", branch: "main", path: "pkg/session" }, caps: [.Clock, .Env, .Net] }
         Dep { name: "socket", source: .Git { url: "@repository@", branch: "main", path: "pkg/socket" }, caps: [.Net] }
-        Dep { name: "wayland", source: .Git { url: "@repository@", branch: "main", path: "pkg/wayland" }, caps: [.Env, .Fs, .Net], allow_ffi: true }
+        Dep { name: "wayland", source: .Git { url: "@repository@", branch: "main", path: "pkg/wayland" }, caps: [.Clock, .Env, .Fs, .Net], allow_ffi: true }
         Dep { name: "wayland_desktop", source: .Git { url: "@repository@", branch: "main", path: "pkg/wayland-desktop" }, caps: [.Clock, .Env, .Fs, .Net, .Scheduler], allow_ffi: true }
     ]
 }

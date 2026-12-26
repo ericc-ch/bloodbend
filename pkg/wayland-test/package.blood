@@ -5,6 +5,6 @@ Package {
     deps: [
         Dep { name: "fds", caps: [.Fs, .Net], allow_ffi: true }
         Dep { name: "image", source: .Blood, caps: [] }
-        Dep { name: "wayland", caps: [.Env, .Fs, .Net], allow_ffi: true }
+        Dep { name: "wayland", caps: [.Clock, .Env, .Fs, .Net], allow_ffi: true }
     ]
 }

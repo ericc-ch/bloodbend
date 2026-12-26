@@ -1,6 +1,6 @@
 Package {
     name: "wayland"
-    caps: [.Env, .Fs, .Net]
+    caps: [.Clock, .Env, .Fs, .Net]
     deps: [
         Dep { name: "fds", caps: [.Fs, .Net], allow_ffi: true }
         Dep { name: "image", source: .Blood, caps: [] }
