@@ -12,9 +12,12 @@ exec 3<&0
 exec "$$@" < /dev/null 3<&-
 """
 
-pub struct Setup { pub wlandr: str, pub xwayland: str, pub folder: str }
+pub struct Setup { pub folder: str }
 
 pub fn Setup.display(setup: Setup, name: str) -> str { "${setup.folder}/$name.wayland" }
+
+@derive(Copy, Eq, Show)
+priv struct Damaged {}
 
 @derive(Copy)
 priv enum News { CallsWait }
@@ -47,18 +50,14 @@ pub fn Link.host(link: Link, setup: Setup) needs { std.sys.Clock, std.sys.Fs, st
     let why = try { run(link, setup)? } catch {
         std.sys.IoError { path, kind } => if path.is_empty() { "$kind" } else { "$path: $kind" }
         Malformed { what } => "wlandr sent a message bloodbend can't read: $what"
+        Damaged {} => "this bloodbend is damaged: the wlandr inside it can't be unpacked"
     }
     std.sync.Shared.with_mutex(link.scene) { mut s => s.phase = .Ended { why: why.clone() } }
     link.stop()
 }
 
-priv fn run(link: Link, setup: Setup) -> str needs { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Unix, std.tasks.Tasks } fails { std.sys.IoError, Malformed } {
-    let version = version_of(setup.wlandr) catch {
-        std.sys.IoError { kind, .. } => return "${setup.wlandr}: $kind"
-        std.sys.Nonzero { .. } => return "${setup.wlandr} --version failed"
-    }
-    std.sync.Shared.with_mutex(link.scene) { mut s => s.version = version.clone() }
-
+priv fn run(link: Link, setup: Setup) -> str needs { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Unix, std.tasks.Tasks } fails { std.sys.IoError, Damaged, Malformed } {
+    let program = unpack(setup.folder)?
     let path = "${setup.folder}/${link.name}.link"
     let log = "${setup.folder}/${link.name}.log"
     if std.sys.Fs.exists(path)? { std.sys.Fs.remove(path)? }
@@ -66,7 +65,7 @@ priv fn run(link: Link, setup: Setup) -> str needs { std.sys.Clock, std.sys.Fs, 
     defer std.sys.Net.close_quiet(move listener)
     defer std.sys.Fs.remove(path)?
     let command = std.sys.command("sh")
-    command.args = ["-c", STARTER.clone(), "sh", "env", "XDG_RUNTIME_DIR=${setup.folder}", setup.wlandr.clone(), "--profile", "session", "--link", "unix:$path", "--display", "${link.name}.wayland", "--xwayland", setup.xwayland.clone()]
+    command.args = ["-c", STARTER.clone(), "sh", "env", "XDG_RUNTIME_DIR=${setup.folder}", program, "--profile", "session", "--link", "unix:$path", "--display", "${link.name}.wayland", "--xwayland", "auto"]
     let child = std.sys.spawn_io(command, std.sys.SpawnOptions { stdin: .Pipe, stdout: .Null, stderr: .File { path: log.clone() }, own_group: true, reset_sigpipe: true })?
     defer end(move child)
     if !dials(listener, mut child)? { return "wlandr didn't start; see $log" }
@@ -75,10 +74,14 @@ priv fn run(link: Link, setup: Setup) -> str needs { std.sys.Clock, std.sys.Fs, 
     race { hear(conn, link, log)?, speak(conn, link)? }
 }
 
-priv fn version_of(wlandr: str) -> str needs { std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero } {
-    let asked = std.sys.command(wlandr)
-    asked.args = ["--version"]
-    std.sys.Process.run(asked)?.stdout.split("\n")[0].replace("wlandr ", "wland ")
+priv fn unpack(folder: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, Damaged } {
+    let packed = std.enc.base64_decode_vec(std.bytes.of_str(wlandr.ZSTD_BASE64), .Standard) ?? fail Damaged {}
+    let program = std.compress.zstd.decompress(packed, wlandr.SIZE) ?? fail Damaged {}
+    let path = "$folder/wlandr"
+    let file = std.sys.AtomicFile.create(path, 0o700)?
+    file.write_all(program) catch { e => { std.sys.AtomicFile.abort(move file); fail e } }
+    std.sys.AtomicFile.commit(move file)?
+    path
 }
 
 priv fn end(move child: std.sys.IoChild) needs { std.sys.Process } {

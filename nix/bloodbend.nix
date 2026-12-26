@@ -2,10 +2,8 @@
   lib,
   stdenvNoCC,
   cacert,
-  xwayland-satellite,
   blood,
   vendor,
-  wlandr,
   commit,
 }:
 let
@@ -51,10 +49,7 @@ stdenvNoCC.mkDerivation {
   nativeBuildInputs = [ blood ];
 
   postPatch = ''
-    substituteInPlace app/main.blood \
-      --replace-fail 'COMMIT: str = "unknown"' 'COMMIT: str = "${commit}"' \
-      --replace-fail 'WLANDR: str = "wlandr"' 'WLANDR: str = "${lib.getExe wlandr}"' \
-      --replace-fail 'XWAYLAND_SATELLITE: str = "auto"' 'XWAYLAND_SATELLITE: str = "${lib.getExe xwayland-satellite}"'
+    substituteInPlace app/main.blood --replace-fail 'COMMIT: str = "unknown"' 'COMMIT: str = "${commit}"'
   '';
 
   configurePhase = ''
@@ -79,6 +74,7 @@ stdenvNoCC.mkDerivation {
   installPhase = ''
     install -Dm755 -t $out/bin bloodbend
     install -Dm644 -t $out/share/licenses/bloodbend pkg/dbus/LICENSE-dbus-blood
+    install -Dm644 -t $out/share/licenses/wlandr vendor/wlandr/LICENSE
   '';
 
   meta = {

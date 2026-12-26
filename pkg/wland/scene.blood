@@ -26,7 +26,6 @@ pub struct Surface {
 pub struct Scene {
     pub w: i32
     pub h: i32
-    pub version: str = ""
     pub phase: Phase = .Starting
     pub surfaces: Vec<Surface> = []
     pub calls: Vec<Call> = []

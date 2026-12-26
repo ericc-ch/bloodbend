@@ -37,7 +37,7 @@ stopped pob
 ```
 
 - The same commands work in all of them. Each has its own screen, mouse, keyboard, focus and clipboard, so work in one doesn't disturb you or another agent in the next.
-- One that bloodbend started has no window or monitor: `screen screenshot` shows it. Each app fills its screen, and `window focus` picks the one in front. It runs [wland](https://github.com/pithings/wland), and X11 apps work too.
+- One that bloodbend started has no window or monitor: `screen screenshot` shows it. Each app fills its screen, and `window focus` picks the one in front. It runs [wland](https://github.com/pithings/wland), which is inside the bloodbend binary. X11 apps work when `xwayland-satellite` is installed.
 - Apps there use your files, settings, logins and D-Bus session like any other. An app that is already open elsewhere may open its window there instead, and then `launch` fails and says so. A browser needs its own `--user-data-dir`.
 - Apps there draw without the graphics card.
 - `compositor stop` ends one with its apps. So does the daemon when it stops. bloodbend can't stop niri.

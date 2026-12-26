@@ -18,7 +18,7 @@ priv fn Link.surface(link: Link, id: desktop.WindowId) -> SurfaceId fails { desk
 }
 
 pub layer Windows.Wland(link: view Link, setup: Setup): desktop.Windows needs { std.sys.Fs, std.sys.Process } {
-    fn version() -> str { std.sync.Shared.with_mutex(link.scene, { mut s => s.version.clone() }) }
+    fn version() -> str { "wland ${wlandr.VERSION}" }
     fn list() -> Vec<desktop.Window> fails { desktop.Error } {
         link.check()?
         std.sync.Shared.with_mutex(link.scene) { mut s =>

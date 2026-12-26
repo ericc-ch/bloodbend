@@ -2,8 +2,6 @@ namespace bloodbend
 
 const VERSION: str = "0.0.6"
 const COMMIT: str = "unknown"
-const WLANDR: str = "wlandr"
-const XWAYLAND_SATELLITE: str = "auto"
 
 pub fn build() -> str { "$VERSION+$COMMIT" }
 
@@ -116,7 +114,7 @@ priv fn run_daemon() needs { fds.Fds, std.sys.Clock, std.sys.Env, std.sys.Fs, st
     let wayland_socket = wayland_desktop.socket_path()?
     let system_bus = dbus.Address.system() catch { e => fail .Invalid(e.message()) }
     let session_bus = dbus.Address.session() catch { e => fail .Invalid(e.message()) }
-    let setup = wland.Setup { wlandr: WLANDR.clone(), xwayland: XWAYLAND_SATELLITE.clone(), folder: paths.root.clone() }
+    let setup = wland.Setup { folder: paths.root.clone() }
     let sockets = Sockets { niri: niri_socket, wayland: wayland_socket, session_bus, system_bus }
     provide { std.Log.Null } { provide { log.File(log.File.Config { path: log_path, max_bytes: 5_000_000, keep: 2, create_parent_dir: true }) } { serve(paths, sockets, setup, state)? } }
 }
