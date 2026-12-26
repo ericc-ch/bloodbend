@@ -15,13 +15,14 @@ fn pick(mut client: atspi.Client, of: desktop.Window) -> Picked needs { std.sys.
     let titled: Vec<atspi.Window> = []
     for w in all { if w.title == of.title { titled.push(w.clone()) } }
     if titled.is_empty() && all.len() == 1 { titled = move all }
+    let matching = titled.len()
     if titled.len() > 1 {
         let active: Vec<atspi.Window> = []
         for w in titled { if w.states.has(.Active) == of.focused { active.push(w.clone()) } }
         titled = move active
     }
     if titled.len() != 1 {
-        fail .Refused("can't tell which of ${of.app_id}'s windows is \"${of.title}\"; run `bloodbend window focus --window ${of.id}` and read it again")
+        fail .Refused("can't tell which of ${of.app_id}'s windows is window ${of.id}: ${matching} are titled \"${of.title}\" and the app doesn't say which has the focus; use `bloodbend window screenshot --window ${of.id}`")
     }
     Picked { windows: [titled[0].object.clone()], toolkit }
 }

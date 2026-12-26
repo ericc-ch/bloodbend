@@ -49,13 +49,18 @@ priv fn outline(nodes: Vec<atspi.Node>, at: u64, depth: u32, mut out: Vec<deskto
     for child in n.children { outline(nodes, child, if shown { depth + 1 } else { depth }, mut out) }
 }
 
+priv fn number(x: f64) -> str {
+    let text = "$x"
+    if text.ends_with(".0") { text[0..text.len() - 2].clone() } else { text }
+}
+
 priv fn shown_text(n: atspi.Node) -> str {
     if !n.selected.is_empty() { return n.selected.clone() }
     if n.range is .Some(r) {
         if n.role == .SpinButton && !n.text.is_empty() { return n.text.clone() }
-        return "${r.current} of ${r.min} to ${r.max}"
+        return "${number(r.current)} of ${number(r.min)} to ${number(r.max)}"
     }
-    n.text.clone()
+    n.text.replace("\u{FFFC}", "").trim_end()
 }
 
 priv fn is_control(role: atspi.Role) -> bool {
