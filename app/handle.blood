@@ -37,7 +37,6 @@ priv fn answer_to(request: Request, paths: Paths, desk: Desk, conn: std.os.Fd, s
         }
         .WaitForText { window, text, timeout_ms } => .Text(wait_for_text(window, text, true, timeout_ms)?)
         .WaitForTextGone { window, text, timeout_ms } => .Text(wait_for_text(window, text, false, timeout_ms)?)
-        .WaitUntilStill { timeout_ms } => .Text(wait_until_still(timeout_ms)?)
         .Act { step } => {
             let turn = desk.actions.join()
             defer desk.actions.leave(turn)

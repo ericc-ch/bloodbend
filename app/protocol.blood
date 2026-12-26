@@ -11,7 +11,6 @@ pub enum Request {
     ScreenshotWindow { window: u64, save_to: Option<str> }
     WaitForText { window: u64, text: str, timeout_ms: u64 = 10000 }
     WaitForTextGone { window: u64, text: str, timeout_ms: u64 = 10000 }
-    WaitUntilStill { timeout_ms: u64 = 10000 }
     Act { step: Step }
     NotifyUser { message: str }
     StopDaemon {}

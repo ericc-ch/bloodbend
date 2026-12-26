@@ -12,9 +12,8 @@ has "an action as JSON" '{"text":"focused window ' b window focus --window "$cal
 has "a text that isn't there is gone" "waited" b window wait-for-text-gone --window "$calc" --text "not there"
 no "a text that stays" 'still showed "Undo"' b window wait-for-text-gone --window "$calc" --text Undo --timeout-ms 200
 no "a text that never comes" "didn't show" b window wait-for-text --window "$calc" --text "not there" --timeout-ms 200
-no "a wait that is too long" "wait at most 60000" b screen wait-until-still --timeout-ms 70000
+no "a wait that is too long" "wait at most 60000" b window wait-for-text --window "$calc" --text 8 --timeout-ms 70000
 does keyboard type --window "$calc" --text 8
-does screen wait-until-still
 
 mako > "$work/mako.log" 2>&1 &
 mako=$!
@@ -29,7 +28,6 @@ const ref = (await tools.window.read({ window, containing: "text box" })).match(
 await tools.control.fill({ ref, text: "swapped" });
 await tools.control.focus({ ref });
 await tools.window.wait_for_text_gone({ window, text: "日本" });
-await tools.screen.wait_until_still();
 const read = await tools.window.read({ window });
 const picture = await tools.window.screenshot({ window });
 const told = await tools.notify_user({ message: "done" });
@@ -56,6 +54,5 @@ has "windows can be listed while stopped" "org.gnome.Calculator" b window list
 has "the screen can be seen while stopped" "monitor: " b screen screenshot
 no "a window can't be read while stopped" "the user pressed stop" b window read --window "$calc"
 no "or pictured while stopped" "the user pressed stop" b window screenshot --window "$calc"
-no "or waited for until still" "the user pressed stop" b screen wait-until-still
 does resume
 does window focus --window "$calc"

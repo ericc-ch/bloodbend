@@ -1,6 +1,6 @@
 namespace bloodbend
 
-const VERSION: str = "0.0.2"
+const VERSION: str = "0.0.3"
 const COMMIT: str = "unknown"
 
 pub fn build() -> str { "$VERSION+$COMMIT" }
@@ -157,7 +157,6 @@ priv fn screen(cmd: ScreenCmd) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Ne
             let area: Option<desktop.Rect> = if r#region is .Some(r) { .Some(r.rect) } else { .None }
             send(.Screenshot { save_to: path, r#region: area }, json)?
         }
-        .WaitUntilStill { timeout_ms, json } => send(.WaitUntilStill { timeout_ms }, json)?
     }
 }
 

@@ -21,4 +21,7 @@ no "input a tool can't use" "tools.window.focus({ window: number })" js 'await t
 no "a program that isn't JavaScript" "SyntaxError" js 'return ('
 no "a program that never ends" "exceeded the configured timeoutMs" js 'while (true) {}' --timeout-ms 300
 no "a failed program as JSON" '"logs":["hi"]' js 'console.log("hi"); throw new Error("boom")' --json
+has "a program sleeps" "true" js 'const from = Date.now(); await tools.sleep({ ms: 300 }); return Date.now() - from >= 300'
+no "a sleep without a length" "tools.sleep({ ms: number })" js 'await tools.sleep({})'
+no "a sleep that is too long" "sleep at most 60000" js 'await tools.sleep({ ms: 60001 })'
 

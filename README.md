@@ -25,7 +25,7 @@ Each does one thing, takes named values, and fails when it can't do what it was 
 | `control` | `read`, `click`, `fill`, `focus`, by the refs that `window read` prints | in the background, apart from `focus` |
 | `mouse` | `click`, `move`, `scroll`, `drag` | in the focused window, with your mouse |
 | `keyboard` | `type`, `insert`, `press` | in the focused window, with your keyboard |
-| `screen` | `screenshot`, `wait-until-still` | on the focused monitor |
+| `screen` | `screenshot` | on the focused monitor |
 | | `execute`, `launch`, `notify-user`, `status` | |
 | for you | `stop`, `resume`, `daemon start [--background]`, `daemon stop` | |
 
@@ -45,7 +45,7 @@ The program runs in [Psychoscript](https://github.com/anomalyco/psychoscript), i
 
 ## Safety
 
-- `bloodbend stop` stops every agent, even in the middle of a program: waits end and queued actions are dropped, even if you `resume` at once. Until `bloodbend resume`, nothing can act, and `window read`, `window wait-for-text`, `window screenshot` and `screen wait-until-still` fail. `window list`, `screen screenshot` and `status` still work.
+- `bloodbend stop` stops every agent, even in the middle of a program: waits end and queued actions are dropped, even if you `resume` at once. Until `bloodbend resume`, nothing can act, and `window read`, `window wait-for-text` and `window screenshot` fail. `window list`, `screen screenshot` and `status` still work.
 - Looking and waiting never wait in line. Actions run one at a time, and a command that is killed never acts later.
 - The mouse, keyboard and focus are the ones you use. bloodbend doesn't wait until you're idle, so if you use them at the same time, your input and the agent's mix.
 - A click that lands on another window than the one named fails, and says which.

@@ -7,5 +7,5 @@ same_help() {
   for child in $(b "$@" --help | sed -n '/^Commands:/,/^$/s/^  \([a-z-]*\) .*/\1/p'); do same_help "$@" "$child"; done
 }
 same_help
-[ $pages = 35 ] || fail "every command has help: $pages" ""
+[ $pages = 34 ] || fail "every command has help: $pages" ""
 

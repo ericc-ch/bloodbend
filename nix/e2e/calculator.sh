@@ -10,7 +10,6 @@ has "pressing by ref" 'text="9"' b window read --window "$calc" --containing "te
 does keyboard press --window "$calc" --keys Escape
 does keyboard press --window "$calc" --keys Escape
 
-does screen wait-until-still
 no "a region outside the screen" "is outside" b screen screenshot --region 1,1,99999,5
 no "an empty region" "width and height must be at least 1" b screen screenshot --region 0,0,0,5
 no "nowhere to save" "the path to save to is empty" b screen screenshot --save-to ''
@@ -21,7 +20,7 @@ has "a region" "shot.png 90x30" b screen screenshot --region 10,20,90,30 --save-
 for _ in $(seq 25); do does screen screenshot --region 0,0,5,5; done
 for scale in 1.5 2 1; do
   niri msg output winit scale "$scale" > /dev/null
-  does screen wait-until-still
+  sleep 0.3
   has "a region at scale $scale" "region.png 90x30" b screen screenshot --region 10,20,90,30 --save-to "$work/region.png"
 done
 [ "$(find "$work/run/bloodbend/shots" -name '*.png' | wc -l)" = 20 ] || fail "only the newest pictures stay" ""

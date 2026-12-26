@@ -36,7 +36,8 @@ pub enum Cmd {
     @cli.Command(help: """
     Run JavaScript that does several steps in one call
 
-    Every other command but stop, resume and daemon is a function here: tools.GROUP.COMMAND({ ... }). It prints what the
+    Every other command but stop, resume and daemon is a function here: tools.GROUP.COMMAND({ ... }). So is
+    tools.sleep, which has no command. It prints what the
     program logs with console.log and then what it returns: text as it is, the rest as JSON. A tool that
     fails throws an Error, and one that nothing catches ends the program with exit code 1.
     Await every promise: a rejection that nothing awaits can go unnoticed. The returned value must have
@@ -72,9 +73,9 @@ pub enum Cmd {
       tools.keyboard.insert({ window: number, text: string }): Promise<Done>
       tools.keyboard.press({ window: number, keys: string, human_like?: boolean }): Promise<Done>
       tools.screen.screenshot({ region?: Rect, save_to?: string }): Promise<{ monitor: string, path: string, w: number, h: number }>
-      tools.screen.wait_until_still({ timeout_ms?: number }): Promise<string>
       tools.launch({ command: string[], background?: boolean }): Promise<Done>   // window is the new one's id. Your directory, the desktop's environment
       tools.notify_user({ message: string }): Promise<string>
+      tools.sleep({ ms: number }): Promise<void>   // at most 60000. When there is no text to wait for: sleep, then look
       tools.status(): Promise<{ pid: number, version: string, compositor: string, output: object, locked: boolean, stopped: boolean }>
 
     Each command's own --help says what it does.
@@ -500,20 +501,6 @@ pub enum ScreenCmd {
         @cli.Command(help: "Only this part of the monitor, in pixels", value_name: "X,Y,W,H") r#region: Option<Area>
         @cli.Command(help: "Where to save it. By default a new file, of which the last 20 are kept", value_name: "PATH") save_to: Option<str>
         @cli.Command(help: "Print JSON: { monitor, path, w, h }") json: bool
-    }
-    @cli.Command(help: """
-    Wait until the focused monitor stops changing, such as after an animation
-
-    Still means that no pixel changed for a quarter of a second. A blinking text cursor pauses longer
-    than that, so it doesn't keep you waiting. A video or a spinner never gets still.
-    Fails when the time runs out.
-
-    Example:
-      bloodbend screen wait-until-still
-    """)
-    WaitUntilStill {
-        @cli.Command(help: "Fail after this many milliseconds, at most 60000", value_name: "MS", default: "10000") timeout_ms: u64
-        @cli.Command(help: "Print JSON: { text }") json: bool
     }
 }
 
