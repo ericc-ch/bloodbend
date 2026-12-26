@@ -165,7 +165,7 @@ priv fn type_into(window: u64, text: str) needs { Gate, desktop.Input } fails { 
         let refused = ""
         for part in chunks(body, COMMIT_CHUNK) {
             if committing {
-                try { patience -= admit_part(window, patience, typed)?; committing = desktop.Input.commit_text(part)? } catch { e => fail e.after(typed, total) }
+                try { patience -= admit_part(window, patience, typed)?; committing = desktop.Input.commit_text(part)? } catch { e => fail with_progress(e, typed, total) }
             }
             if committing { typed += part.char_count() } else { refused.push(part) }
         }
@@ -173,11 +173,11 @@ priv fn type_into(window: u64, text: str) needs { Gate, desktop.Input } fails { 
         by_keys = refused
     }
     if by_keys.char_count() > KEY_TEXT_MAX {
-        if typed > 0 { fail desktop.Error.Refused("window $window stopped taking text").after(typed, total) }
+        if typed > 0 { fail with_progress(.Refused("window $window stopped taking text"), typed, total) }
         fail .Invalid("window $window has no text field that takes text in one piece, so type at most $KEY_TEXT_MAX characters at a time")
     }
     for part in chunks(by_keys, KEY_CHUNK) {
-        try { patience -= admit_part(window, patience, typed)?; desktop.Input.type_text(part)? } catch { e => fail e.after(typed, total) }
+        try { patience -= admit_part(window, patience, typed)?; desktop.Input.type_text(part)? } catch { e => fail with_progress(e, typed, total) }
         typed += part.char_count()
     }
 }
@@ -199,7 +199,7 @@ priv fn split_keys_at_end(text: str) -> (str, str) {
     (body, keys)
 }
 
-priv fn desktop.Error.after(e: desktop.Error, typed: u64, total: u64) -> desktop.Error {
+priv fn with_progress(e: desktop.Error, typed: u64, total: u64) -> desktop.Error {
     if typed == 0 { return e.clone() }
     let note = "; typed $typed of $total characters before that"
     match e {
