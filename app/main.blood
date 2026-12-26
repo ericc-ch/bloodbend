@@ -101,7 +101,7 @@ priv fn run_daemon(input_devices: str) needs { fds.Fds, std.sys.Clock, std.sys.E
         log.File(log.File.Config { path: log_path, max_bytes: 5_000_000, keep: 2, create_parent_dir: true })
         niri.Ipc.Live(niri_socket), niri.Windows.Niri("${paths.root}/window.png")
         wayland.Screen.Wlr(wayland_socket), wayland.Input.Wlr(wayland_socket)
-        session.Session.Live(system_bus, session_bus), atspi.Tree.Live(session_bus), evdev.Human.Live(input_devices)
+        session.Session.Live(system_bus, session_bus), accessibility.Tree.Live(session_bus), evdev.Human.Live(input_devices)
         guard.Gate.Live(paths.stop_file()), guard.Hands.Guarded
     } { serve(paths)? } }
 }

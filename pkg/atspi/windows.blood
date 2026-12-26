@@ -1,0 +1,42 @@
+namespace atspi
+
+@derive(Eq, Show)
+pub struct Application { pub root: Object, pub pid: u32, pub toolkit: str }
+
+@derive(Eq, Show)
+pub struct Window { pub object: Object, pub title: str, pub states: States }
+
+fn Client.children(mut c: Client, at: Object) -> Vec<Object> needs { std.sys.Clock, std.sys.Net, std.sys.Poll } fails { Error } {
+    let listing = c.call(at, c.names.children, [], [.Array(.Struct([.Str, .Path]))])
+    objects_in(c.ask(listing)?)?
+}
+
+pub fn Client.applications_of(mut c: Client, pid: u32) -> Vec<Application> needs { std.sys.Clock, std.sys.Net, std.sys.Poll } fails { Error } {
+    let apps = c.children(c.names.root.clone())?
+    let calls: Vec<dbus.Call> = []
+    for a in apps { calls.push(c.call(c.names.daemon, c.names.process_id, [.Str(a.bus.text())], [.Uint32])) }
+    let pids = c.ask_all(calls)?
+    let out: Vec<Application> = []
+    for i in 0..apps.len() {
+        if pids[i] != .Some(.Uint32(pid)) { continue }
+        let toolkit = string_in(c.ask(c.property(apps[i], c.names.application, "ToolkitName"))?)
+        out.push(Application { root: apps[i].clone(), pid, toolkit })
+    }
+    out
+}
+
+pub fn Client.windows_of(mut c: Client, app: Application) -> Vec<Window> needs { std.sys.Clock, std.sys.Net, std.sys.Poll } fails { Error } {
+    let frames = c.children(app.root)?
+    let calls: Vec<dbus.Call> = []
+    for f in frames {
+        calls.push(c.property(f, c.names.accessible, "Name"))
+        calls.push(c.call(f, c.names.state, [], [.Array(.Uint32)]))
+        calls.push(c.call(f, c.names.attributes, [], [.Dict { key: .Str, value: .Str }]))
+    }
+    let replies = c.ask_all(calls)?
+    let out: Vec<Window> = []
+    for i in 0..frames.len() {
+        out.push(Window { object: frames[i].clone(), title: string_in(replies[i * 3]), states: states_in(replies[i * 3 + 1]) })
+    }
+    out
+}

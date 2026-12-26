@@ -3,7 +3,7 @@ Package {
     entry: "bloodbend.main"
     caps: [.Clock, .Env, .Fs, .Net, .Process, .Scheduler, .Stdio]
     deps: [
-        Dep { name: "atspi", caps: [.Clock, .Env, .Net] }
+        Dep { name: "accessibility", caps: [.Clock, .Env, .Net] }
         Dep { name: "dbus", caps: [.Clock, .Env, .Net] }
         Dep { name: "desktop" }
         Dep { name: "diff", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_diff_abi_version", "blood_diff_lines", "blood_diff_patch", "blood_diff_unified", "blood_differ_free", "blood_differ_lines", "blood_differ_new", "blood_differ_unified", "blood_edit_find", "blood_edit_replace"] }

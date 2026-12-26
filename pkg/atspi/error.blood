@@ -1,0 +1,32 @@
+namespace atspi
+
+@derive(Eq, Show)
+pub enum Error {
+    Off
+    Timeout
+    Bus(str)
+    Protocol(str)
+    CannotPress(Vec<str>)
+    PressRefused
+    CannotFocus
+}
+
+pub fn Error.message(e: Error) -> str {
+    match e {
+        .Off => "accessibility is off"
+        .Timeout => "the app didn't answer in time"
+        .Bus(why) => why.clone()
+        .Protocol(why) => "unexpected accessibility reply: $why"
+        .CannotPress(actions) => if actions.is_empty() { "it has no action" } else { "its actions are ${std.text.join(actions, ", ")}" }
+        .PressRefused => "the app didn't accept the press"
+        .CannotFocus => "the app can't move the keyboard to it"
+    }
+}
+
+fn from_bus(e: dbus.Error) -> Error {
+    match e {
+        .Timeout(_) => .Timeout
+        .WrongType { .. } => .Protocol(e.message())
+        .Refused(_) | .Closed(_) | .Remote { .. } => .Bus(e.message())
+    }
+}

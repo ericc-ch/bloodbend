@@ -1,0 +1,58 @@
+namespace atspi
+
+const PRESS_ACTIONS: [str; 12] = ["click", "press", "activate", "toggle", "jump", "dodefault", "open", "check", "uncheck", "select", "switch", "clickancestor"]
+const FOCUS_TRIES: u64 = 20
+const FOCUS_WAIT_MS: i64 = 25
+
+@derive(Eq, Show)
+pub struct Identity { pub role_name: str, pub name: str }
+
+pub fn Client.identify(mut c: Client, at: Object) -> Option<Identity> needs { std.sys.Clock, std.sys.Net, std.sys.Poll } fails { Error } {
+    let calls: Vec<dbus.Call> = [c.call(at, c.names.role_name, [], [.Str]), c.property(at, c.names.accessible, "Name")]
+    let replies = c.ask_all(calls)?
+    if replies[0].is_none() { .None } else { .Some(Identity { role_name: string_in(replies[0]), name: string_in(replies[1]) }) }
+}
+
+fn Client.action_names(mut c: Client, at: Object) -> Vec<str> needs { std.sys.Clock, std.sys.Net, std.sys.Poll } fails { Error } {
+    let listing = c.call(at, c.names.actions, [], [.Array(.Struct([.Str, .Str, .Str]))])
+    let count = items_in(c.ask(listing)?).len()
+    let calls: Vec<dbus.Call> = []
+    for i in 0..count { calls.push(c.call(at, c.names.action_name, [.Int32(i.to_i32())], [.Str])) }
+    let out: Vec<str> = []
+    for reply in c.ask_all(calls)? { out.push(string_in(reply)) }
+    out
+}
+
+pub fn Client.press(mut c: Client, at: Object) needs { std.sys.Clock, std.sys.Net, std.sys.Poll } fails { Error } {
+    let actions = c.action_names(at)?
+    for wanted in PRESS_ACTIONS {
+        for i in 0..actions.len() {
+            if std.text.lower(actions[i]) != wanted { continue }
+            let press = c.call(at, c.names.do_action, [.Int32(i.to_i32())], [.Bool])
+            if c.ask(press)? != .Some(.Bool(true)) { fail .PressRefused }
+            return
+        }
+    }
+    fail .CannotPress(actions)
+}
+
+pub fn Client.set_text(mut c: Client, at: Object, text: str) -> bool needs { std.sys.Clock, std.sys.Net, std.sys.Poll } fails { Error } {
+    let set = c.call(at, c.names.set_text, [.Str(text.clone())], [.Bool])
+    c.ask(set)? == .Some(.Bool(true))
+}
+
+fn Client.focused(mut c: Client, at: Object) -> bool needs { std.sys.Clock, std.sys.Net, std.sys.Poll } fails { Error } {
+    let state = c.call(at, c.names.state, [], [.Array(.Uint32)])
+    states_in(c.ask(state)?).has(.Focused)
+}
+
+pub fn Client.focus(mut c: Client, at: Object) needs { std.sys.Clock, std.sys.Net, std.sys.Poll } fails { Error } {
+    if c.focused(at)? { return }
+    let grab = c.call(at, c.names.grab_focus, [], [.Bool])
+    if c.ask(grab)? != .Some(.Bool(true)) { fail .CannotFocus }
+    for _ in 0..FOCUS_TRIES {
+        if c.focused(at)? { return }
+        std.sys.Clock.sleep(std.time.millis(FOCUS_WAIT_MS))
+    }
+    fail .CannotFocus
+}

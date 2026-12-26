@@ -1,0 +1,65 @@
+namespace atspi
+
+const NO_OBJECT: str = "/org/a11y/atspi/null"
+
+fn unwrapped(v: Option<dbus.protocol.Value>) -> Option<dbus.protocol.Value> {
+    let .Some(value) = v else { return .None }
+    match value {
+        .Variant(inner) => .Some(Box.view(inner).to_owned()),
+        _ => .Some(value.clone()),
+    }
+}
+
+fn string_in(v: Option<dbus.protocol.Value>) -> str {
+    let .Some(value) = unwrapped(v) else { return "" }
+    match value {
+        .Str(text) => text.clone(),
+        _ => "",
+    }
+}
+
+fn number_in(v: Option<dbus.protocol.Value>) -> u32 {
+    let .Some(value) = unwrapped(v) else { return 0 }
+    match value {
+        .Uint32(x) => x,
+        _ => 0,
+    }
+}
+
+fn double_in(v: Option<dbus.protocol.Value>) -> Option<f64> {
+    let .Some(value) = unwrapped(v) else { return .None }
+    match value {
+        .Double(x) => .Some(x),
+        _ => .None,
+    }
+}
+
+fn items_in(v: Option<dbus.protocol.Value>) -> Vec<dbus.protocol.Value> {
+    let none: Vec<dbus.protocol.Value> = []
+    let .Some(value) = v else { return none }
+    match value {
+        .Array { items, .. } => items.clone(),
+        .Struct(fields) => fields.clone(),
+        _ => none,
+    }
+}
+
+fn states_in(v: Option<dbus.protocol.Value>) -> States {
+    let words: Vec<u32> = []
+    for word in items_in(v) { words.push(number_in(.Some(word.clone()))) }
+    States.of(words)
+}
+
+fn objects_in(v: Option<dbus.protocol.Value>) -> Vec<Object> fails { Error } {
+    let out: Vec<Object> = []
+    for pair in items_in(v) {
+        let fields = items_in(.Some(pair.clone()))
+        if fields.len() != 2 { continue }
+        let bus = string_in(.Some(fields[0].clone()))
+        let .Path(path) = fields[1] else { continue }
+        if bus.is_empty() || path.text() == NO_OBJECT { continue }
+        let name = dbus.protocol.BusName.parse(bus) catch { dbus.protocol.Invalid { what } => fail .Protocol(what.clone()) }
+        out.push(Object { bus: name, path: path.clone() })
+    }
+    out
+}

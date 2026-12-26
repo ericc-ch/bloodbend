@@ -1,0 +1,152 @@
+namespace atspi
+
+@derive(Eq, Show)
+pub struct Object { pub bus: dbus.protocol.BusName, pub path: dbus.protocol.ObjectPath }
+
+pub fn Object.parse(bus: str, path: str) -> Object fails { Error } {
+    try {
+        Object { bus: dbus.protocol.BusName.parse(bus)?, path: dbus.protocol.ObjectPath.parse(path)? }
+    } catch { dbus.protocol.Invalid { what } => fail .Protocol(what.clone()) }
+}
+
+struct Method { interface: dbus.protocol.InterfaceName, member: dbus.protocol.MemberName }
+
+struct Names {
+    a11y: Object, root: Object, daemon: Object
+    status: dbus.protocol.InterfaceName, application: dbus.protocol.InterfaceName
+    accessible: dbus.protocol.InterfaceName, text: dbus.protocol.InterfaceName, value: dbus.protocol.InterfaceName
+    get_address: Method, process_id: Method
+    attributes: Method, role: Method, role_name: Method, state: Method, children: Method, relations: Method
+    actions: Method, action_name: Method, do_action: Method
+    get_text: Method, set_text: Method, grab_focus: Method
+}
+
+priv fn named(interface: dbus.protocol.InterfaceName, member: str) -> Method fails { dbus.protocol.Invalid } {
+    Method { interface: interface.clone(), member: dbus.protocol.MemberName.parse(member)? }
+}
+
+priv fn known(bus: str, path: str) -> Object fails { dbus.protocol.Invalid } {
+    Object { bus: dbus.protocol.BusName.parse(bus)?, path: dbus.protocol.ObjectPath.parse(path)? }
+}
+
+priv fn names() -> Names fails { Error } {
+    try {
+        let accessible = dbus.protocol.InterfaceName.parse("org.a11y.atspi.Accessible")?
+        let action = dbus.protocol.InterfaceName.parse("org.a11y.atspi.Action")?
+        let text = dbus.protocol.InterfaceName.parse("org.a11y.atspi.Text")?
+        Names {
+            a11y: known("org.a11y.Bus", "/org/a11y/bus")?
+            root: known("org.a11y.atspi.Registry", "/org/a11y/atspi/accessible/root")?
+            daemon: Object { bus: dbus.protocol.BusName.bus(), path: dbus.protocol.ObjectPath.bus() }
+            status: dbus.protocol.InterfaceName.parse("org.a11y.Status")?
+            application: dbus.protocol.InterfaceName.parse("org.a11y.atspi.Application")?
+            accessible: accessible.clone()
+            text: text.clone()
+            value: dbus.protocol.InterfaceName.parse("org.a11y.atspi.Value")?
+            get_address: named(dbus.protocol.InterfaceName.parse("org.a11y.Bus")?, "GetAddress")?
+            process_id: named(dbus.protocol.InterfaceName.bus(), "GetConnectionUnixProcessID")?
+            attributes: named(accessible, "GetAttributes")?
+            role: named(accessible, "GetRole")?
+            role_name: named(accessible, "GetRoleName")?
+            state: named(accessible, "GetState")?
+            children: named(accessible, "GetChildren")?
+            relations: named(accessible, "GetRelationSet")?
+            actions: named(action, "GetActions")?
+            action_name: named(action, "GetName")?
+            do_action: named(action, "DoAction")?
+            get_text: named(text, "GetText")?
+            set_text: named(dbus.protocol.InterfaceName.parse("org.a11y.atspi.EditableText")?, "SetTextContents")?
+            grab_focus: named(dbus.protocol.InterfaceName.parse("org.a11y.atspi.Component")?, "GrabFocus")?
+        }
+    } catch { dbus.protocol.Invalid { what } => fail .Protocol(what.clone()) }
+}
+
+pub linear struct Client {
+    bus: dbus.Connection
+    names: Names
+    deadline: u64
+}
+
+priv fn open_bus(address: dbus.Address, timeout: std.time.Duration) -> dbus.Connection needs { std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Unix } fails { Error } {
+    dbus.Connection.open(address, timeout) catch { e => fail from_bus(e) }
+}
+
+priv fn accessibility_address(session: dbus.Address, names: Names, timeout: std.time.Duration) -> dbus.Address needs { std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Unix } fails { Error } {
+    let bus = open_bus(session, timeout)?
+    defer bus.close()
+    let reply = bus.call(dbus.Call {
+        destination: names.a11y.bus.clone()
+        path: names.a11y.path.clone()
+        interface: names.get_address.interface.clone()
+        member: names.get_address.member.clone()
+        args: []
+        returns: [.Str]
+        timeout
+    }) catch {
+        dbus.Error.Remote { name, message } => {
+            if name.text() == "org.freedesktop.DBus.Error.ServiceUnknown" { fail .Off }
+            fail .Bus("${name.text()}: $message")
+        },
+        e => fail from_bus(e)
+    }
+    let .Str(text) = reply[0] else { fail .Protocol("the accessibility bus has no address") }
+    dbus.Address.parse(text) catch { e => fail from_bus(e) }
+}
+
+pub fn Client.open(session: dbus.Address, timeout: std.time.Duration) -> Client needs { std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Unix } fails { Error } {
+    let names = names()?
+    let deadline = std.sys.Clock.now() + timeout.ns.to_u64()
+    let address = accessibility_address(session, names, timeout)?
+    let bus = open_bus(address, timeout)?
+    Client { bus, names, deadline }
+}
+
+pub fn Client.close(move c: Client) needs { std.sys.Net, std.sys.Poll } {
+    let Client { bus, names: _, deadline: _ } = move c
+    bus.close()
+}
+
+pub fn enable(session: dbus.Address, timeout: std.time.Duration) needs { std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Unix } fails { Error } {
+    let names = names()?
+    let bus = open_bus(session, timeout)?
+    defer bus.close()
+    let set = dbus.Call.set(names.a11y.bus, names.a11y.path, names.status, "IsEnabled", .Bool(true), timeout)
+    let _ = bus.call(set) catch { e => fail from_bus(e) }
+}
+
+fn Client.left(c: Client) -> std.time.Duration needs { std.sys.Clock } {
+    std.time.nanos(c.deadline.saturating_sub(std.sys.Clock.now()))
+}
+
+fn Client.call(c: Client, on: Object, method: Method, move args: Vec<dbus.protocol.Value>, move returns: Vec<dbus.protocol.Type>) -> dbus.Call needs { std.sys.Clock } {
+    dbus.Call {
+        destination: on.bus.clone()
+        path: on.path.clone()
+        interface: method.interface.clone()
+        member: method.member.clone()
+        args
+        returns
+        timeout: c.left()
+    }
+}
+
+fn Client.property(c: Client, on: Object, interface: dbus.protocol.InterfaceName, name: str) -> dbus.Call needs { std.sys.Clock } {
+    dbus.Call.get(on.bus, on.path, interface, name, c.left())
+}
+
+fn Client.ask_all(mut c: Client, calls: Vec<dbus.Call>) -> Vec<Option<dbus.protocol.Value>> needs { std.sys.Clock, std.sys.Net, std.sys.Poll } fails { Error } {
+    let out: Vec<Option<dbus.protocol.Value>> = []
+    for result in c.bus.call_all(calls) {
+        match result {
+            .Ok(body) => out.push(.Some(body[0].clone())),
+            .Err(.Remote { .. }) => out.push(.None),
+            .Err(e) => fail from_bus(e),
+        }
+    }
+    out
+}
+
+fn Client.ask(mut c: Client, move message: dbus.Call) -> Option<dbus.protocol.Value> needs { std.sys.Clock, std.sys.Net, std.sys.Poll } fails { Error } {
+    let calls: Vec<dbus.Call> = [message]
+    c.ask_all(calls)?[0].clone()
+}

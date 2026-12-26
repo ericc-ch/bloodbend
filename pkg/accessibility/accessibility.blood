@@ -1,0 +1,68 @@
+namespace accessibility
+
+const READ_TIMEOUT_MS: i64 = 8000
+const ACT_TIMEOUT_MS: i64 = 3000
+const PAGE_TRIES: u64 = 40
+const PAGE_WAIT_MS: i64 = 50
+
+pub layer Tree.Live(session: dbus.Address): desktop.Tree needs { std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Unix } {
+    fn enable() fails { desktop.Error } {
+        atspi.enable(session, std.time.millis(ACT_TIMEOUT_MS)) catch { e => fail failed(e) }
+    }
+    fn read(of: desktop.Window) -> Vec<desktop.Node> fails { desktop.Error } {
+        let client = open(session, READ_TIMEOUT_MS)?
+        defer client.close()
+        read_window(mut client, of) catch {
+            desktop.Error.Unavailable(why) if why == atspi.Error.message(.Timeout) => fail .Unavailable("the app took too long to describe its window"),
+            e => fail e
+        }
+    }
+    fn look(at: desktop.Handle) -> Option<(str, str)> fails { desktop.Error } {
+        let client = open(session, ACT_TIMEOUT_MS)?
+        defer client.close()
+        let target = object(at)?
+        let found = client.identify(target) catch { e => fail failed(e) }
+        if found is .Some(i) { .Some((i.role_name.clone(), i.name.clone())) } else { .None }
+    }
+    fn press(at: desktop.Handle) fails { desktop.Error } {
+        let client = open(session, ACT_TIMEOUT_MS)?
+        defer client.close()
+        let target = object(at)?
+        client.press(target) catch {
+            atspi.Error.CannotPress(actions) => fail .Refused("this control can't be pressed by ref, because ${atspi.Error.message(.CannotPress(actions.clone()))}; use `mouse click` on it instead"),
+            e => fail failed(e)
+        }
+    }
+    fn fill(at: desktop.Handle, text: str) -> bool fails { desktop.Error } {
+        let client = open(session, ACT_TIMEOUT_MS)?
+        defer client.close()
+        let target = object(at)?
+        client.set_text(target, text) catch { e => fail failed(e) }
+    }
+    fn grab(at: desktop.Handle) fails { desktop.Error } {
+        let client = open(session, ACT_TIMEOUT_MS)?
+        defer client.close()
+        let target = object(at)?
+        client.focus(target) catch {
+            atspi.Error.CannotFocus => fail .Refused("this app can't move the keyboard to a control by ref, as GTK 4 apps don't; use `mouse click` on it, or `keyboard press --keys Tab` until `window read` shows it (focused)"),
+            e => fail failed(e)
+        }
+    }
+}
+
+fn failed(e: atspi.Error) -> desktop.Error {
+    match e {
+        .Off => .Unavailable("accessibility is off; see the README to turn it on")
+        .Timeout | .Bus(_) => .Unavailable(e.message())
+        .Protocol(why) => .Protocol(why.clone())
+        .CannotPress(_) | .PressRefused | .CannotFocus => .Refused(e.message())
+    }
+}
+
+priv fn open(session: dbus.Address, timeout_ms: i64) -> atspi.Client needs { std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Unix } fails { desktop.Error } {
+    atspi.Client.open(session, std.time.millis(timeout_ms)) catch { e => fail failed(e) }
+}
+
+priv fn object(at: desktop.Handle) -> atspi.Object fails { desktop.Error } {
+    atspi.Object.parse(at.bus, at.path) catch { e => fail failed(e) }
+}

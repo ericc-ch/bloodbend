@@ -1,0 +1,180 @@
+namespace atspi
+
+const LABELLED_BY: u32 = 2
+
+@derive(Copy, Eq, Show)
+pub struct Limits { pub nodes: u64, pub depth: u32 }
+
+@derive(Copy, Eq, Show)
+pub enum Cut { Nodes, Depth }
+
+@derive(Copy, Eq, Show)
+pub struct Range { pub current: f64, pub min: f64, pub max: f64 }
+
+@derive(Eq, Show)
+pub struct Node {
+    pub object: Object
+    pub depth: u32
+    pub role: Role
+    pub role_name: str
+    pub name: str
+    pub text: str
+    pub selected: str
+    pub range: Option<Range>
+    pub states: States
+    pub children: Vec<u64>
+}
+
+@derive(Eq, Show)
+pub struct Tree { pub nodes: Vec<Node>, pub cut: Option<Cut> }
+
+priv fn holds_text(role: Role) -> bool {
+    match role {
+        .Text | .Entry | .Terminal | .SpinButton | .ComboBox | .DateEditor | .Editbar | .Autocomplete | .DocumentText | .Paragraph => true
+        _ => false
+    }
+}
+
+priv fn holds_range(role: Role) -> bool {
+    match role {
+        .Slider | .SpinButton | .ProgressBar | .ScrollBar | .LevelBar | .Dial => true
+        _ => false
+    }
+}
+
+pub fn Client.read(mut c: Client, tops: Vec<Object>, limits: Limits) -> Tree needs { std.sys.Clock, std.sys.Net, std.sys.Poll } fails { Error } {
+    let nodes: Vec<Node> = []
+    let cut: Option<Cut> = .None
+    let level: Vec<(Object, Option<u64>)> = tops.map { t => (t.clone(), Option<u64>.None) }
+    let depth: u32 = 0
+    while !level.is_empty() {
+        if depth == limits.depth { cut = .Some(.Depth); break }
+        let calls: Vec<dbus.Call> = []
+        for (at, _) in level {
+            calls.push(c.property(at, c.names.accessible, "Name"))
+            calls.push(c.call(at, c.names.role, [], [.Uint32]))
+            calls.push(c.call(at, c.names.role_name, [], [.Str]))
+            calls.push(c.call(at, c.names.state, [], [.Array(.Uint32)]))
+            calls.push(c.call(at, c.names.children, [], [.Array(.Struct([.Str, .Path]))]))
+        }
+        let replies = c.ask_all(calls)?
+        let next: Vec<(Object, Option<u64>)> = []
+        for i in 0..level.len() {
+            if replies[i * 5 + 1].is_none() || replies[i * 5 + 3].is_none() { continue }
+            let states = states_in(replies[i * 5 + 3])
+            if !states.has(.Showing) && !states.has(.Visible) { continue }
+            let me = nodes.len()
+            let (object, parent) = level[i].clone()
+            nodes.push(Node {
+                object, depth, role: Role.of(number_in(replies[i * 5 + 1])), role_name: string_in(replies[i * 5 + 2])
+                name: string_in(replies[i * 5]), text: "", selected: "", range: .None, states, children: []
+            })
+            if parent is .Some(p) { nodes[p].children.push(me) }
+            for child in objects_in(replies[i * 5 + 4])? {
+                if nodes.len() + next.len() >= limits.nodes { cut = .Some(.Nodes); break }
+                next.push((child.clone(), .Some(me)))
+            }
+        }
+        level = move next
+        depth += 1
+    }
+    c.read_texts(mut nodes)?
+    c.read_ranges(mut nodes)?
+    c.read_labels(mut nodes)?
+    c.read_selections(mut nodes)?
+    Tree { nodes, cut }
+}
+
+fn Client.read_texts(mut c: Client, mut nodes: Vec<Node>) needs { std.sys.Clock, std.sys.Net, std.sys.Poll } fails { Error } {
+    let fields: Vec<u64> = []
+    let calls: Vec<dbus.Call> = []
+    for i in 0..nodes.len() {
+        if !holds_text(nodes[i].role) { continue }
+        fields.push(i)
+        calls.push(c.call(nodes[i].object, c.names.get_text, [.Int32(0), .Int32(-1)], [.Str]))
+    }
+    let texts = c.ask_all(calls)?
+    for i in 0..fields.len() { nodes[fields[i]].text = string_in(texts[i]) }
+}
+
+fn Client.read_ranges(mut c: Client, mut nodes: Vec<Node>) needs { std.sys.Clock, std.sys.Net, std.sys.Poll } fails { Error } {
+    let fields: Vec<u64> = []
+    let calls: Vec<dbus.Call> = []
+    for i in 0..nodes.len() {
+        if !holds_range(nodes[i].role) { continue }
+        fields.push(i)
+        for property in ["CurrentValue", "MinimumValue", "MaximumValue"] { calls.push(c.property(nodes[i].object, c.names.value, property)) }
+    }
+    let values = c.ask_all(calls)?
+    for i in 0..fields.len() {
+        let current = double_in(values[i * 3]) ?? continue
+        nodes[fields[i]].range = .Some(Range { current, min: double_in(values[i * 3 + 1]) ?? 0.0, max: double_in(values[i * 3 + 2]) ?? 0.0 })
+    }
+}
+
+fn Client.read_labels(mut c: Client, mut nodes: Vec<Node>) needs { std.sys.Clock, std.sys.Net, std.sys.Poll } fails { Error } {
+    let unnamed: Vec<u64> = []
+    let asked: Vec<dbus.Call> = []
+    for i in 0..nodes.len() {
+        if !nodes[i].name.is_empty() || !can_be_labelled(nodes[i].role) { continue }
+        unnamed.push(i)
+        asked.push(c.call(nodes[i].object, c.names.relations, [], [.Array(.Struct([.Uint32, .Array(.Struct([.Str, .Path]))]))]))
+    }
+    let relations = c.ask_all(asked)?
+    let labelled: Vec<u64> = []
+    let calls: Vec<dbus.Call> = []
+    for i in 0..unnamed.len() {
+        for relation in items_in(relations[i]) {
+            let fields = items_in(.Some(relation.clone()))
+            if fields.len() != 2 || number_in(.Some(fields[0].clone())) != LABELLED_BY { continue }
+            for label in objects_in(.Some(fields[1].clone()))? {
+                labelled.push(unnamed[i])
+                calls.push(c.property(label, c.names.accessible, "Name"))
+            }
+        }
+    }
+    let labels = c.ask_all(calls)?
+    for i in 0..labelled.len() {
+        let text = string_in(labels[i])
+        if text.is_empty() { continue }
+        let at = labelled[i]
+        nodes[at].name = if nodes[at].name.is_empty() { text } else { "${nodes[at].name} $text" }
+    }
+}
+
+priv fn can_be_labelled(role: Role) -> bool {
+    match role {
+        .Button | .ToggleButton | .CheckBox | .RadioButton | .MenuItem | .CheckMenuItem | .RadioMenuItem => true
+        .ComboBox | .Slider | .SpinButton | .Entry | .Text | .PasswordText | .Switch | .ProgressBar | .LevelBar => true
+        _ => false
+    }
+}
+
+fn Client.read_selections(mut c: Client, mut nodes: Vec<Node>) needs { std.sys.Clock, std.sys.Net, std.sys.Poll } fails { Error } {
+    for i in 0..nodes.len() {
+        if nodes[i].role != .ComboBox { continue }
+        nodes[i].selected = c.selected_below(nodes[i].object)?
+    }
+}
+
+fn Client.selected_below(mut c: Client, top: Object) -> str needs { std.sys.Clock, std.sys.Net, std.sys.Poll } fails { Error } {
+    let level = c.children(top)?
+    for _ in 0..3 {
+        let calls: Vec<dbus.Call> = []
+        for at in level {
+            calls.push(c.call(at, c.names.state, [], [.Array(.Uint32)]))
+            calls.push(c.property(at, c.names.accessible, "Name"))
+            calls.push(c.call(at, c.names.children, [], [.Array(.Struct([.Str, .Path]))]))
+        }
+        let replies = c.ask_all(calls)?
+        let next: Vec<Object> = []
+        for i in 0..level.len() {
+            let name = string_in(replies[i * 3 + 1])
+            if states_in(replies[i * 3]).has(.Selected) && !name.is_empty() { return name }
+            for child in objects_in(replies[i * 3 + 2])? { next.push(child.clone()) }
+        }
+        if next.is_empty() || next.len() > 1000 { break }
+        level = move next
+    }
+    ""
+}

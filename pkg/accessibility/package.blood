@@ -1,0 +1,9 @@
+Package {
+    name: "accessibility"
+    caps: [.Clock, .Env, .Net]
+    deps: [
+        Dep { name: "atspi", caps: [.Clock, .Env, .Net] }
+        Dep { name: "dbus", caps: [.Clock, .Env, .Net] }
+        Dep { name: "desktop" }
+    ]
+}

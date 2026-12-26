@@ -1,0 +1,27 @@
+namespace accessibility
+
+struct Picked { windows: Vec<atspi.Object>, toolkit: str }
+
+fn pick(mut client: atspi.Client, of: desktop.Window) -> Picked needs { std.sys.Clock, std.sys.Net, std.sys.Poll } fails { desktop.Error } {
+    let pid = of.pid ?? fail .Refused("window ${of.id} has no process")
+    let apps = client.applications_of(pid.to_u32()) catch { e => fail failed(e) }
+    let all: Vec<atspi.Window> = []
+    let toolkit = ""
+    for app in apps {
+        toolkit = app.toolkit.clone()
+        for w in client.windows_of(app) catch { e => fail failed(e) } { all.push(w.clone()) }
+    }
+    if all.is_empty() { fail .Refused("${of.app_id} doesn't describe its controls; use a screenshot, or restart the app if accessibility was turned on after it started") }
+    let titled: Vec<atspi.Window> = []
+    for w in all { if w.title == of.title { titled.push(w.clone()) } }
+    if titled.is_empty() && all.len() == 1 { titled = move all }
+    if titled.len() > 1 {
+        let active: Vec<atspi.Window> = []
+        for w in titled { if w.states.has(.Active) == of.focused { active.push(w.clone()) } }
+        titled = move active
+    }
+    if titled.len() != 1 {
+        fail .Refused("can't tell which of ${of.app_id}'s windows is \"${of.title}\"; run `bloodbend window focus --window ${of.id}` and read it again")
+    }
+    Picked { windows: [titled[0].object.clone()], toolkit }
+}

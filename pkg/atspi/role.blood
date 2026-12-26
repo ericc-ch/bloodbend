@@ -1,0 +1,275 @@
+namespace atspi
+
+@derive(Copy, Eq, Show)
+pub enum Role {
+    Invalid
+    AcceleratorLabel
+    Alert
+    Animation
+    Arrow
+    Calendar
+    Canvas
+    CheckBox
+    CheckMenuItem
+    ColorChooser
+    ColumnHeader
+    ComboBox
+    DateEditor
+    DesktopIcon
+    DesktopFrame
+    Dial
+    Dialog
+    DirectoryPane
+    DrawingArea
+    FileChooser
+    Filler
+    FocusTraversable
+    FontChooser
+    Frame
+    GlassPane
+    HtmlContainer
+    Icon
+    Image
+    InternalFrame
+    Label
+    LayeredPane
+    List
+    ListItem
+    Menu
+    MenuBar
+    MenuItem
+    OptionPane
+    PageTab
+    PageTabList
+    Panel
+    PasswordText
+    PopupMenu
+    ProgressBar
+    Button
+    RadioButton
+    RadioMenuItem
+    RootPane
+    RowHeader
+    ScrollBar
+    ScrollPane
+    Separator
+    Slider
+    SpinButton
+    SplitPane
+    StatusBar
+    Table
+    TableCell
+    TableColumnHeader
+    TableRowHeader
+    TearoffMenuItem
+    Terminal
+    Text
+    ToggleButton
+    ToolBar
+    ToolTip
+    Tree
+    TreeTable
+    Unknown
+    Viewport
+    Window
+    Extended
+    Header
+    Footer
+    Paragraph
+    Ruler
+    Application
+    Autocomplete
+    Editbar
+    Embedded
+    Entry
+    Chart
+    Caption
+    DocumentFrame
+    Heading
+    Page
+    Section
+    RedundantObject
+    Form
+    Link
+    InputMethodWindow
+    TableRow
+    TreeItem
+    DocumentSpreadsheet
+    DocumentPresentation
+    DocumentText
+    DocumentWeb
+    DocumentEmail
+    Comment
+    ListBox
+    Grouping
+    ImageMap
+    Notification
+    InfoBar
+    LevelBar
+    TitleBar
+    BlockQuote
+    Audio
+    Video
+    Definition
+    Article
+    Landmark
+    Log
+    Marquee
+    Math
+    Rating
+    Timer
+    Static
+    MathFraction
+    MathRoot
+    Subscript
+    Superscript
+    DescriptionList
+    DescriptionTerm
+    DescriptionValue
+    Footnote
+    ContentDeletion
+    ContentInsertion
+    Mark
+    Suggestion
+    PushButtonMenu
+    Switch
+    PushButton
+}
+
+pub fn Role.of(number: u32) -> Role {
+    match number {
+        0 => .Invalid
+        1 => .AcceleratorLabel
+        2 => .Alert
+        3 => .Animation
+        4 => .Arrow
+        5 => .Calendar
+        6 => .Canvas
+        7 => .CheckBox
+        8 => .CheckMenuItem
+        9 => .ColorChooser
+        10 => .ColumnHeader
+        11 => .ComboBox
+        12 => .DateEditor
+        13 => .DesktopIcon
+        14 => .DesktopFrame
+        15 => .Dial
+        16 => .Dialog
+        17 => .DirectoryPane
+        18 => .DrawingArea
+        19 => .FileChooser
+        20 => .Filler
+        21 => .FocusTraversable
+        22 => .FontChooser
+        23 => .Frame
+        24 => .GlassPane
+        25 => .HtmlContainer
+        26 => .Icon
+        27 => .Image
+        28 => .InternalFrame
+        29 => .Label
+        30 => .LayeredPane
+        31 => .List
+        32 => .ListItem
+        33 => .Menu
+        34 => .MenuBar
+        35 => .MenuItem
+        36 => .OptionPane
+        37 => .PageTab
+        38 => .PageTabList
+        39 => .Panel
+        40 => .PasswordText
+        41 => .PopupMenu
+        42 => .ProgressBar
+        43 => .Button
+        44 => .RadioButton
+        45 => .RadioMenuItem
+        46 => .RootPane
+        47 => .RowHeader
+        48 => .ScrollBar
+        49 => .ScrollPane
+        50 => .Separator
+        51 => .Slider
+        52 => .SpinButton
+        53 => .SplitPane
+        54 => .StatusBar
+        55 => .Table
+        56 => .TableCell
+        57 => .TableColumnHeader
+        58 => .TableRowHeader
+        59 => .TearoffMenuItem
+        60 => .Terminal
+        61 => .Text
+        62 => .ToggleButton
+        63 => .ToolBar
+        64 => .ToolTip
+        65 => .Tree
+        66 => .TreeTable
+        67 => .Unknown
+        68 => .Viewport
+        69 => .Window
+        70 => .Extended
+        71 => .Header
+        72 => .Footer
+        73 => .Paragraph
+        74 => .Ruler
+        75 => .Application
+        76 => .Autocomplete
+        77 => .Editbar
+        78 => .Embedded
+        79 => .Entry
+        80 => .Chart
+        81 => .Caption
+        82 => .DocumentFrame
+        83 => .Heading
+        84 => .Page
+        85 => .Section
+        86 => .RedundantObject
+        87 => .Form
+        88 => .Link
+        89 => .InputMethodWindow
+        90 => .TableRow
+        91 => .TreeItem
+        92 => .DocumentSpreadsheet
+        93 => .DocumentPresentation
+        94 => .DocumentText
+        95 => .DocumentWeb
+        96 => .DocumentEmail
+        97 => .Comment
+        98 => .ListBox
+        99 => .Grouping
+        100 => .ImageMap
+        101 => .Notification
+        102 => .InfoBar
+        103 => .LevelBar
+        104 => .TitleBar
+        105 => .BlockQuote
+        106 => .Audio
+        107 => .Video
+        108 => .Definition
+        109 => .Article
+        110 => .Landmark
+        111 => .Log
+        112 => .Marquee
+        113 => .Math
+        114 => .Rating
+        115 => .Timer
+        116 => .Static
+        117 => .MathFraction
+        118 => .MathRoot
+        119 => .Subscript
+        120 => .Superscript
+        121 => .DescriptionList
+        122 => .DescriptionTerm
+        123 => .DescriptionValue
+        124 => .Footnote
+        125 => .ContentDeletion
+        126 => .ContentInsertion
+        127 => .Mark
+        128 => .Suggestion
+        129 => .PushButtonMenu
+        130 => .Switch
+        131 => .PushButton
+        _ => .Unknown
+    }
+}

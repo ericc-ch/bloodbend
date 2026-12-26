@@ -1,0 +1,81 @@
+namespace accessibility
+
+const MAX_NODES: u64 = 3000
+const MAX_DEPTH: u32 = 60
+
+priv fn ready(tree: atspi.Tree, toolkit: str) -> bool {
+    if toolkit == "Chromium" { return std.slice.any(tree.nodes, { n => n.role == .DocumentWeb }) }
+    tree.nodes.len() > 1
+}
+
+fn read_window(mut client: atspi.Client, of: desktop.Window) -> Vec<desktop.Node> needs { std.sys.Clock, std.sys.Net, std.sys.Poll } fails { desktop.Error } {
+    let picked = pick(mut client, of)?
+    let limits = atspi.Limits { nodes: MAX_NODES, depth: MAX_DEPTH }
+    let tree = client.read(picked.windows, limits) catch { e => fail failed(e) }
+    for _ in 0..PAGE_TRIES {
+        if ready(tree, picked.toolkit) { break }
+        std.sys.Clock.sleep(std.time.millis(PAGE_WAIT_MS))
+        tree = client.read(picked.windows, limits) catch { e => fail failed(e) }
+    }
+    outline_of(tree)
+}
+
+priv fn outline_of(tree: atspi.Tree) -> Vec<desktop.Node> {
+    let out: Vec<desktop.Node> = []
+    for i in 0..tree.nodes.len() { if tree.nodes[i].depth == 0 { outline(tree.nodes, i, 0, mut out) } }
+    if tree.cut is .Some(cut) { out.push(notice(cut)) }
+    out
+}
+
+priv fn notice(cut: atspi.Cut) -> desktop.Node {
+    let what = match cut {
+        .Nodes => "cut: the window holds more than $MAX_NODES elements, and the rest is not listed"
+        .Depth => "cut: elements nested deeper than $MAX_DEPTH levels are not listed"
+    }
+    desktop.Node { depth: 0, role: what, name: "", text: "", states: [], control: false, handle: desktop.Handle { bus: "", path: "" } }
+}
+
+priv fn outline(nodes: Vec<atspi.Node>, at: u64, depth: u32, mut out: Vec<desktop.Node>) {
+    let n = nodes[at]
+    let control = is_control(n.role)
+    let text = shown_text(n)
+    let shown = control || !n.name.is_empty() || !text.is_empty()
+    if shown {
+        out.push(desktop.Node {
+            depth, role: n.role_name.clone(), name: n.name.clone(), text
+            states: state_names(n.states), control, handle: desktop.Handle { bus: n.object.bus.text(), path: n.object.path.text() }
+        })
+    }
+    for child in n.children { outline(nodes, child, if shown { depth + 1 } else { depth }, mut out) }
+}
+
+priv fn shown_text(n: atspi.Node) -> str {
+    if !n.selected.is_empty() { return n.selected.clone() }
+    if n.range is .Some(r) {
+        if n.role == .SpinButton && !n.text.is_empty() { return n.text.clone() }
+        return "${r.current} of ${r.min} to ${r.max}"
+    }
+    n.text.clone()
+}
+
+priv fn is_control(role: atspi.Role) -> bool {
+    match role {
+        .Button | .ToggleButton | .PushButtonMenu | .MenuItem | .CheckMenuItem | .RadioMenuItem | .TearoffMenuItem => true
+        .CheckBox | .RadioButton | .Switch | .ComboBox | .Slider | .SpinButton | .ListItem | .TreeItem => true
+        .Text | .Entry | .PasswordText | .Link | .PageTab => true
+        _ => false
+    }
+}
+
+priv fn state_names(states: atspi.States) -> Vec<str> {
+    let out: Vec<str> = []
+    if states.has(.Checked) { out.push("checked") }
+    if states.has(.Indeterminate) { out.push("indeterminate") }
+    if states.has(.Expanded) { out.push("expanded") }
+    if states.has(.Focused) { out.push("focused") }
+    if states.has(.Pressed) { out.push("pressed") }
+    if states.has(.Selected) { out.push("selected") }
+    if !states.has(.Sensitive) { out.push("disabled") }
+    if !states.has(.Showing) { out.push("off-screen") }
+    out
+}
