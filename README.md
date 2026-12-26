@@ -103,6 +103,7 @@ There are no unit tests. Every test runs the real command against real programs:
 |---|---|
 | `nix/e2e/*.sh` | GTK apps and Chromium on a private desktop: reading, refs, mouse, keyboard, screenshots, programs, stopping. One script: `flake.nix` joins the files in the order it lists them |
 | `pkg/dbus-test` | the D-Bus library against a private bus and a peer written with another library, and the examples in its README |
+| `pkg/wayland-test` | the Wayland library against a headless sway, and the examples in its README |
 | `nix/vm.nix` | a login session in a virtual machine: a real key press holds the agent back, a real lock screen blocks it. Then runs the e2e checks there. Uses a build that stops at the first memory error. Needs KVM |
 
 One Blood workspace. `nix develop` puts Psychoscript in `vendor/`, because Blood can't fetch it yet; `nix/vendor.nix` says why.
@@ -113,7 +114,8 @@ One Blood workspace. `nix develop` puts Psychoscript in `vendor/`, because Blood
 | `pkg/desktop` | the services every adapter provides |
 | `pkg/guard` | who may act, and when. The only way to the mouse and keyboard |
 | `pkg/niri` | windows, over niri's JSON socket |
-| `pkg/wayland` | screenshots, mouse and keyboard, over the wlroots protocols |
+| `pkg/wayland` | a Wayland client library for screenshots and virtual input; see [its README](pkg/wayland/README.md) |
+| `pkg/wayland-desktop` | bloodbend's screenshots, mouse and keyboard, on top of `pkg/wayland` |
 | `pkg/atspi` | a typed AT-SPI client library |
 | `pkg/accessibility` | reading and pressing an app's controls, on top of it |
 | `pkg/evdev` | noticing a real mouse, keyboard, touchpad or pen |

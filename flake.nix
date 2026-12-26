@@ -121,6 +121,7 @@
         inherit bloodbend;
         dbus = pkgs.callPackage ./nix/dbus-test.nix { inherit blood; };
         libraries = pkgs.callPackage ./nix/libraries.nix { inherit blood blood-src; };
+        wayland = pkgs.callPackage ./nix/wayland-test.nix { inherit bloodbend; };
         comments = pkgs.runCommand "bloodbend-lint-comments" { nativeBuildInputs = [ lint-comments ]; } ''
           lint-comments ${./.}
           touch $out
