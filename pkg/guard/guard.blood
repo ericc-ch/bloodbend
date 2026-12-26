@@ -133,7 +133,7 @@ pub layer Hands.Guarded: Hands needs { Gate, desktop.Input, desktop.Tree, deskto
     fn press_control(window: u64, at: desktop.Handle) fails { desktop.Error } { let _ = Gate.admit(.Background, window)?; desktop.Tree.press(at)? }
     fn fill_control(window: u64, at: desktop.Handle, text: str) fails { desktop.Error } {
         let _ = Gate.admit(.Background, window)?
-        if !desktop.Tree.fill(at, text)? { fail .Refused("this app doesn't let its fields be filled in the background, as Chromium and Electron apps don't; use `window focus`, `control focus`, `keyboard press --keys ctrl+a` and `keyboard type` instead") }
+        if !desktop.Tree.fill(at, text)? { fail .Refused("this control wasn't filled in the background: it may not be a text field, it may be read-only, or the app may not allow it, as Chromium and Electron apps don't. To write into a text field there, use `window focus`, `control focus` or `mouse click` on it, `keyboard press --keys ctrl+a` and `keyboard insert`") }
     }
     fn focus_control(window: u64, at: desktop.Handle) fails { desktop.Error } {
         let _ = Gate.admit(.Input, window)?
