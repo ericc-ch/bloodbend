@@ -30,14 +30,14 @@ priv fn answer_to(request: Request, desk: Desk, conn: std.os.Fd, stopped_before:
         })
         .ListCompositors {} => .Compositors(Overview {
             compositors: every_compositor(desk, conn, stopped_before)?
-            can_start: [Startable { r#type: .Wland, version: wland.version() }]
+            can_start: startable(desk.programs)
             x11_apps: can_run_x11(desk.programs)
             cannot_control: uncontrolled(desk.paths.runtime, desk.programs)?
         })
         .ListWindows {} => .Windows(every_window(desk, conn, stopped_before)?)
-        .StartCompositor { name, r#type: .Wland, size } => {
+        .StartCompositor { name, r#type, size } => {
             check_not_stopped(desk)?
-            desk.compositors.start(name, size)?
+            desk.compositors.start(name, r#type, size)?
             let what = "start compositor $name"
             std.Log.info("done", [.Str("action", what)])
             .Text("started $name")
@@ -85,20 +85,27 @@ priv fn every_window(desk: Desk, conn: std.os.Fd, stopped_before: str) -> Vec<de
 priv fn answer_on(name: str, request: Request, desk: Desk, conn: std.os.Fd, stopped_before: str) -> Response needs { fds.Fds, std.Log, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, image.Error, std.sys.IoError } {
     let sockets = desk.sockets
     if desk.compositors.attached(desk.paths.runtime)?.find({ n => n.name == name }) is .Some(found) {
-        return provide {
-            niri.Ipc.Live(found.socket), niri.Windows.Niri(name, "${desk.paths.root}/$name.png")
-            wayland_desktop.Screen.Wlr(found.display), wayland_desktop.Input.Wlr(found.display)
-            session.Lock.Logind(sockets.system_bus), accessibility.Tree.Live(sockets.session_bus, .None)
-            guard.Gate.Live(desk.paths.stop_file()), guard.Hands.Guarded
-        } { answer_here(name, false, request, desk, conn, stopped_before)? }
+        return provide { session.Lock.Logind(sockets.system_bus) } { answer_in_niri(found, false, request, desk, conn, stopped_before)? }
+    }
+    if desk.compositors.running().contains(name) && desk.compositors.niri_in(name) is .Some(found) {
+        return provide { wland.Lock.Never } { answer_in_niri(found, true, request, desk, conn, stopped_before)? }
     }
     let link = desk.compositors.find(name)?
     defer wland.Link.release(move link)
     provide {
-        wland.Windows.Wland(link, desk.wland), wland.Screen.Wland(link), wland.Input.Wland(link), wland.Lock.Never
-        accessibility.Tree.Live(sockets.session_bus, .Some(desk.wland.display(name)))
+        wland.Windows.Wland(link, desk.paths.wland()), wland.Screen.Wland(link), wland.Input.Wland(link), wland.Lock.Never
+        accessibility.Tree.Live(sockets.session_bus, .Some(desk.paths.wland().display(name)))
         guard.Gate.Live(desk.paths.stop_file()), guard.Hands.Guarded
     } { answer_here(name, true, request, desk, conn, stopped_before)? }
+}
+
+priv fn answer_in_niri(found: Niri, ours: bool, request: Request, desk: Desk, conn: std.os.Fd, stopped_before: str) -> Response needs { desktop.Lock, fds.Fds, std.Log, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, image.Error, std.sys.IoError } {
+    provide {
+        niri.Ipc.Live(found.socket), niri.Windows.Niri(found.name, "${desk.paths.root}/${found.name}.png")
+        wayland_desktop.Screen.Wlr(found.display), wayland_desktop.Input.Wlr(found.display)
+        accessibility.Tree.Live(desk.sockets.session_bus, .None)
+        guard.Gate.Live(desk.paths.stop_file()), guard.Hands.Guarded
+    } { answer_here(found.name, ours, request, desk, conn, stopped_before)? }
 }
 
 priv fn answer_here(name: str, ours: bool, request: Request, desk: Desk, conn: std.os.Fd, stopped_before: str) -> Response needs { desktop.Screen, desktop.Tree, desktop.Windows, guard.Gate, guard.Hands, std.Log, std.sys.Clock, std.sys.Fs, std.sys.Poll, std.tasks.Tasks } fails { desktop.Error, image.Error, std.sys.IoError } {

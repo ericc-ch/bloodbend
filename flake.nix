@@ -107,6 +107,7 @@
               "x11"
             ])
             (part "compositors" [ "compositor" ])
+            (part "niri" [ "niri" ])
             (part "input" [
               "typing"
               "mouse"

@@ -46,17 +46,32 @@ pub fn Link.phase(link: Link) -> Phase { std.sync.Shared.with_mutex(link.scene, 
 
 fn Link.send(link: Link) { link.news.with { c => let _ = c.try_send(.CallsWait) } }
 
-pub fn Link.host(link: Link, setup: Setup) needs { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Unix, std.tasks.Tasks } {
-    let why = try { run(link, setup)? } catch {
+pub fn Link.end(link: Link, why: str) { std.sync.Shared.with_mutex(link.scene) { mut s => s.phase = .Ended { why: why.clone() } } }
+
+pub fn Link.run(link: Link, setup: Setup) -> str needs { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Unix, std.tasks.Tasks } {
+    defer link.stop()
+    try { host(link, setup)? } catch {
         std.sys.IoError { path, kind } => if path.is_empty() { "$kind" } else { "$path: $kind" }
         Malformed { what } => "wlandr sent a message bloodbend can't read: $what"
         Damaged {} => "this bloodbend is damaged: the wlandr inside it can't be unpacked"
     }
-    std.sync.Shared.with_mutex(link.scene) { mut s => s.phase = .Ended { why: why.clone() } }
-    link.stop()
 }
 
-priv fn run(link: Link, setup: Setup) -> str needs { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Unix, std.tasks.Tasks } fails { std.sys.IoError, Damaged, Malformed } {
+pub fn Link.run_inside(link: Link, setup: Setup, program: Vec<str>, log: str) -> std.sys.IoChild needs { std.sys.Process } fails { std.sys.IoError } {
+    let words: Vec<str> = ["env", "-u", "NIRI_SOCKET", "-u", "DISPLAY", "XDG_SESSION_TYPE=wayland", "WAYLAND_DISPLAY=${setup.display(link.name)}"]
+    for word in program { words.push(word.clone()) }
+    tied(words, log)?
+}
+
+priv fn tied(program: Vec<str>, log: str) -> std.sys.IoChild needs { std.sys.Process } fails { std.sys.IoError } {
+    let command = std.sys.command("sh")
+    let words: Vec<str> = ["-c", STARTER.clone(), "sh"]
+    for word in program { words.push(word.clone()) }
+    command.args = move words
+    std.sys.spawn_io(command, std.sys.SpawnOptions { stdin: .Pipe, stdout: .Null, stderr: .File { path: log.clone() }, own_group: true, reset_sigpipe: true })?
+}
+
+priv fn host(link: Link, setup: Setup) -> str needs { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Unix, std.tasks.Tasks } fails { std.sys.IoError, Damaged, Malformed } {
     let program = unpack(setup.folder)?
     let path = "${setup.folder}/${link.name}.link"
     let log = "${setup.folder}/${link.name}.log"
@@ -64,9 +79,7 @@ priv fn run(link: Link, setup: Setup) -> str needs { std.sys.Clock, std.sys.Fs, 
     let listener = std.sys.Unix.listen_with_mode(path, 1, 0o600)?
     defer std.sys.Net.close_quiet(move listener)
     defer std.sys.Fs.remove(path)?
-    let command = std.sys.command("sh")
-    command.args = ["-c", STARTER.clone(), "sh", "env", "XDG_RUNTIME_DIR=${setup.folder}", program, "--profile", "session", "--link", "unix:$path", "--display", "${link.name}.wayland", "--xwayland", "auto"]
-    let child = std.sys.spawn_io(command, std.sys.SpawnOptions { stdin: .Pipe, stdout: .Null, stderr: .File { path: log.clone() }, own_group: true, reset_sigpipe: true })?
+    let child = tied(["env", "XDG_RUNTIME_DIR=${setup.folder}", program, "--profile", "session", "--link", "unix:$path", "--display", "${link.name}.wayland", "--xwayland", "auto"], log)?
     defer end(move child)
     if !dials(listener, mut child)? { return "wlandr didn't start; see $log" }
     let conn = std.sys.Unix.accept(listener)?
@@ -84,7 +97,7 @@ priv fn unpack(folder: str) -> str needs { std.sys.Fs } fails { std.sys.IoError,
     path
 }
 
-priv fn end(move child: std.sys.IoChild) needs { std.sys.Process } {
+pub fn end(move child: std.sys.IoChild) needs { std.sys.Process } {
     child.close_stdin()
     let _ = child.wait_within(END_MS * 1_000_000) catch { std.sys.IoError { .. } => .None }
     std.sys.IoChild.abort(move child)

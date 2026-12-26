@@ -59,10 +59,10 @@ pub enum Cmd {
         workspace: number | null, focused: boolean, floating: boolean, visible: boolean }
       type Done = { text: string, window: string | null }
       type Compositor = { name: string, version: string, w: number, h: number, started_by_bloodbend: boolean, gone: string | null }
-      type Startable = { type: "wland", version: string }
+      type Startable = { type: "wland" | "niri", version: string }
 
       tools.compositor.list(): Promise<{ compositors: Compositor[], can_start: Startable[], x11_apps: boolean, cannot_control: string[] }>
-      tools.compositor.start({ name: string, type: "wland", size: { w: number, h: number } }): Promise<string>
+      tools.compositor.start({ name: string, type: "wland" | "niri", size: { w: number, h: number } }): Promise<string>
       tools.compositor.stop({ name: string }): Promise<string>
       tools.window.list(): Promise<Window[]>
       tools.window.read({ window: string, containing?: string, only_controls?: boolean }): Promise<string>
@@ -206,7 +206,7 @@ pub enum CompositorCmd {
       niri  niri 26.04   1920x1080  attached
       work  wland 0.1.0  1600x1000  started by bloodbend
 
-      can start: wland 0.1.0
+      can start: wland 0.1.0, niri 26.04
       can't control yet: cage, plasma
 
     can start: what `compositor start --type` can run on this computer.
@@ -220,7 +220,13 @@ pub enum CompositorCmd {
     Start a compositor of your own
 
     Nobody sees it: no window or monitor shows it, only `screen screenshot`. It has its own screen, mouse,
-    keyboard, focus and clipboard. Each app fills its screen, and `window focus` picks the one in front.
+    keyboard, focus and clipboard.
+
+    --type wland: each app fills the screen, and `window focus` picks the one in front. Always there.
+    --type niri: windows are side by side, in workspaces, as on the user's niri. It has none of the user's
+      niri settings and key bindings. Only where niri is installed.
+    Take wland, unless you need several windows on the screen at once.
+
     Apps use the user's files, settings and logins as anywhere else, and the screen lock doesn't block it.
 
     Apps draw without the graphics card, so 3D games are slow. Stop it when you're done.
@@ -229,10 +235,11 @@ pub enum CompositorCmd {
       bloodbend compositor start --name work --type wland --size 1600x1000
       bloodbend launch --compositor work -- gnome-calculator
       bloodbend window read --window work:1
+      bloodbend compositor start --name tiles --type niri --size 1920x1080
     """)
     Start {
         @cli.Command(help: "A new name, which its window ids start with: lowercase letters, digits and -", value_name: "NAME") name: str
-        @cli.Command(help: "Which compositor to run") r#type: CompositorType
+        @cli.Command(help: "Which compositor to run: one that `bloodbend compositor list` says you can start") r#type: CompositorType
         @cli.Command(help: "The width and height of its screen in pixels", value_name: "WxH") size: Size
         @cli.Command(help: "Print JSON: { text }") json: bool
     }

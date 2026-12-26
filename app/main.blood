@@ -112,9 +112,8 @@ priv fn run_daemon() needs { fds.Fds, std.sys.Clock, std.sys.Env, std.sys.Fs, st
     // WORKAROUND: the layers below should read these addresses themselves. https://github.com/anomalyco/blood/issues/5610
     let system_bus = dbus.Address.system() catch { e => fail .Invalid(e.message()) }
     let session_bus = dbus.Address.session() catch { e => fail .Invalid(e.message()) }
-    let setup = wland.Setup { folder: paths.root.clone() }
     let sockets = Sockets { session_bus, system_bus }
-    provide { std.Log.Null } { provide { log.File(log.File.Config { path: log_path, max_bytes: 5_000_000, keep: 2, create_parent_dir: true }) } { serve(paths, std.sys.Env.var("PATH") ?? "", sockets, setup, state)? } }
+    provide { std.Log.Null } { provide { log.File(log.File.Config { path: log_path, max_bytes: 5_000_000, keep: 2, create_parent_dir: true }) } { serve(paths, std.sys.Env.var("PATH") ?? "", sockets, state)? } }
 }
 
 priv fn daemon(cmd: DaemonCmd) -> u8 needs { fds.Fds, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Signals, std.sys.Stdio, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, std.sys.IoError } {

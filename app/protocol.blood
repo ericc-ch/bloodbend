@@ -2,7 +2,7 @@ namespace bloodbend
 
 @derive(Copy, Eq, Show, std.Json, cli.Value)
 @std.Json(rename_all: "snake_case")
-pub enum CompositorType { Wland }
+pub enum CompositorType { Wland, Niri }
 
 @derive(Copy, Eq, Show, std.Json)
 @std.Json(deny_unknown_fields)
@@ -126,6 +126,7 @@ pub fn Paths.from_env() -> Paths needs { std.sys.Env } fails { desktop.Error } {
     Paths.under(runtime)
 }
 pub fn Paths.under(runtime: str) -> Paths { Paths { runtime: runtime.clone(), root: "$runtime/bloodbend" } }
+pub fn Paths.wland(p: Paths) -> wland.Setup { wland.Setup { folder: p.root.clone() } }
 pub fn Paths.socket(p: Paths) -> str { "${p.root}/daemon.sock" }
 pub fn Paths.shots(p: Paths) -> str { "${p.root}/shots" }
 pub fn Paths.daemon_log(p: Paths) -> str { "${p.root}/daemon.log" }

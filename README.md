@@ -26,7 +26,7 @@ $ bloodbend compositor list
 niri  niri 26.04 (Nixpkgs)  1920x1080  attached
 pob   wland 0.1.0-e72f4c9   1600x1000  started by bloodbend
 
-can start: wland 0.1.0-e72f4c9
+can start: wland 0.1.0-e72f4c9, niri 26.04 (Nixpkgs)
 can't control yet: cage, plasma
 $ bloodbend launch --compositor pob -- rusty-path-of-building poe2
 opened window pob:1 (rusty-path-of-building-2)
@@ -40,7 +40,10 @@ stopped pob
 ```
 
 - The same commands work in all of them. Each has its own screen, mouse, keyboard, focus and clipboard, so work in one doesn't disturb you or another agent in the next.
-- One that bloodbend started has no window or monitor: `screen screenshot` shows it. Each app fills its screen, and `window focus` picks the one in front. It runs [wland](https://github.com/pithings/wland), which is inside the bloodbend binary. X11 apps work when `xwayland-satellite` is installed.
+- One that bloodbend started has no window or monitor: `screen screenshot` shows it.
+- `--type wland` is always there: [wland](https://github.com/pithings/wland) is inside the bloodbend binary. Each app fills the screen, and `window focus` picks the one in front.
+- `--type niri` puts windows side by side. It runs the niri you have installed, inside a hidden wland, without your niri settings and key bindings.
+- X11 apps work in both when `xwayland-satellite` is installed.
 - Apps there use your files, settings, logins and D-Bus session like any other. An app that is already open elsewhere may open its window there instead, and then `launch` fails and says so. A browser needs its own `--user-data-dir`.
 - Apps there draw without the graphics card.
 - `compositor stop` ends one with its apps. So does the daemon when it stops, also when it crashes.
@@ -123,7 +126,7 @@ There are no unit tests. Every test runs the real command against real programs:
 
 | Test | Covers |
 |---|---|
-| `nix/e2e/*.sh` | GTK apps and Chromium on a private niri and in started compositors: reading, refs, mouse, keyboard, screenshots, programs, stopping. Three scripts, each on its own desktop: `flake.nix` joins the files in the order it lists them |
+| `nix/e2e/*.sh` | GTK apps and Chromium on a private niri and in started compositors: reading, refs, mouse, keyboard, screenshots, programs, stopping. Four scripts, each on its own desktop: `flake.nix` joins the files in the order it lists them |
 | `pkg/dbus-test` | the D-Bus library against a private bus and a peer written with another library, and the examples in its README |
 | `pkg/wayland-test` | the Wayland library against a headless sway, and the examples in its README |
 | `nix/vm.nix` | a login session in a virtual machine: a real lock screen blocks the agent until the password is typed. Then runs the e2e checks there. Uses a build that stops at the first memory error. Needs KVM |
@@ -136,7 +139,7 @@ One Blood workspace. `nix develop` puts Psychoscript in `vendor/`, because Blood
 | `pkg/desktop` | the services every adapter provides |
 | `pkg/guard` | whether an agent may act. The only way to the mouse and keyboard |
 | `pkg/niri` | windows, over niri's JSON socket |
-| `pkg/wland` | the compositors that bloodbend starts, over the protocol of `wlandr` |
+| `pkg/wland` | the wland compositors that bloodbend starts, over the protocol of `wlandr` |
 | `pkg/gestures` | which mouse moves and key presses make a click, a drag or a text |
 | `pkg/wayland` | a Wayland client library for screenshots and virtual input; see [its README](pkg/wayland/README.md) |
 | `pkg/wayland-desktop` | screenshots, mouse and keyboard on niri, on top of `pkg/wayland` |

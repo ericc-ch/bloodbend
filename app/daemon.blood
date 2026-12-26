@@ -20,21 +20,20 @@ pub struct Desk {
     pub paths: Paths
     pub programs: str
     pub sockets: Sockets
-    pub wland: wland.Setup
     pub state: std.sync.Mutex<State>
     pub lines: Lines
     pub compositors: Compositors
     pub quit: std.sync.Atomic<bool>
 }
 
-pub fn Desk.running(desk: Desk) -> Vec<str> needs { std.sys.Fs, std.sys.Net, std.sys.Unix } fails { std.sys.IoError } {
+pub fn Desk.running(desk: Desk) -> Vec<str> needs { std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Unix } fails { std.sys.IoError } {
     let out = desk.compositors.attached(desk.paths.runtime)?.map { n => n.name.clone() }
     for name in desk.compositors.running() { out.push(name.clone()) }
     out
 }
 
 priv fn Desk.close(move desk: Desk) {
-    let Desk { paths: _, programs: _, sockets: _, wland: _, state, lines, compositors, quit: _ } = desk
+    let Desk { paths: _, programs: _, sockets: _, state, lines, compositors, quit: _ } = desk
     let _ = std.sync.Mutex.into_inner<State>(move state)
     Lines.close(move lines)
     Compositors.close(move compositors)
@@ -45,7 +44,7 @@ priv fn listen(path: str) -> std.os.Fd needs { std.sys.Fs, std.sys.Unix } fails 
     std.sys.Unix.listen_with_mode(path, 64, 0o600)?
 }
 
-pub fn serve(paths: Paths, programs: str, sockets: Sockets, setup: wland.Setup, state_dir: str) needs { fds.Fds, std.Log, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Signals, std.sys.Stdio, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, std.sys.IoError } {
+pub fn serve(paths: Paths, programs: str, sockets: Sockets, state_dir: str) needs { fds.Fds, std.Log, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Signals, std.sys.Stdio, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, std.sys.IoError } {
     let signals = std.sys.Signals.open([.Int, .Term, .Hup])?
     defer std.sys.Signals.close(move signals)?
     accessibility.enable(sockets.session_bus) catch { e => std.sys.Stdio.eprintln("bloodbend: ${e.message()}") }
@@ -56,7 +55,7 @@ pub fn serve(paths: Paths, programs: str, sockets: Sockets, setup: wland.Setup, 
     defer std.sys.Net.close_quiet(move listener)
     defer std.sys.Fs.remove(paths.socket())?
     let desk = Desk {
-        paths: paths.clone(), programs: programs.clone(), sockets: sockets.clone(), wland: setup.clone()
+        paths: paths.clone(), programs: programs.clone(), sockets: sockets.clone()
         state: std.sync.Mutex.new<State>(State.new(next_start(state_dir)?)), lines: Lines.new(), compositors: Compositors.new()
         quit: std.sync.Atomic.new<bool>(false)
     }
@@ -70,7 +69,7 @@ pub fn serve(paths: Paths, programs: str, sockets: Sockets, setup: wland.Setup, 
 }
 
 priv fn host(desk: Desk) needs { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.tasks.Tasks } {
-    provide { std.sys.Unix.Live } { desk.compositors.host(desk.wland) }
+    provide { std.sys.Unix.Live } { desk.compositors.host(desk.paths) }
 }
 
 priv fn staff(left: u64, listener: std.os.Fd, desk: Desk, signals: std.sys.SignalWatcher, everything: std.tasks.CancelToken) needs { fds.Fds, std.Log, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Signals, std.sys.Stdio, std.tasks.Tasks } {
