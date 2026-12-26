@@ -2,12 +2,7 @@ namespace bloodbend
 
 @derive(Copy, cli.Command)
 pub struct Acting {
-    @cli.Command(help: """
-    Also show what the action changed on screen
-    Waits until the screen is still, for at most 3 seconds, and saves a PNG of each part that looks
-    different than before. Prints where each part is and the PNG's path. Open it to see the result.
-    """) show_changes: bool
-    @cli.Command(help: "Print JSON: { text, window, changes }") json: bool
+    @cli.Command(help: "Print JSON: { text, window }") json: bool
 }
 
 @derive(cli.Command)
@@ -16,17 +11,16 @@ PREFER EXECUTE when you need more than one step. It runs JavaScript in which the
 functions, so you act, wait and check in one call, and get back only what you return:
 
   bloodbend execute --file - <<'JS'
-  const before = await tools.window.read({ window: 12 });
   await tools.control.fill({ ref: "e1-8", text: "Zoe" });
   await tools.control.click({ ref: "e1-7" });
   await tools.window.wait_for_text({ window: 12, text: "Saved" });
-  return (await tools.window.read_changes({ since: before.id })).text;
+  return await tools.window.read({ window: 12, containing: "Saved" });
   JS
 
 HOW TO WORK
   1. Look: `window list`, then `window read`. It gives each control a ref, such as e1-7.
   2. Act: do the steps you're sure of, then wait for a text that proves they worked.
-  3. Check what changed before you decide the next steps. Never guess a ref or a position.
+  3. Look again before you decide the next steps. Never guess a ref or a position.
 
 BACKGROUND: window (except focus and close), control click, control fill and launch --background don't disturb
   the user. Prefer them. Only `window screenshot` replaces their clipboard.
@@ -47,8 +41,8 @@ pub enum Cmd {
     fails throws an Error, and one that nothing catches ends the program with exit code 1.
     Await every promise: a rejection that nothing awaits can go unnoticed. The returned value must have
     a JSON form, as for JSON.stringify: a BigInt, Map, Set, function or Promise is an error.
-    Variables don't outlive the program. Window ids, refs, and the ids of reads and screenshots do. Refs and
-    those ids end when the daemon restarts.
+    Variables don't outlive the program. Window ids and refs do. Refs end when the daemon
+    restarts.
     All programs share one mouse, keyboard and focus, so two that use them at once garble each other.
 
     It's plain JavaScript. There are no files, network, timers or imports, only `tools`:
@@ -57,12 +51,10 @@ pub enum Cmd {
       type Point = { x: number, y: number }
       type Window = { id: number, app_id: string, title: string, pid: number | null,
         workspace: number | null, focused: boolean, floating: boolean, visible: boolean }
-      type Change = { path: string, area: Rect }   // a PNG of a part that changed
-      type Done = { text: string, window: number | null, changes: Change[] | null }
+      type Done = { text: string, window: number | null }
 
       tools.window.list(): Promise<Window[]>
-      tools.window.read({ window: number, containing?: string, only_controls?: boolean }): Promise<{ id: string, text: string }>
-      tools.window.read_changes({ since: string }): Promise<{ id: string, text: string }>
+      tools.window.read({ window: number, containing?: string, only_controls?: boolean }): Promise<string>
       tools.window.wait_for_text({ window: number, text: string, timeout_ms?: number }): Promise<string>
       tools.window.wait_for_text_gone({ window: number, text: string, timeout_ms?: number }): Promise<string>
       tools.window.screenshot({ window: number, save_to?: string }): Promise<{ path: string, w: number, h: number }>
@@ -79,27 +71,25 @@ pub enum Cmd {
       tools.keyboard.type({ window: number, text: string, human_like?: boolean }): Promise<Done>
       tools.keyboard.insert({ window: number, text: string }): Promise<Done>
       tools.keyboard.press({ window: number, keys: string, human_like?: boolean }): Promise<Done>
-      tools.screen.screenshot({ region?: Rect, save_to?: string }): Promise<{ id: string | null, monitor: string, path: string, w: number, h: number }>
-      tools.screen.read_changes({ since: string }): Promise<{ id: string, changes: Change[] }>
+      tools.screen.screenshot({ region?: Rect, save_to?: string }): Promise<{ monitor: string, path: string, w: number, h: number }>
       tools.screen.wait_until_still({ timeout_ms?: number }): Promise<string>
       tools.launch({ command: string[], background?: boolean }): Promise<Done>   // window is the new one's id. Your directory, the desktop's environment
       tools.notify_user({ message: string }): Promise<string>
       tools.status(): Promise<{ pid: number, version: string, compositor: string, output: object, locked: boolean, stopped: boolean }>
 
-    Every tool that returns Done also takes `show_changes: true`, which fills in `changes`. It's
-    --show-changes on the command line. Each command's own --help says what it does.
+    Each command's own --help says what it does.
 
     Example:
       bloodbend execute --file - <<'JS'
       const { window } = await tools.launch({ command: ["gnome-calculator"] });
       await tools.window.wait_for_text({ window, text: "Undo" });
-      const { changes } = await tools.keyboard.type({ window, text: "6*7", show_changes: true });
+      await tools.keyboard.type({ window, text: "6*7" });
       await tools.keyboard.press({ window, keys: "Enter" });
       await tools.window.wait_for_text({ window, text: "42" });
       // Refs are in the text of a read.
-      const { text } = await tools.window.read({ window, containing: '"7"' });
-      await tools.control.click({ ref: text.match(/ref=(e[\\d-]+)/)[1] });
-      return { changes, result: (await tools.window.read({ window, containing: "text box" })).text };
+      const seven = await tools.window.read({ window, containing: '"7"' });
+      await tools.control.click({ ref: seven.match(/ref=(e[\\d-]+)/)[1] });
+      return await tools.window.read({ window, containing: "text box" });
       JS
     """)
     Execute {
@@ -157,14 +147,14 @@ pub enum Cmd {
 
     Prints the daemon's process id and version, the compositor, the focused monitor and its size, whether the
     screen is locked, and whether the user pressed stop. In both cases nothing can act or read a
-    window, but `window list`, `screen screenshot`, `screen read-changes` and `status` still work.
+    window, but `window list`, `screen screenshot` and `status` still work.
     """)
     Status { @cli.Command(help: "Print JSON: { pid, version, compositor, output, locked, stopped }") json: bool }
     @cli.Command(help: """
     For the user: stop every agent at once, until `resume`
 
-    Nothing can act or read a window. `window list`, `screen screenshot`, `screen read-changes` and
-    `status` still work.
+    Nothing can act or read a window. `window list`, `screen screenshot` and `status`
+    still work.
     """)
     Stop
     @cli.Command(help: "For the user, never for agents: let agents act again after `stop`")
@@ -205,13 +195,12 @@ pub enum WindowCmd {
     @cli.Command(help: """
     Read a window as text, with a ref for each control
 
-    The cheapest way to look. Works in the background. Prints the read's id, and then a tree:
-      id: r1-1
+    The cheapest way to look. Works in the background. Prints a tree:
       - button "Save" [ref=e1-7]
       - entry "Name" [ref=e1-8] text="Zoe" (focused)
 
-    A long name or text is cut, and says so: "Dear…" [cut, 1500 characters]. --containing and
-    `read-changes` still see all of it. `bloodbend control read --ref REF` prints all of it.
+    A long name or text is cut, and says so: "Dear…" [cut, 1500 characters]. --containing
+    still sees all of it. `bloodbend control read --ref REF` prints all of it.
 
     A ref works for as long as the app keeps its control, also while a read doesn't show it. A web
     page that takes an element away and brings it back gives it a new ref.
@@ -226,20 +215,7 @@ pub enum WindowCmd {
         @cli.Command(help: "The window's id, from `bloodbend window list`", value_name: "ID") window: u64
         @cli.Command(help: "Print only lines whose role, name, text or state contains this, in any case", value_name: "TEXT") containing: Option<str>
         @cli.Command(help: "Print only controls you can click or fill") only_controls: bool
-        @cli.Command(help: "Print JSON: { id, text }") json: bool
-    }
-    @cli.Command(help: """
-    Read only what changed in a window since an earlier read
-
-    Prints this read's own id, then lines that came (+) and went (-). It compares the whole window, even
-    if the earlier read printed only some of it. The last 50 reads are kept.
-
-    Example:
-      bloodbend window read-changes --since r1-1
-    """)
-    ReadChanges {
-        @cli.Command(help: "The id that the earlier read printed, such as r1-1", value_name: "READ") since: str
-        @cli.Command(help: "Print JSON: { id, text }") json: bool
+        @cli.Command(help: "Print JSON: { text }") json: bool
     }
     @cli.Command(help: """
     Wait until a window shows a text
@@ -398,7 +374,7 @@ pub enum MouseCmd {
     Opens tooltips and hover menus. The window on top at that point gets it.
 
     Example:
-      bloodbend mouse move --window 12 --x 400 --y 220 --show-changes
+      bloodbend mouse move --window 12 --x 400 --y 220
     """)
     Move {
         @cli.Command(help: "The window you mean. Fails if it doesn't have the focus", value_name: "ID") window: u64
@@ -514,29 +490,16 @@ pub enum ScreenCmd {
     @cli.Command(help: """
     Save a picture of the monitor that has the focus
 
-    Prints the screenshot's id, the monitor's name, and the PNG's path and size. Open the file to see it.
+    Prints the monitor's name, and the PNG's path and size. Open the file to see it.
 
     Examples:
       bloodbend screen screenshot
       bloodbend screen screenshot --region 0,0,400,300 --save-to /tmp/corner.png
     """)
     Screenshot {
-        @cli.Command(help: "Only this part of the monitor, in pixels. It gets no id, so `read-changes` can't compare with it", value_name: "X,Y,W,H") r#region: Option<Area>
+        @cli.Command(help: "Only this part of the monitor, in pixels", value_name: "X,Y,W,H") r#region: Option<Area>
         @cli.Command(help: "Where to save it. By default a new file, of which the last 20 are kept", value_name: "PATH") save_to: Option<str>
-        @cli.Command(help: "Print JSON: { id, monitor, path, w, h }") json: bool
-    }
-    @cli.Command(help: """
-    Save pictures of only what changed since an earlier screenshot
-
-    Prints its own id, which works as a later --since, and a small PNG for each part that changed. The
-    last 5 are kept.
-
-    Example:
-      bloodbend screen read-changes --since s1-1
-    """)
-    ReadChanges {
-        @cli.Command(help: "The id that the earlier screenshot printed, such as s1-1", value_name: "SCREENSHOT") since: str
-        @cli.Command(help: "Print JSON: { id, changes: [{ path, area: { x, y, w, h } }] }") json: bool
+        @cli.Command(help: "Print JSON: { monitor, path, w, h }") json: bool
     }
     @cli.Command(help: """
     Wait until the focused monitor stops changing, such as after an animation

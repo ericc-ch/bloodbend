@@ -12,9 +12,9 @@ pub fn next_start(state_dir: str) -> i64 needs { std.sys.Fs } fails { desktop.Er
     last + 1
 }
 
-pub fn check_start(id: str, start: i64, again: str) fails { desktop.Error } {
+pub fn check_start(id: str, start: i64) fails { desktop.Error } {
     let parts = id.split("-")
     if parts.len() != 2 || parts[0].is_empty() { return }
     let given = std.num.parse_i64(parts[0][1..parts[0].len()]) ?? return
-    if given != start { fail .Refused("the daemon restarted since it gave $id; $again") }
+    if given != start { fail .Refused("the daemon restarted since it gave $id; read the window again") }
 }

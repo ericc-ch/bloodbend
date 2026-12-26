@@ -3,26 +3,15 @@ namespace bloodbend
 const PRESS_MS: i64 = 300
 const MOVING_MS: u64 = 1000
 const MAY_MOVE: str = "; the screen is still changing, so it may still be moving: look before you use the mouse"
-const NOT_SHOWN: str = "; that is done, but what it changed can't be shown: "
 
-pub fn act(step: Step, show_changes: bool, paths: Paths, state: std.sync.Mutex<State>) -> Done needs { desktop.Screen, desktop.Tree, desktop.Windows, guard.Hands, std.Log, std.sys.Clock, std.sys.Fs, std.tasks.Tasks } fails { desktop.Error, image.Error } {
-    let before: Option<Seen> = if show_changes { .Some(look_at_screen()?) } else { .None }
+pub fn act(step: Step, paths: Paths, state: std.sync.Mutex<State>) -> Done needs { desktop.Screen, desktop.Tree, desktop.Windows, guard.Hands, std.Log, std.sys.Clock, std.sys.Fs, std.tasks.Tasks } fails { desktop.Error } {
     let what = state.with({ mut s => step.describe(s.outlines) })
     let done = perform(step, paths, state) catch { e => {
         std.Log.warn("failed", [.Str("action", what), .Str("why", e.message())])
         fail e
     } }
     std.Log.info("done", [.Str("action", what)])
-    if before is .Some(b) { add_changes(mut done, b, paths) }
     done
-}
-
-priv fn add_changes(mut done: Done, before: Seen, paths: Paths) needs { desktop.Screen, desktop.Windows, std.sys.Clock, std.sys.Fs, std.tasks.Tasks } {
-    try { done.changes = .Some(see_changes(before, paths)?) } catch {
-        std.sys.IoError { path, kind } => done.text.push("${NOT_SHOWN}$path: $kind")
-        image.Error.Malformed | image.Error.Unsupported | image.Error.PixelLimit { .. } => done.text.push("${NOT_SHOWN}the picture can't be encoded")
-        e => done.text.push("$NOT_SHOWN${e.message()}")
-    }
 }
 
 pub fn Step.describe(s: Step, known: Outlines) -> str {
@@ -88,7 +77,7 @@ priv fn perform(step: Step, paths: Paths, state: std.sync.Mutex<State>) -> Done 
         .ScrollMouse { window, x, y, down, right, human_like } => { left_at(state, guard.Hands.scroll(window, desktop.Point { x, y }, down, right, pace(state, human_like))?); "scrolled" }
         .DragMouse { window, from, to, human_like } => { left_at(state, guard.Hands.drag(window, from, to, pace(state, human_like))?); "dragged to ${to.x},${to.y}" }
     }
-    Done { text, window: opened, changes: .None }
+    Done { text, window: opened }
 }
 
 priv fn pace(state: std.sync.Mutex<State>, human_like: bool) -> desktop.Pace {

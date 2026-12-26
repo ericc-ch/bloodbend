@@ -1,17 +1,13 @@
 namespace bloodbend
 
 const SHOWN_CHARS: u64 = 200
-const KEPT_READS: u64 = 50
 const KEPT_REFS: u64 = 20_000
 
 pub struct Ref { pub id: str, pub window: u64, pub handle: desktop.Handle, pub role: str, pub name: str }
 
-pub struct Outline { pub id: str, pub window: u64, pub whole: str, pub shown: Vec<str>, pub picked: str }
-
 @derive(Copy)
 priv enum Quote {
     Shown
-    Whole
     Plain
 }
 
@@ -19,33 +15,24 @@ pub struct Outlines {
     priv start: i64
     priv given: u64 = 0
     priv refs: Vec<Ref> = []
-    priv reads: u64 = 0
-    priv kept: Vec<Outline> = []
 }
 
 pub fn Outlines.new(start: i64) -> Outlines { Outlines { start } }
 
 pub fn Outlines.find(o: Outlines, id: str) -> Ref fails { desktop.Error } {
-    check_start(id, o.start, "read the window again")?
+    check_start(id, o.start)?
     o.refs.find({ r => r.id == id }) ?? fail .Refused("there is no control $id; read the window again")
-}
-
-pub fn Outlines.earlier(o: Outlines, id: str) -> Outline fails { desktop.Error } {
-    check_start(id, o.start, "read the window again")?
-    o.kept.find({ r => r.id == id }) ?? fail .Refused("there is no read $id to compare with; only the last $KEPT_READS are kept, so read the window again")
 }
 
 pub fn Outlines.describe(o: Outlines, id: str) -> str {
     if o.refs.find({ r => r.id == id }) is .Some(r) { "$id (${r.role} ${quoted(r.name, .Shown)})" } else { id.clone() }
 }
 
-pub fn Outlines.write(mut o: Outlines, window: u64, nodes: Vec<desktop.Node>, containing: str, only_controls: bool) -> Outline {
+pub fn Outlines.write(mut o: Outlines, window: u64, nodes: Vec<desktop.Node>, containing: str, only_controls: bool) -> str {
     let known: Map<str, u64> = Map.new()
     for i in 0..o.refs.len() { known.insert(key_of(o.refs[i].window, o.refs[i].handle), i) }
     let listed: Vec<bool> = o.refs.map { _ => false }
     let fresh: Vec<Ref> = []
-    let whole = ""
-    let shown: Vec<str> = []
     let picked = ""
     let wanted = std.text.lower(containing)
     for i in 0..nodes.len() {
@@ -63,21 +50,14 @@ pub fn Outlines.write(mut o: Outlines, window: u64, nodes: Vec<desktop.Node>, co
             }
             fresh.push(Ref { id: id.clone(), window, handle: n.handle.clone(), role: n.role.clone(), name: n.name.clone() })
         }
-        whole.push("${write_line(n, id, .Whole)}\n")
-        let line = write_line(n, id, .Shown)
-        if n.is_notice() || (!only_controls || n.control) && std.text.lower(write_line(n, "", .Plain)).contains(wanted) { picked.push("$line\n") }
-        shown.push(line)
+        if n.is_notice() || (!only_controls || n.control) && std.text.lower(write_line(n, "", .Plain)).contains(wanted) { picked.push("${write_line(n, id, .Shown)}\n") }
     }
     let kept: Vec<Ref> = []
     for i in 0..o.refs.len() { if !listed[i] { kept.push(o.refs[i].clone()) } }
     for r in fresh { kept.push(r.clone()) }
     if kept.len() > KEPT_REFS { kept.drop_front(kept.len() - KEPT_REFS) }
     o.refs = move kept
-    o.reads += 1
-    let read = Outline { id: "r${o.start}-${o.reads}", window, whole, shown, picked }
-    if o.kept.len() == KEPT_READS { o.kept.drop_front(1) }
-    o.kept.push(read.clone())
-    read
+    picked
 }
 
 priv fn key_of(window: u64, h: desktop.Handle) -> str { "$window ${h.bus} ${h.path}" }
@@ -87,7 +67,6 @@ priv fn is_cut(text: str) -> bool { text.char_count() > SHOWN_CHARS }
 priv fn quoted(text: str, how: Quote) -> str {
     match how {
         .Plain => "\"$text\""
-        .Whole => std.json.encode(text)
         .Shown => {
             if !is_cut(text) { return std.json.encode(text) }
             let end: u64 = 0
@@ -108,14 +87,4 @@ priv fn write_line(n: desktop.Node, id: str, how: Quote) -> str {
     if !n.text.is_empty() && n.text != n.name { line.push(" text=${quoted(n.text, how)}") }
     if !n.states.is_empty() { line.push(" (${std.text.join(n.states, ", ")})") }
     line
-}
-
-pub fn changed_lines(before: Outline, after: Outline) -> str {
-    let out = ""
-    for e in diff.diff_lines(std.bytes.of_str(before.whole), std.bytes.of_str(after.whole)) {
-        if e.op is .Equal { continue }
-        for i in e.a_start..e.a_start + e.a_len { out.push("-${before.shown[i]}\n") }
-        for i in e.b_start..e.b_start + e.b_len { out.push("+${after.shown[i]}\n") }
-    }
-    out
 }

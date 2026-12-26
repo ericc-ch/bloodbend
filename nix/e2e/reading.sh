@@ -7,9 +7,7 @@ has "filtering by a backslash" "text box" b window read --window "$dialog" --con
 entry=$(ref "$dialog" NEEDLE)
 has "all of a control's text" "$long" b control read --ref "$entry"
 has "all of a control's text in a program" "true" b execute --code "return (await tools.control.read({ ref: '$entry' })).text.endsWith('x')"
-before=$(b window read --window "$dialog" | sed -n 's/^id: //p')
 does control fill --ref "$entry" --text "${long/NEEDLE/CHANGE}"
-has "a change past the cut" "+" b window read-changes --since "$before"
 has "a text in JSON has no line break" ' ms"}' b window wait-for-text --window "$dialog" --text CHANGE --json
 
 does window focus --window "$calc"
@@ -20,4 +18,3 @@ does keyboard press --window "$calc" --keys Escape
 does window wait-for-text-gone --window "$calc" --text "Result Format"
 does window read --window "$calc"
 has "a ref outlives a read that doesn't show its control" "still exists, but" sh -c "bloodbend control read --ref $item 2>&1 || true"
-look=$(b window read --window "$calc" | sed -n 's/^id: //p')

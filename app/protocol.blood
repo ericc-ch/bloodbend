@@ -6,15 +6,13 @@ pub enum Request {
     Status {}
     ListWindows {}
     ReadWindow { window: u64, containing: Option<str>, only_controls: bool = false }
-    ReadWindowChanges { since: str }
     ReadControl { r#ref: str }
     Screenshot { save_to: Option<str>, r#region: Option<desktop.Rect> }
     ScreenshotWindow { window: u64, save_to: Option<str> }
-    ReadScreenChanges { since: str }
     WaitForText { window: u64, text: str, timeout_ms: u64 = 10000 }
     WaitForTextGone { window: u64, text: str, timeout_ms: u64 = 10000 }
     WaitUntilStill { timeout_ms: u64 = 10000 }
-    Act { step: Step, show_changes: bool }
+    Act { step: Step }
     NotifyUser { message: str }
     StopDaemon {}
 }
@@ -49,7 +47,6 @@ pub struct Status {
 
 @derive(Eq, Show, std.Json)
 pub struct Shot {
-    pub id: Option<str>
     pub monitor: str
     pub path: str
     pub w: u32
@@ -64,12 +61,6 @@ pub struct Picture {
 }
 
 @derive(Eq, Show, std.Json)
-pub struct Read {
-    pub id: str
-    pub text: str
-}
-
-@derive(Eq, Show, std.Json)
 pub struct Control {
     pub r#ref: str
     pub role: str
@@ -79,31 +70,19 @@ pub struct Control {
 }
 
 @derive(Eq, Show, std.Json)
-pub struct ScreenChanges {
-    pub id: str
-    pub changes: Vec<Change>
-}
-
-@derive(Eq, Show, std.Json)
-pub struct Change { pub path: str, pub area: desktop.Rect }
-
-@derive(Eq, Show, std.Json)
 pub struct Done {
     pub text: str
     pub window: Option<u64>
-    pub changes: Option<Vec<Change>>
 }
 
 @derive(Eq, Show, std.Json)
 pub enum Response {
     Status(Status)
     Windows(Vec<desktop.Window>)
-    Read(Read)
-    WindowChanges(Read)
+    Read(str)
     Control(Control)
     Screenshot(Shot)
     WindowScreenshot(Picture)
-    ScreenChanges(ScreenChanges)
     Text(str)
     Done(Done)
     Failed(str)

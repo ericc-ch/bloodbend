@@ -3,15 +3,11 @@ await tools.window.focus({ window: $calc });
 const typed = await tools.keyboard.type({ window: $calc, text: "6*7" });
 await tools.keyboard.press({ window: $calc, keys: "Enter" });
 await tools.window.wait_for_text({ window: $calc, text: "42" });
-return [typed.text, (await tools.window.read({ window: $calc, containing: "text box" })).text.includes('text="42"')];
+return [typed.text, (await tools.window.read({ window: $calc, containing: "text box" })).includes('text="42"')];
 X
 does control click --ref "$(ref "$calc" '"9"')"
 has "pressing by ref" 'text="9"' b window read --window "$calc" --containing "text box"
-look=$(b window read --window "$calc" | sed -n 's/^id: //p')
-has "a window that didn't change" "nothing changed" b window read-changes --since "$look"
 does keyboard press --window "$calc" --keys Escape
-has "what changed in a window" '+' b window read-changes --since "$look"
-no "changes since a read that never was" "no read r999" b window read-changes --since r999
 does keyboard press --window "$calc" --keys Escape
 
 does screen wait-until-still
@@ -30,12 +26,5 @@ for scale in 1.5 2 1; do
 done
 [ "$(find "$work/run/bloodbend/shots" -name '*.png' | wc -l)" = 20 ] || fail "only the newest pictures stay" ""
 has "a screenshot names its monitor" "monitor: " b screen screenshot
-shot=$(b screen screenshot | sed -n 's/^id: //p')
-has "nothing changed on screen" "nothing changed on screen" b screen read-changes --since "$shot"
-no "changes since a screenshot that never was" "no screenshot s999" b screen read-changes --since s999
-has "seeing what an action changed" "changed at" b keyboard type --window "$calc" --text 123 --show-changes
-chmod 500 "$work/run/bloodbend/shots"
-has "an action that was done is not a failure when its picture fails" "that is done, but what it changed can't be shown" b keyboard type --window "$calc" --text 4 --show-changes
-chmod 700 "$work/run/bloodbend/shots"
 
 if grep -q '6\*7' "$XDG_STATE_HOME/bloodbend/actions.jsonl"; then fail "the log must never hold what a program typed" ""; fi

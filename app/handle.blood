@@ -1,12 +1,11 @@
 namespace bloodbend
 
 pub struct State {
-    pub gallery: Gallery
     pub outlines: Outlines
     pub mouse_at: Option<desktop.Point>
 }
 
-pub fn State.new(start: i64) -> State { State { gallery: Gallery.new(start), outlines: Outlines.new(start), mouse_at: .None } }
+pub fn State.new(start: i64) -> State { State { outlines: Outlines.new(start), mouse_at: .None } }
 
 pub fn handle(request: Request, paths: Paths, desk: Desk, conn: std.os.Fd, stopped_before: str) -> Response needs { desktop.Screen, desktop.Session, desktop.Tree, desktop.Windows, guard.Gate, guard.Hands, std.Log, std.sys.Clock, std.sys.Fs, std.sys.Poll, std.sys.Process, std.tasks.Tasks } {
     try { answer_to(request, paths, desk, conn, stopped_before)? } catch {
@@ -28,25 +27,23 @@ priv fn answer_to(request: Request, paths: Paths, desk: Desk, conn: std.os.Fd, s
         })
         .ListWindows {} => .Windows(desktop.Windows.list()?)
         .ReadWindow { window, containing, only_controls } => .Read(read_window(window, containing, only_controls, desk.state)?)
-        .ReadWindowChanges { since } => .WindowChanges(read_window_changes(since, desk.state)?)
         .ReadControl { r#ref } => .Control(read_control(r#ref, desk.state)?)
-        .Screenshot { save_to, r#region } => .Screenshot(screenshot(save_to, r#region, paths, desk.state)?)
+        .Screenshot { save_to, r#region } => .Screenshot(screenshot(save_to, r#region, paths)?)
         .ScreenshotWindow { window, save_to } => {
             let turn = desk.camera.join()
             defer desk.camera.leave(turn)
             desk.camera.wait(turn)?
             .WindowScreenshot(screenshot_window(window, save_to, paths)?)
         }
-        .ReadScreenChanges { since } => .ScreenChanges(read_screen_changes(since, paths, desk.state)?)
         .WaitForText { window, text, timeout_ms } => .Text(wait_for_text(window, text, true, timeout_ms)?)
         .WaitForTextGone { window, text, timeout_ms } => .Text(wait_for_text(window, text, false, timeout_ms)?)
         .WaitUntilStill { timeout_ms } => .Text(wait_until_still(timeout_ms)?)
-        .Act { step, show_changes } => {
+        .Act { step } => {
             let turn = desk.actions.join()
             defer desk.actions.leave(turn)
             desk.actions.wait(turn)?
             still_wanted(conn, paths, stopped_before)?
-            .Done(act(step, show_changes, paths, desk.state)?)
+            .Done(act(step, paths, desk.state)?)
         }
         .NotifyUser { message } => {
             desktop.Session.notify("Your agent needs you", message)?

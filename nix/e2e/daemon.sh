@@ -12,8 +12,6 @@ does window list
 does daemon stop
 has "a restart with the same state folder" "running in the background" env BLOODBEND_DESKTOP="$work/run" bloodbend daemon start --background
 no "a ref from before a restart" "the daemon restarted since it gave $cancel; read the window again" b control click --ref "$cancel"
-no "a read from before a restart" "the daemon restarted since it gave $look; read the window again" b window read-changes --since "$look"
-no "a screenshot from before a restart" "the daemon restarted since it gave $shot; take a new screenshot" b screen read-changes --since "$shot"
 
 for signal in TERM INT HUP; do
   [ $signal = TERM ] || does daemon start --background

@@ -1,6 +1,6 @@
 namespace bloodbend
 
-const VERSION: str = "0.0.1"
+const VERSION: str = "0.0.2"
 const COMMIT: str = "unknown"
 
 pub fn build() -> str { "$VERSION+$COMMIT" }
@@ -69,7 +69,7 @@ priv fn send(request: Request, json: bool) -> u8 needs { std.sys.Env, std.sys.Ne
 }
 
 priv fn send_step(step: Step, a: Acting) -> u8 needs { std.sys.Env, std.sys.Net, std.sys.Stdio, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, std.sys.IoError } {
-    send(.Act { step: step.clone(), show_changes: a.show_changes }, a.json)?
+    send(.Act { step: step.clone() }, a.json)?
 }
 
 priv fn read_program(file: str) -> str needs { std.sys.Fs } fails { desktop.Error, std.sys.IoError } {
@@ -121,7 +121,6 @@ priv fn window(cmd: WindowCmd) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Ne
     match cmd {
         .List { json } => send(.ListWindows {}, json)?
         .Read { window, containing, only_controls, json } => send(.ReadWindow { window, containing: containing.clone(), only_controls }, json)?
-        .ReadChanges { since, json } => send(.ReadWindowChanges { since: since.clone() }, json)?
         .WaitForText { window, text, timeout_ms, json } => send(.WaitForText { window, text: text.clone(), timeout_ms }, json)?
         .WaitForTextGone { window, text, timeout_ms, json } => send(.WaitForTextGone { window, text: text.clone(), timeout_ms }, json)?
         .Screenshot { window, save_to, json } => {
@@ -158,7 +157,6 @@ priv fn screen(cmd: ScreenCmd) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Ne
             let area: Option<desktop.Rect> = if r#region is .Some(r) { .Some(r.rect) } else { .None }
             send(.Screenshot { save_to: path, r#region: area }, json)?
         }
-        .ReadChanges { since, json } => send(.ReadScreenChanges { since: since.clone() }, json)?
         .WaitUntilStill { timeout_ms, json } => send(.WaitUntilStill { timeout_ms }, json)?
     }
 }
