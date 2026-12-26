@@ -114,7 +114,7 @@ pub enum Cmd {
     @cli.Command(help: """
     Start a program and wait for its window
 
-    Prints the new window's id. The window opens in front of the user, unless you add --background.
+    Prints the new window's id. The window opens in front of the user with the focus, unless you add --background.
     Fails when no window opens in 10 seconds, or when the app was already running, and then lists the
     windows that did open.
 

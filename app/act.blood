@@ -38,8 +38,11 @@ priv fn perform(step: Step, paths: Paths, state: State) -> Done needs { desktop.
         .Launch { command, background } => {
             let Launched { window: w, had_focus } = launch(command, paths)?
             opened = .Some(w.id)
-            if background { guard.Hands.hide(w.id, had_focus)? }
-            "opened window ${w.id} (${w.app_id})${if background { " in the background" } else { "" }}"
+            let placed = if background {
+                guard.Hands.hide(w.id, had_focus)?
+                " in the background"
+            } else { bring_forward(w) }
+            "opened window ${w.id} (${w.app_id})$placed"
         }
         .CloseWindow { window } => { guard.Hands.close(window)?; "asked window $window to close" }
         .ClickControl { r#ref } => {

@@ -102,6 +102,11 @@ does window wait-for-text --window "$page" --text hovered
 does mouse click --window "$page" --x 1000 --y 600 --holding ctrl
 does window wait-for-text --window "$page" --text "ctrl was held"
 no "a key that can't be held" "'x' can't be held" b mouse click --window "$page" --x 1000 --y 600 --holding x
+does keyboard press --window "$page" --keys F11
+does screen wait-until-still
+over=$(opened wev)
+has "a new window has the focus, even over a full-screen one" "$over wev" sh -c "bloodbend window list | grep focused"
+does window close --window "$over"
 does window close --window "$page"
 
 dialog=$(opened zenity --entry --title=Ask --text="Your name")

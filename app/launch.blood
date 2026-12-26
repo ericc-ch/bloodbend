@@ -36,6 +36,12 @@ priv fn launch(command: Vec<str>, paths: Paths) -> Launched needs { desktop.Wind
     fail .Refused("started ${command[0]}, but can't tell which window it opened, probably because the app was already running. New windows: $list")
 }
 
+priv fn bring_forward(window: desktop.Window) -> str needs { guard.Hands } {
+    if window.focused { return "" }
+    guard.Hands.focus(window.id) catch { e => return ", but it doesn't have the focus: ${e.message()}" }
+    ""
+}
+
 priv fn focused_in(windows: Vec<desktop.Window>) -> Option<u64> {
     for w in windows { if w.focused { return .Some(w.id) } }
     .None
