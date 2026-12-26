@@ -56,7 +56,8 @@ pub fn read_screen_changes(since: str, paths: Paths, mut state: State) -> Screen
 }
 
 priv fn check_area(a: desktop.Rect, output: desktop.Output) fails { desktop.Error } {
-    let inside = a.x >= 0 && a.y >= 0 && a.w > 0 && a.h > 0
+    if a.w < 1 || a.h < 1 { fail .Invalid("region ${a.x},${a.y},${a.w},${a.h}: the width and height must be at least 1") }
+    let inside = a.x >= 0 && a.y >= 0
         && a.x < output.w && a.y < output.h && a.w <= output.w - a.x && a.h <= output.h - a.y
     if !inside { fail .Invalid("region ${a.x},${a.y},${a.w},${a.h} is outside ${output.name} (${output.w}x${output.h})") }
 }

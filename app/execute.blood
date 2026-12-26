@@ -35,7 +35,7 @@ priv fn find_tool(name: str) -> Option<Tool> {
 const MAX_SAFE: f64 = 9007199254740991.0
 const CALL: str = "__call_tool"
 
-priv fn request_for(tool: Tool, input: str, show_changes: bool) -> Request needs { std.sys.Fs } fails { std.json.Bad, std.sys.IoError } {
+priv fn request_for(tool: Tool, input: str, show_changes: bool) -> Request needs { std.sys.Fs } fails { desktop.Error, std.json.Bad, std.sys.IoError } {
     let here = if tool.request == "launch" { ",\"directory\":${std.json.encode(std.path.resolve(".")?)}" } else { "" }
     let named = "{\"do\":\"${tool.request}\"$here${if input == "{}" { "}" } else { ",${input[1..input.len()]}" }}"
     if tool.acts { return .Act { step: std.json.decode<Step>(named)?, show_changes } }
@@ -50,12 +50,14 @@ priv layer Tools(socket_root: str): ps.Host needs { std.sys.Fs, std.sys.Net, std
     fn call(_name: str, args: Vec<ps.Value>) -> ps.Return {
         let name = if args.len() > 0 { args[0].text() ?? "" } else { "" }
         let tool = find_tool(name) ?? return refuse("there is no tools.$name")
-        let (show_changes, input) = if args.len() > 1 { split_input(args[1]) } else { (Option<bool>.None, "{}") }
+        let Input { show_changes, wrong_show_changes, json: input } = if args.len() > 1 { split_input(args[1]) } else { Input { show_changes: .None, wrong_show_changes: false, json: "{}" } }
         if !input.starts_with("{") { return refuse(bad_input(name, input, "expected one object")) }
+        if wrong_show_changes { return refuse(bad_input(name, input, "show_changes: expected true or false")) }
         if show_changes.is_some() && !tool.acts { return refuse(bad_input(name, input, "it changes nothing, so it takes no show_changes")) }
         let request = request_for(tool, input, show_changes ?? false) catch {
-            std.json.Bad { field, expected, .. } => return refuse(bad_input(name, input, "${if field is .Some(f) { "$f: " } else { "" }}expected $expected"))
+            std.json.Bad { field, expected, .. } => return refuse(bad_input(name, input, wrong_field(field, expected)))
             std.sys.IoError { path, kind } => return refuse("$path: $kind")
+            e => return refuse(e.message())
         }
         let response = ask(request, Paths { root: socket_root.clone() })
         match response {
@@ -77,14 +79,27 @@ priv layer Tools(socket_root: str): ps.Host needs { std.sys.Fs, std.sys.Net, std
     fn derive(_d: ps.Derivation) -> ps.Derived { .Allow }
 }
 
-priv fn split_input(input: ps.Value) -> (Option<bool>, str) {
-    let .Object { keys, values } = input else { return (.None, to_json(input)) }
+priv struct Input { show_changes: Option<bool>, wrong_show_changes: bool, json: str }
+
+priv fn split_input(input: ps.Value) -> Input {
+    let .Object { keys, values } = input else { return Input { show_changes: .None, wrong_show_changes: false, json: to_json(input) } }
     let rest: (Vec<str>, Vec<ps.Value>) = ([], [])
     let show: Option<bool> = .None
+    let wrong = false
     for i in 0..keys.len() {
-        if keys[i] == "show_changes" && values[i] is .Bool { value } { show = .Some(value) } else { rest.0.push(keys[i].clone()); rest.1.push(values[i].clone()) }
+        if keys[i] != "show_changes" { rest.0.push(keys[i].clone()); rest.1.push(values[i].clone()); continue }
+        match values[i] {
+            .Bool { value } => show = .Some(value)
+            .Undefined => {}
+            _ => wrong = true
+        }
     }
-    (show, to_json(.Object { keys: rest.0, values: rest.1 }))
+    Input { show_changes: show, wrong_show_changes: wrong, json: to_json(.Object { keys: rest.0, values: rest.1 }) }
+}
+
+priv fn wrong_field(field: Option<str>, expected: str) -> str {
+    let name = field ?? return "expected $expected"
+    if expected == "a known field" { "there is no field $name" } else { "$name: expected $expected" }
 }
 
 priv fn bad_input(tool: str, input: str, why: str) -> str {

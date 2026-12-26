@@ -18,6 +18,10 @@ does keyboard press --window "$calc" --keys Escape
 
 does screen wait-until-still
 no "a region outside the screen" "is outside" b screen screenshot --region 1,1,99999,5
+no "an empty region" "width and height must be at least 1" b screen screenshot --region 0,0,0,5
+no "nowhere to save" "the path to save to is empty" b screen screenshot --save-to ''
+no "a usage failure as JSON" '{"error":"error: invalid value' b screen screenshot --region bad --json
+no "a failure before anything is sent, as JSON" '{"error":"execute takes either --code or --file"}' b execute --json
 no "a region that isn't one" "expected four whole numbers" b screen screenshot --region 1,1,x,5
 has "a region" "shot.png 90x30" b screen screenshot --region 10,20,90,30 --save-to "$work/shot.png"
 for _ in $(seq 25); do does screen screenshot --region 0,0,5,5; done

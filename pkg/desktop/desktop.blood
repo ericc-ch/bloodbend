@@ -1,6 +1,7 @@
 namespace desktop
 
 @derive(Copy, Eq, Show, std.Json)
+@std.Json(deny_unknown_fields)
 pub struct Rect { pub x: i32, pub y: i32, pub w: i32, pub h: i32 }
 
 @derive(Eq, Show, std.Json)
