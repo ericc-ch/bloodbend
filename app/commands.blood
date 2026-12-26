@@ -49,6 +49,7 @@ pub enum Cmd {
     Await every promise: a rejection that nothing awaits can go unnoticed. The returned value must have
     a JSON form, as for JSON.stringify: a BigInt, Map, Set, function or Promise is an error.
     Variables don't outlive the program. Window ids, refs, and the ids of reads and screenshots do.
+    All programs share one mouse, keyboard and focus, so two that use them at once garble each other.
 
     It's plain JavaScript. There are no files, network, timers or imports, only `tools`:
 
@@ -309,6 +310,8 @@ pub enum ControlCmd {
     Click a control in the background
 
     A plain left click. For another button, a double click or ctrl+click, use `bloodbend mouse click`.
+    It takes a position, which no command gives for a ref: read it off a `screen screenshot`.
+    For a context menu in Chromium, `control focus` the control, then `keyboard press --keys Menu`.
 
     Example:
       bloodbend control click --ref e7
@@ -334,7 +337,8 @@ pub enum ControlCmd {
     @cli.Command(help: """
     Move the keyboard to a control, so that `keyboard type` goes there
 
-    Its window must have the focus. It doesn't click or select anything.
+    Its window must have the focus. It doesn't click or select anything. GTK 4 apps don't allow it:
+    there, move with `keyboard press --keys Tab`, or use `mouse click`.
 
     Example:
       bloodbend control focus --ref e8
