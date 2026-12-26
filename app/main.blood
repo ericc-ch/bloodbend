@@ -3,25 +3,41 @@ namespace bloodbend
 const VERSION: str = "0.8.0"
 const SYSTEM_BUS: str = "/run/dbus/system_bus_socket"
 
-priv fn numbers(text: str, count: u64, wanted: str) -> Vec<i32> fails { desktop.Error } {
+priv fn coordinates(count: u64, texts: Vec<str>, expected: str) -> [i32; 4] fails { cli.ValueError } {
+    let text = std.text.join(texts, " ")
+    let bad = cli.ValueError { text: text.clone(), expected: expected.clone() }
     let parts = text.split(",")
-    if parts.len() != count { fail .Invalid(wanted.clone()) }
-    let n: Vec<i32> = []
-    for part in parts {
-        let v = std.num.parse_i64(part.trim()) ?? fail .Invalid("$wanted: '$part' is not a number")
-        if v < 0 || v > std.i32.MAX.to_i64() { fail .Invalid("$wanted: $part is out of range") }
-        n.push(v.to_i32())
+    if parts.len() != count { fail bad.clone() }
+    let out: [i32; 4] = [0; 4]
+    for i in 0..parts.len() {
+        let v = std.num.parse_i64(parts[i].trim()) catch { std.Overflow { .. } | std.Malformed { .. } => fail bad.clone() }
+        if v < 0 || v > std.i32.MAX.to_i64() { fail bad.clone() }
+        out[i] = v.to_i32()
     }
-    n
+    out
 }
 
-pub fn parse_region(text: str) -> desktop.Rect fails { desktop.Error } {
-    let n = numbers(text, 4, "--region takes X,Y,W,H")?
-    desktop.Rect { x: n[0], y: n[1], w: n[2], h: n[3] }
+@derive(Copy)
+pub struct Position { pub point: desktop.Point }
+@derive(Copy)
+pub struct Area { pub rect: desktop.Rect }
+
+impl cli.Value for Position {
+    fn kind() -> cli.Kind { cli.Kind.One }
+    fn read(move texts: Vec<str>) -> Self fails { cli.ValueError } {
+        let n = coordinates(2, texts, "two whole numbers, such as 400,220")?
+        Position { point: desktop.Point { x: n[0], y: n[1] } }
+    }
+    fn choices() -> Vec<str> { [] }
 }
 
-priv fn parse_button(text: str) -> desktop.Button fails { desktop.Error } {
-    match text { "left" => .Left, "right" => .Right, "middle" => .Middle, _ => fail .Invalid("--button is left, right or middle") }
+impl cli.Value for Area {
+    fn kind() -> cli.Kind { cli.Kind.One }
+    fn read(move texts: Vec<str>) -> Self fails { cli.ValueError } {
+        let n = coordinates(4, texts, "four whole numbers, such as 0,0,400,300")?
+        Area { rect: desktop.Rect { x: n[0], y: n[1], w: n[2], h: n[3] } }
+    }
+    fn choices() -> Vec<str> { [] }
 }
 
 priv fn absolute(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } { std.path.join(std.path.resolve(".")?, path) }
@@ -53,9 +69,8 @@ priv fn report(ran: Ran, json: bool) -> u8 needs { std.sys.Stdio } fails { std.s
 }
 
 priv fn action_log_path() -> str needs { std.sys.Env } fails { desktop.Error } {
-    if std.sys.Env.var("XDG_STATE_HOME") is .Some(dir) && !dir.is_empty() { return "$dir/bloodbend/actions.jsonl" }
-    let home = std.sys.Env.var("HOME") ?? fail .Unavailable("HOME is not set")
-    "$home/.local/state/bloodbend/actions.jsonl"
+    let state = std.sys.state_dir() ?? fail .Unavailable("HOME is not set")
+    std.path.join(state, "bloodbend/actions.jsonl")
 }
 
 priv fn run_daemon(input_devices: str) needs { fds.Fds, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Signals, std.sys.Stdio, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, std.sys.IoError } {
@@ -113,22 +128,18 @@ priv fn control(cmd: ControlCmd) -> u8 needs { std.sys.Env, std.sys.Net, std.sys
 
 priv fn mouse(cmd: MouseCmd) -> u8 needs { std.sys.Env, std.sys.Net, std.sys.Stdio, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, std.sys.IoError } {
     match cmd {
-        .Click { window, x, y, button, count, holding, acting } => send_step(.ClickMouse { window, x, y, button: parse_button(button)?, count, holding: holding.clone() ?? "" }, acting)?
+        .Click { window, x, y, button, count, holding, acting } => send_step(.ClickMouse { window, x, y, button, count, holding: holding.clone() ?? "" }, acting)?
         .Move { window, x, y, acting } => send_step(.MoveMouse { window, x, y }, acting)?
         .Scroll { window, x, y, down, right, acting } => send_step(.ScrollMouse { window, x, y, down, right }, acting)?
-        .Drag { window, from, to, acting } => {
-            let a = numbers(from, 2, "--from takes X,Y")?
-            let b = numbers(to, 2, "--to takes X,Y")?
-            send_step(.DragMouse { window, from: desktop.Point { x: a[0], y: a[1] }, to: desktop.Point { x: b[0], y: b[1] } }, acting)?
-        }
+        .Drag { window, from, to, acting } => send_step(.DragMouse { window, from: from.point, to: to.point }, acting)?
     }
 }
 
 priv fn screen(cmd: ScreenCmd) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Stdio, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, std.sys.IoError } {
     match cmd {
         .Screenshot { r#region, save_to, json } => {
-            let area: Option<desktop.Rect> = if r#region is .Some(r) { .Some(parse_region(r)?) } else { .None }
             let path: Option<str> = if save_to is .Some(p) { .Some(absolute(p)?) } else { .None }
+            let area: Option<desktop.Rect> = if r#region is .Some(r) { .Some(r.rect) } else { .None }
             send(.Screenshot { save_to: path, r#region: area }, json)?
         }
         .ReadChanges { since, json } => send(.ReadScreenChanges { since: since.clone() }, json)?

@@ -17,18 +17,15 @@ pub struct Outlines {
 pub fn Outlines.new() -> Outlines { Outlines {} }
 
 pub fn Outlines.find(o: Outlines, id: str) -> Ref fails { desktop.Error } {
-    for r in o.refs { if r.id == id { return r.clone() } }
-    fail .Refused("there is no control $id; read the window again")
+    o.refs.find({ r => r.id == id }) ?? fail .Refused("there is no control $id; read the window again")
 }
 
 pub fn Outlines.earlier(o: Outlines, id: str) -> Outline fails { desktop.Error } {
-    for r in o.kept { if r.id == id { return r.clone() } }
-    fail .Refused("there is no read $id to compare with; only the last $KEPT_READS are kept, so read the window again")
+    o.kept.find({ r => r.id == id }) ?? fail .Refused("there is no read $id to compare with; only the last $KEPT_READS are kept, so read the window again")
 }
 
 pub fn Outlines.describe(o: Outlines, id: str) -> str {
-    for r in o.refs { if r.id == id { return "$id (${r.role} ${short(r.name)})" } }
-    id.clone()
+    if o.refs.find({ r => r.id == id }) is .Some(r) { "$id (${r.role} ${short(r.name)})" } else { id.clone() }
 }
 
 pub fn Outlines.write(mut o: Outlines, window: u64, nodes: Vec<desktop.Node>, containing: str, only_controls: bool) -> Outline {
@@ -58,20 +55,18 @@ pub fn Outlines.write(mut o: Outlines, window: u64, nodes: Vec<desktop.Node>, co
 }
 
 priv fn Outlines.id_of(mut o: Outlines, window: u64, h: desktop.Handle) -> str {
-    for r in o.refs { if r.window == window && r.handle == h { return r.id.clone() } }
+    if o.refs.find({ r => r.window == window && r.handle == h }) is .Some(r) { return r.id.clone() }
     o.given += 1
     "e${o.given}"
 }
 
 priv fn short(text: str) -> str {
-    let out = ""
     let n: u64 = 0
-    for c in text.chars() {
-        if n == SHOWN_CHARS { return std.json.encode("$out…") }
-        std.text.push_char(mut out, c)
+    for (at, _) in text.char_indices() {
+        if n == SHOWN_CHARS { return std.json.encode("${text[0..at]}…") }
         n += 1
     }
-    std.json.encode(out)
+    std.json.encode(text)
 }
 
 priv fn write_line(n: desktop.Node, id: str) -> str {

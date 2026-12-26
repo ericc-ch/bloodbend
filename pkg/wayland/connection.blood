@@ -72,8 +72,7 @@ pub fn Connection.bind(mut c: Connection, global: Global, version: u32) -> u32 n
 }
 
 pub fn Connection.find(c: Connection, interface: str, version: u32) -> Global fails { desktop.Error } {
-    for g in c.globals { if g.interface == interface && g.version >= version { return g.clone() } }
-    fail .Refused("no $interface version $version")
+    c.globals.find({ g => g.interface == interface && g.version >= version }) ?? fail .Refused("no $interface version $version")
 }
 
 pub fn Connection.next(mut c: Connection) -> Event needs { std.sys.Net } fails { desktop.Error } {

@@ -40,15 +40,10 @@ priv fn join_touching(mut boxes: Vec<Box>) {
     let i: u64 = 0
     while i < boxes.len() {
         let joined = for j in i + 1..boxes.len() {
-            if boxes[i].touches(boxes[j]) { boxes[i] = boxes[i].join(boxes[j]); remove(mut boxes, j); break true }
+            if boxes[i].touches(boxes[j]) { boxes[i] = boxes[i].join(boxes[j]); let _ = boxes.try_remove(j); break true }
         } else { false }
         i = if joined { 0 } else { i + 1 }
     }
-}
-
-priv fn remove(mut boxes: Vec<Box>, at: u64) {
-    boxes[at] = boxes[boxes.len() - 1]
-    boxes.truncate(boxes.len() - 1)
 }
 
 priv fn join_closest(mut boxes: Vec<Box>) {
@@ -62,7 +57,7 @@ priv fn join_closest(mut boxes: Vec<Box>) {
     }
     let (i, j) = best
     boxes[i] = boxes[i].join(boxes[j])
-    remove(mut boxes, j)
+    let _ = boxes.try_remove(j)
 }
 
 pub fn at_rest(a: image.Image, b: image.Image) -> bool fails { image.Error } {

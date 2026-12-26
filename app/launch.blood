@@ -78,13 +78,11 @@ priv fn bring_forward(window: desktop.Window) -> str needs { guard.Hands } {
 priv fn described(w: desktop.Window) -> str { "${w.id} ${w.app_id} ${std.json.encode(w.title)}" }
 
 priv fn focus_now(windows: Vec<desktop.Window>) -> str {
-    for w in windows { if w.focused { return "The focus is on window ${described(w)}" } }
-    "No window has the focus"
+    if windows.find({ w => w.focused }) is .Some(w) { "The focus is on window ${described(w)}" } else { "No window has the focus" }
 }
 
 priv fn focused_in(windows: Vec<desktop.Window>) -> Option<u64> {
-    for w in windows { if w.focused { return .Some(w.id) } }
-    .None
+    if windows.find({ w => w.focused }) is .Some(w) { .Some(w.id) } else { .None }
 }
 
 priv fn progress_in(note: str) -> Progress needs { std.sys.Fs } {

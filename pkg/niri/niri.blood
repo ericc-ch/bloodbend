@@ -33,6 +33,18 @@ priv fn exchange(conn: std.os.Fd, request: str) -> str needs { std.sys.Net, std.
     }
 }
 
+@derive(Copy, std.Json)
+priv struct WorkspaceRef { @std.Json(rename: "Id") id: u64 }
+@derive(std.Json)
+priv enum Action {
+    FocusWindow { id: u64 }
+    CloseWindow { id: u64 }
+    Spawn { command: Vec<str> }
+    ScreenshotWindow { id: u64, write_to_disk: bool, show_pointer: bool, path: str }
+    MoveWindowToWorkspace { window_id: u64, reference: WorkspaceRef, focus: bool }
+}
+@derive(std.Json)
+priv struct ActionRequest { @std.Json(rename: "Action") action: Action }
 @derive(std.Json)
 priv struct Reply<T> { @std.Json(rename: "Ok") ok: Option<T>, @std.Json(rename: "Err") err: Option<str> }
 @derive(std.Json)
@@ -100,12 +112,12 @@ pub layer Windows.Niri(picture_file: str): desktop.Windows needs { Ipc, std.sys.
         if x0 > x1 { fail .Refused("every output is off") }
         desktop.Rect { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }
     }
-    fn focus(id: u64) fails { desktop.Error } { act("{\"FocusWindow\":{\"id\":$id}}")? }
+    fn focus(id: u64) fails { desktop.Error } { act(.FocusWindow { id })? }
     fn picture(id: u64) -> image.Image fails { desktop.Error } {
         let r: WindowsReply = query("\"Windows\"")?
         if r.windows.any({ w => w.id == id && !w.is_focused }) { std.sys.Clock.sleep(std.time.millis(UNFOCUSED_REDRAW_MS)) }
         try { std.sys.Fs.write(picture_file, [])? } catch { std.sys.IoError { kind, .. } => fail .Unavailable("$picture_file: $kind") }
-        act("{\"ScreenshotWindow\":{\"id\":$id,\"write_to_disk\":true,\"show_pointer\":false,\"path\":${std.json.encode(picture_file)}}}")?
+        act(.ScreenshotWindow { id, write_to_disk: true, show_pointer: false, path: picture_file.clone() })?
         for _ in 0..PICTURE_TRIES {
             if finished_picture(picture_file) is .Some(png) {
                 return image.decode(png, image.Caps {}) catch { _ => fail .Protocol("niri's picture of window $id can't be read") }
@@ -116,10 +128,10 @@ pub layer Windows.Niri(picture_file: str): desktop.Windows needs { Ipc, std.sys.
     }
     fn hide(id: u64) fails { desktop.Error } {
         let empty = last_workspace(id)?
-        act("{\"MoveWindowToWorkspace\":{\"window_id\":$id,\"reference\":{\"Id\":$empty},\"focus\":false}}")?
+        act(.MoveWindowToWorkspace { window_id: id, reference: WorkspaceRef { id: empty }, focus: false })?
     }
-    fn close(id: u64) fails { desktop.Error } { act("{\"CloseWindow\":{\"id\":$id}}")? }
-    fn launch(command: Vec<str>) fails { desktop.Error } { act("{\"Spawn\":{\"command\":${std.json.encode(command)}}}")? }
+    fn close(id: u64) fails { desktop.Error } { act(.CloseWindow { id })? }
+    fn launch(command: Vec<str>) fails { desktop.Error } { act(.Spawn { command: command.clone() })? }
 }
 
 const PNG_END: str = "IEND"
@@ -145,6 +157,6 @@ priv fn last_workspace(window: u64) -> u64 needs { Ipc } fails { desktop.Error }
     last.id
 }
 
-priv fn act(action: str) needs { Ipc } fails { desktop.Error } {
-    let _: str = query("{\"Action\":$action}")?
+priv fn act(action: Action) needs { Ipc } fails { desktop.Error } {
+    let _: str = query(std.json.encode(ActionRequest { action: action.clone() }))?
 }

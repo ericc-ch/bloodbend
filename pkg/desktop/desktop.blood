@@ -48,8 +48,7 @@ pub service Windows {
 }
 
 pub fn find_window(id: u64) -> Window needs { Windows } fails { Error } {
-    for w in Windows.list()? { if w.id == id { return w.clone() } }
-    fail .Refused("there is no window $id")
+    Windows.list()?.find({ w => w.id == id }) ?? fail .Refused("there is no window $id")
 }
 
 pub service Screen {
@@ -60,7 +59,7 @@ pub service Screen {
 @std.Json(deny_unknown_fields)
 pub struct Point { pub x: i32, pub y: i32 }
 
-@derive(Copy, Eq, Show, std.Json)
+@derive(Copy, Eq, Show, std.Json, cli.Value)
 @std.Json(rename_all: "snake_case")
 pub enum Button { Left, Right, Middle }
 pub fn Button.name(b: Button) -> str { match b { .Left => "left", .Right => "right", .Middle => "middle" } }

@@ -96,7 +96,7 @@ pub enum Cmd {
       JS
     """)
     Execute {
-        @cli.Command(help: "The program", value_name: "JS") code: Option<str>
+        @cli.Command(help: "The program", value_name: "JS", conflicts: "file") code: Option<str>
         @cli.Command(help: "Read the program from this file, or from standard input with -", value_name: "PATH") file: Option<str>
         @cli.Command(help: "Stop the program after this many milliseconds. A tool that is running finishes first", value_name: "MS", default: "60000") timeout_ms: u64
         @cli.Command(help: "Print JSON: { logs, value, error }") json: bool
@@ -344,7 +344,7 @@ pub enum MouseCmd {
         @cli.Command(help: "The window you mean to click. Fails if it doesn't have the focus", value_name: "ID") window: u64
         @cli.Command(help: "Pixels from the left of the monitor") x: i32
         @cli.Command(help: "Pixels from the top of the monitor") y: i32
-        @cli.Command(help: "left, right or middle", default: "left") button: str
+        @cli.Command(help: "Which button", default: "left") button: desktop.Button
         @cli.Command(help: "2 for a double click, 3 for a triple click", default: "1") count: u32
         @cli.Command(help: "Keys to hold down during the click: ctrl, shift, alt or super, joined with +", value_name: "KEYS") holding: Option<str>
         acting: Acting
@@ -387,8 +387,8 @@ pub enum MouseCmd {
     """)
     Drag {
         @cli.Command(help: "The window you mean. Fails if it doesn't have the focus", value_name: "ID") window: u64
-        @cli.Command(help: "Where to press", value_name: "X,Y") from: str
-        @cli.Command(help: "Where to let go", value_name: "X,Y") to: str
+        @cli.Command(help: "Where to press", value_name: "X,Y") from: Position
+        @cli.Command(help: "Where to let go", value_name: "X,Y") to: Position
         acting: Acting
     }
 }
@@ -434,7 +434,7 @@ pub enum ScreenCmd {
       bloodbend screen screenshot --region 0,0,400,300 --save-to /tmp/corner.png
     """)
     Screenshot {
-        @cli.Command(help: "Only this part of the monitor, in pixels. It gets no id, so `read-changes` can't compare with it", value_name: "X,Y,W,H") r#region: Option<str>
+        @cli.Command(help: "Only this part of the monitor, in pixels. It gets no id, so `read-changes` can't compare with it", value_name: "X,Y,W,H") r#region: Option<Area>
         @cli.Command(help: "Where to save it. By default a new file, of which the last 20 are kept", value_name: "PATH") save_to: Option<str>
         @cli.Command(help: "Print JSON: { id, monitor, path, w, h }") json: bool
     }

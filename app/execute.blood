@@ -98,24 +98,36 @@ priv fn bad_input(tool: str, input: str, why: str) -> str {
 priv fn refuse(why: str) -> ps.Return { .Fail { failure: ps.failure("ToolFailed", why) } }
 
 priv fn to_json(v: ps.Value) -> str {
+    let w = std.json.Writer.new()
+    write_json(v, mut w)
+    w.finish()
+}
+
+priv fn write_json(v: ps.Value, mut w: std.json.Writer) {
     match v {
-        .Bool { value } => std.json.encode(value)
-        .Number { value } => number_to_json(value)
-        .Str { value, .. } => std.json.encode(value)
-        .Array { items } => "[${std.text.join(items.map { i => to_json(i) }, ",")}]"
-        .Object { keys, values } => {
-            let parts: Vec<str> = []
-            for i in 0..keys.len() { if !(values[i] is .Undefined | .Function) { parts.push("${std.json.encode(keys[i])}:${to_json(values[i])}") } }
-            "{${std.text.join(parts, ",")}}"
+        .Bool { value } => w.bool(value)
+        .Number { value } => write_number(value, mut w)
+        .Str { value, .. } => w.str(value)
+        .Array { items } => {
+            w.begin_array()
+            for i in items { write_json(i, mut w) }
+            w.end_array()
         }
-        _ => "null"
+        .Object { keys, values } => {
+            w.begin_object()
+            for i in 0..keys.len() {
+                if values[i] is .Undefined | .Function { continue }
+                w.key(keys[i])
+                write_json(values[i], mut w)
+            }
+            w.end_object()
+        }
+        _ => w.null()
     }
 }
 
-priv fn number_to_json(n: f64) -> str {
-    if !n.is_finite() { return "null" }
-    if n.abs() <= MAX_SAFE && n.floor() == n { return "${n.to_i64()}" }
-    std.json.encode(n)
+priv fn write_number(n: f64, mut w: std.json.Writer) {
+    if !n.is_finite() { w.null() } else if n.abs() <= MAX_SAFE && n.floor() == n { w.i64(n.to_i64()) } else { w.f64(n) }
 }
 
 priv fn from_json(v: std.json.Value) -> ps.Value {

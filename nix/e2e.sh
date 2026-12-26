@@ -53,7 +53,7 @@ does keyboard press --window "$calc" --keys Escape
 
 does screen wait-until-still
 no "a region outside the screen" "is outside" b screen screenshot --region 1,1,99999,5
-no "a region that isn't one" "is not a number" b screen screenshot --region 1,1,x,5
+no "a region that isn't one" "expected four whole numbers" b screen screenshot --region 1,1,x,5
 has "a region" "shot.png 90x30" b screen screenshot --region 10,20,90,30 --save-to "$work/shot.png"
 for _ in $(seq 25); do does screen screenshot --region 0,0,5,5; done
 [ "$(find "$work/run/bloodbend/shots" -name '*.png' | wc -l)" = 20 ] || fail "only the newest pictures stay" ""
