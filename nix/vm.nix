@@ -24,17 +24,19 @@ testers.runNixOSTest {
       hardware.graphics.enable = true;
       documentation.enable = false;
       nix.enable = false;
-      services.speechd.enable = false;
-      services.gnome.at-spi2-core.enable = true;
       security.pam.services.swaylock = { };
-      services.greetd = {
-        enable = true;
-        settings = rec {
-          initial_session = {
-            user = "alice";
-            command = "env WLR_RENDERER=pixman WSL_DISTRO_NAME=vm ${cage}/bin/cage -- ${niri}/bin/niri --session";
+      services = {
+        gnome.at-spi2-core.enable = true;
+        speechd.enable = false;
+        greetd = {
+          enable = true;
+          settings = rec {
+            initial_session = {
+              user = "alice";
+              command = "env WLR_RENDERER=pixman WSL_DISTRO_NAME=vm ${cage}/bin/cage -- ${niri}/bin/niri --session";
+            };
+            default_session = initial_session;
           };
-          default_session = initial_session;
         };
       };
       users.users.alice = {
