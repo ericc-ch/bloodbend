@@ -4,6 +4,7 @@ const KEPT_SHOTS: u64 = 20
 const KEPT_PICTURES: u64 = 5
 const SETTLE_STEP_MS: i64 = 30
 const STILL_MS: u64 = 250
+const SEE_STILL_MS: u64 = 120
 const STILL_FRAMES: u64 = 3
 const TREE_STEP_MS: i64 = 250
 const SEE_MS: u64 = 3000
@@ -108,7 +109,7 @@ pub fn look_at_screen() -> Seen needs { desktop.Screen, desktop.Windows } fails 
 }
 
 pub fn see_changes(before: Seen, paths: Paths) -> Vec<Change> needs { desktop.Screen, desktop.Windows, std.sys.Clock, std.sys.Fs } fails { desktop.Error, image.Error, std.sys.IoError } {
-    let after = settle(now_ms() + SEE_MS)?.frame
+    let after = settle(SEE_STILL_MS, now_ms() + SEE_MS)?.frame
     let monitor = desktop.Windows.focused_output()?.name
     if monitor != before.monitor { fail .Refused("the focus moved from monitor ${before.monitor} to $monitor; take a screenshot") }
     if after.w != before.frame.w || after.h != before.frame.h { fail .Refused("monitor $monitor changed its size; take a screenshot") }
@@ -117,11 +118,11 @@ pub fn see_changes(before: Seen, paths: Paths) -> Vec<Change> needs { desktop.Sc
 
 priv struct Settled { frame: image.Image, rested: bool }
 
-priv fn settle(deadline_ms: u64) -> Settled needs { desktop.Screen, desktop.Windows, std.sys.Clock } fails { desktop.Error, image.Error } {
+priv fn settle(quiet_ms: u64, deadline_ms: u64) -> Settled needs { desktop.Screen, desktop.Windows, std.sys.Clock } fails { desktop.Error, image.Error } {
     let last = take_frame()?
     let since = now_ms()
     let same: u64 = 0
-    while same < STILL_FRAMES || now_ms() < since + STILL_MS {
+    while same < STILL_FRAMES || now_ms() < since + quiet_ms {
         if now_ms() >= deadline_ms { return Settled { frame: move last, rested: false } }
         std.sys.Clock.sleep(std.time.millis(SETTLE_STEP_MS))
         let next = take_frame()?
@@ -159,7 +160,7 @@ priv fn check_timeout(timeout_ms: u64) fails { desktop.Error } { if timeout_ms >
 pub fn wait_until_still(timeout_ms: u64) -> str needs { desktop.Screen, desktop.Windows, guard.Gate, std.sys.Clock } fails { desktop.Error, image.Error } {
     check_timeout(timeout_ms)?
     guard.Gate.open()?
-    if !settle(now_ms() + timeout_ms)?.rested { fail .Refused("the screen was still changing after $timeout_ms ms") }
+    if !settle(STILL_MS, now_ms() + timeout_ms)?.rested { fail .Refused("the screen was still changing after $timeout_ms ms") }
     "the screen is still"
 }
 
