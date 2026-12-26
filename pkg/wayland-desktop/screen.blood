@@ -2,11 +2,6 @@ namespace wayland_desktop
 
 const TIMEOUT_MS: i64 = 2000
 
-pub fn socket_path() -> str needs { std.sys.Env } fails { desktop.Error } {
-    let _ = std.sys.Env.var("WAYLAND_DISPLAY") ?? fail .Unavailable("WAYLAND_DISPLAY is not set")
-    try { wayland.socket_path()? } catch { e => fail adapted(e) }
-}
-
 priv fn adapted(e: wayland.Error) -> desktop.Error {
     match e {
         .NoRuntimeDir | .BadSocketVariable { .. } | .Connect { .. } | .Io { .. } | .Closed => .Unavailable("wayland: ${e.message()}")
@@ -19,7 +14,6 @@ priv fn dial(path: str) -> std.os.Fd needs { std.sys.Unix } fails { desktop.Erro
     try { wayland.connect(path)? } catch { e => fail adapted(e) }
 }
 
-// WORKAROUND: takes the socket's path, because a layer that needs `Env` can't use `with_timeout` yet. https://github.com/anomalyco/blood/issues/5610
 pub layer Screen.Wlr(path: str): desktop.Screen needs { fds.Fds, std.sys.Fs, std.sys.Net, std.sys.Unix, std.tasks.Tasks } {
     fn capture(output: str) -> image.Image fails { desktop.Error } {
         let conn = dial(path)?

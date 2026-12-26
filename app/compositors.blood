@@ -1,6 +1,5 @@
 namespace bloodbend
 
-pub const NIRI: str = "niri"
 const MAX_NAME: u64 = 32
 const MAX_SIDE: i32 = 8192
 const STATE_STEP_MS: i64 = 5
@@ -8,16 +7,18 @@ const STATE_STEP_MS: i64 = 5
 pub struct Compositors {
     priv links: std.sync.Mutex<Vec<wland.Link>>
     priv starts: std.sync.Channel<str>
+    priv niris: std.sync.Mutex<Vec<Niri>>
 }
 
 pub fn Compositors.new() -> Compositors {
-    Compositors { links: std.sync.Mutex.new<Vec<wland.Link>>(Vec.new_linear<wland.Link>()), starts: std.sync.Channel.unbounded<str>() }
+    Compositors { links: std.sync.Mutex.new<Vec<wland.Link>>(Vec.new_linear<wland.Link>()), starts: std.sync.Channel.unbounded<str>(), niris: std.sync.Mutex.new<Vec<Niri>>([]) }
 }
 
 pub fn Compositors.close(move all: Compositors) {
-    let Compositors { links, starts } = all
+    let Compositors { links, starts, niris } = all
     Vec.drain_with(std.sync.Mutex.into_inner<Vec<wland.Link>>(move links)) { move link => wland.Link.release(move link) }
     std.sync.Channel.release(move starts)
+    let _ = std.sync.Mutex.into_inner<Vec<Niri>>(move niris)
 }
 
 pub fn Compositors.host(all: Compositors, setup: wland.Setup) needs { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Unix, std.tasks.Tasks } {
@@ -45,6 +46,12 @@ priv fn Compositors.shared(all: Compositors, name: str) -> Option<wland.Link> {
 pub fn Compositors.find(all: Compositors, name: str) -> wland.Link fails { desktop.Error } {
     let .Some(link) = all.shared(name) else { fail .Refused("there is no compositor $name; see `bloodbend compositor list`") }
     link
+}
+
+pub fn Compositors.attached(all: Compositors, runtime: str) -> Vec<Niri> needs { std.sys.Fs, std.sys.Net, std.sys.Unix } fails { std.sys.IoError } {
+    let found = niris_in(runtime, all.niris.with({ mut n => n.clone() }))?
+    all.niris.with { mut n => n = found.clone() }
+    found
 }
 
 pub fn Compositors.names(all: Compositors) -> Vec<str> {
@@ -75,7 +82,8 @@ pub fn Compositors.start(all: Compositors, name: str, size: Size) needs { std.ta
     let plain = !name.is_empty() && name.len() <= MAX_NAME && std.slice.all(std.bytes.of_str(name), { c => c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-' })
     if !plain { fail .Invalid("a compositor's name has lowercase letters, digits and - only, at most $MAX_NAME of them") }
     if size.w < 1 || size.h < 1 || size.w > MAX_SIDE || size.h > MAX_SIDE { fail .Invalid("each side of a compositor's screen is 1 to $MAX_SIDE pixels") }
-    if name == NIRI || all.names().contains(name) { fail .Invalid("there already is a compositor $name") }
+    if is_name_of_found(name) { fail .Invalid("names such as $NIRI are for compositors that bloodbend finds running; choose another") }
+    if all.names().contains(name) { fail .Invalid("there already is a compositor $name") }
     all.links.with { mut links => links.push_linear(wland.Link.new(name, size.w, size.h)) }
     let _ = all.starts.try_send(name.clone())
     let link = all.find(name)?
@@ -88,7 +96,7 @@ pub fn Compositors.start(all: Compositors, name: str, size: Size) needs { std.ta
 }
 
 pub fn Compositors.stop(all: Compositors, name: str) needs { std.tasks.Tasks } fails { desktop.Error } {
-    if name == NIRI { fail .Refused("bloodbend didn't start $NIRI, so it can't stop it") }
+    if is_name_of_found(name) { fail .Refused("bloodbend didn't start $name, so it can't stop it") }
     let link = all.find(name)?
     defer wland.Link.release(move link)
     link.stop()

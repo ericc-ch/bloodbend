@@ -52,7 +52,7 @@ pub fn Response.render(response: Response) -> str {
             let other = if s.version == build() { "" } else { ", but this command is ${build()}: restart the daemon" }
             "running (pid ${s.pid})\nversion ${s.version}$other\n$lock$stopped\n${render_compositors(s.compositors)}"
         }
-        .Compositors(all) => render_compositors(all)
+        .Compositors(all) => render_overview(all)
         .Windows(windows) => {
             let out = ""
             for w in windows {
@@ -70,6 +70,13 @@ pub fn Response.render(response: Response) -> str {
         .Done(d) => "${d.text}\n"
         .Failed(m) => "bloodbend: $m\n"
     }
+}
+
+priv fn render_overview(all: Overview) -> str {
+    let running = if all.compositors.is_empty() { "no compositors\n" } else { render_compositors(all.compositors) }
+    let x11 = if all.x11_apps { "" } else { "; no X11 apps there, because xwayland-satellite isn't installed" }
+    let others = if all.cannot_control.is_empty() { "" } else { "can't control yet: ${std.text.join(all.cannot_control, ", ")}\n" }
+    "$running\ncan start: ${std.text.join(all.can_start.map { s => s.version.clone() }, ", ")}$x11\n$others"
 }
 
 priv fn render_compositors(all: Vec<Compositor>) -> str {

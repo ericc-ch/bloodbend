@@ -6,9 +6,9 @@ does compositor start --name brief --type wland --size 800x600
 does daemon stop
 no "a daemon that stopped" "daemon start --background" b window list
 no "stopping it twice" "isn't running" b daemon stop
-no "a daemon that can't start" "WAYLAND_DISPLAY" env -u WAYLAND_DISPLAY bloodbend daemon start --background
+no "a daemon that can't start" "DBUS_SESSION_BUS_ADDRESS" env -u DBUS_SESSION_BUS_ADDRESS bloodbend daemon start --background
 has "starting it again" "running in the background" env BLOODBEND_DESKTOP="$work/run" bloodbend daemon start --background
-has "a compositor ends with the daemon" 1 sh -c "bloodbend compositor list | wc -l"
+has "a compositor ends with the daemon" 0 sh -c "bloodbend compositor list | grep -c 'started by bloodbend' || true"
 
 does daemon stop
 has "a restart with the same state folder" "running in the background" env BLOODBEND_DESKTOP="$work/run" bloodbend daemon start --background

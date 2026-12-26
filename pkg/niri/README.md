@@ -10,7 +10,7 @@ Dep { name: "niri", source: .Git { url: "https://github.com/ericc-ch/bloodbend.g
 
 `niri` brings `socket` with it, so also add `Grant { via: ["niri", "socket"], caps: [.Net] }` to `grants`.
 
-`niri.socket_path()` reads `NIRI_SOCKET`. `niri.Windows.Niri` takes the name that its window ids
+`socket` is the path in `NIRI_SOCKET`. `niri.Windows.Niri` takes the name that its window ids
 start with, as in `niri:12`, and the file that window pictures are written to.
 
 ```blood

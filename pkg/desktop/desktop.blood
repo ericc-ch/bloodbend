@@ -141,7 +141,6 @@ pub struct Node {
 pub fn Node.is_notice(node: Node) -> bool { node.handle.path.is_empty() }
 
 pub service Tree {
-    fn enable() fails { Error };
     fn read(of: Window) -> Vec<Node> fails { Error };
     fn look(at: Handle) -> Option<(str, str)> fails { Error };
     fn press(at: Handle) fails { Error };

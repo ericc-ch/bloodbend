@@ -7,6 +7,8 @@ const DETACHER: str = "\"$$@\" > /dev/null 2>&1 &"
 
 const MODIFIER_KEYS: [(u32, u32); 4] = [(gestures.CTRL, 29), (gestures.SHIFT, SHIFT_KEY), (gestures.ALT, 56), (gestures.SUPER, 125)]
 
+pub fn version() -> str { "wland ${wlandr.VERSION}" }
+
 priv fn Link.check(link: Link) fails { desktop.Error } {
     if link.phase() is .Ended { why } { fail .Unavailable("compositor ${link.name} is gone: $why") }
 }
@@ -18,7 +20,7 @@ priv fn Link.surface(link: Link, id: desktop.WindowId) -> SurfaceId fails { desk
 }
 
 pub layer Windows.Wland(link: view Link, setup: Setup): desktop.Windows needs { std.sys.Fs, std.sys.Process } {
-    fn version() -> str { "wland ${wlandr.VERSION}" }
+    fn version() -> str { wland.version() }
     fn list() -> Vec<desktop.Window> fails { desktop.Error } {
         link.check()?
         std.sync.Shared.with_mutex(link.scene) { mut s =>

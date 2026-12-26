@@ -196,15 +196,14 @@
         systemd.user.services.bloodbend = {
           Unit = {
             Description = "bloodbend computer-use daemon";
-            PartOf = [ "niri.service" ];
-            After = [ "niri.service" ];
+            After = [ "graphical-session.target" ];
           };
           Service = {
             ExecStart = "${bloodbend}/bin/bloodbend daemon start";
             Restart = "on-failure";
             RestartSec = 1;
           };
-          Install.WantedBy = [ "niri.service" ];
+          Install.WantedBy = [ "graphical-session.target" ];
         };
       };
 

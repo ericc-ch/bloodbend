@@ -1,6 +1,6 @@
 # bloodbend
 
-Lets an agent see and use a Wayland desktop from the command line. Written in [Blood](https://blood-lang.org). It works in your niri, and in compositors it starts for an agent alone.
+Lets an agent see and use a Wayland desktop from the command line. Written in [Blood](https://blood-lang.org). It works in your niri, and in compositors it starts for an agent alone, also on a computer without a desktop.
 
 ```sh
 bloodbend execute --file - <<'JS'
@@ -17,7 +17,7 @@ An agent does several steps in one call, and gets back only what it returns. Eac
 
 ## Compositors
 
-Every window is in a compositor, and its id says which. `niri` is the one you see. An agent can start others, as many as it needs:
+Every window is in a compositor, and its id says which. `compositor list` looks for what runs and what can be started. `niri` is the one you see. An agent can start others, as many as it needs:
 
 ```text
 $ bloodbend compositor start --name pob --type wland --size 1600x1000
@@ -25,6 +25,9 @@ started pob
 $ bloodbend compositor list
 niri  niri 26.04 (Nixpkgs)  1920x1080  attached
 pob   wland 0.1.0-e72f4c9   1600x1000  started by bloodbend
+
+can start: wland 0.1.0-e72f4c9
+can't control yet: cage, plasma
 $ bloodbend launch --compositor pob -- rusty-path-of-building poe2
 opened window pob:1 (rusty-path-of-building-2)
 $ bloodbend window list
@@ -40,7 +43,8 @@ stopped pob
 - One that bloodbend started has no window or monitor: `screen screenshot` shows it. Each app fills its screen, and `window focus` picks the one in front. It runs [wland](https://github.com/pithings/wland), which is inside the bloodbend binary. X11 apps work when `xwayland-satellite` is installed.
 - Apps there use your files, settings, logins and D-Bus session like any other. An app that is already open elsewhere may open its window there instead, and then `launch` fails and says so. A browser needs its own `--user-data-dir`.
 - Apps there draw without the graphics card.
-- `compositor stop` ends one with its apps. So does the daemon when it stops. bloodbend can't stop niri.
+- `compositor stop` ends one with its apps. So does the daemon when it stops, also when it crashes.
+- A niri that was already running is found when it starts and forgotten when it ends, and bloodbend never stops it. The rest goes on without it.
 
 ## Commands
 
@@ -85,7 +89,7 @@ This catches mistakes. It doesn't contain a hostile agent: one that has a shell 
 
 ## Set up on NixOS with niri
 
-Add the flake's `homeModules.default` to Home Manager. It installs the command and runs the daemon with niri.
+Add the flake's `homeModules.default` to Home Manager. It installs the command and runs the daemon in your graphical session.
 
 In niri's config:
 

@@ -25,10 +25,15 @@ priv fn answer_to(request: Request, desk: Desk, conn: std.os.Fd, stopped_before:
             pid: std.sys.Process.pid()
             version: build()
             compositors: every_compositor(desk, conn, stopped_before)?
-            locked: provide { session.Lock.Logind(desk.sockets.system_bus) } { desktop.Lock.locked()? }
+            locked: !desk.compositors.attached(desk.paths.runtime)?.is_empty() && provide { session.Lock.Logind(desk.sockets.system_bus) } { desktop.Lock.locked()? }
             stopped: std.sys.Fs.exists(desk.paths.stop_file())?
         })
-        .ListCompositors {} => .Compositors(every_compositor(desk, conn, stopped_before)?)
+        .ListCompositors {} => .Compositors(Overview {
+            compositors: every_compositor(desk, conn, stopped_before)?
+            can_start: [Startable { r#type: .Wland, version: wland.version() }]
+            x11_apps: can_run_x11(desk.programs)
+            cannot_control: uncontrolled(desk.paths.runtime, desk.programs)?
+        })
         .ListWindows {} => .Windows(every_window(desk, conn, stopped_before)?)
         .StartCompositor { name, r#type: .Wland, size } => {
             check_not_stopped(desk)?
@@ -66,26 +71,26 @@ priv fn check_not_stopped(desk: Desk) needs { std.sys.Fs } fails { desktop.Error
 
 priv fn every_compositor(desk: Desk, conn: std.os.Fd, stopped_before: str) -> Vec<Compositor> needs { fds.Fds, std.Log, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, image.Error, std.sys.IoError } {
     let out: Vec<Compositor> = []
-    for name in desk.running() { if answer_on(name, .ListCompositors {}, desk, conn, stopped_before)? is .Compositors(some) { for c in some { out.push(c.clone()) } } }
+    for name in desk.running()? { if answer_on(name, .ListCompositors {}, desk, conn, stopped_before)? is .Compositors(some) { for c in some.compositors { out.push(c.clone()) } } }
     for (name, why) in desk.compositors.gone() { out.push(Compositor { name: name.clone(), version: "", w: 0, h: 0, started_by_bloodbend: true, gone: .Some(why.clone()) }) }
     out
 }
 
 priv fn every_window(desk: Desk, conn: std.os.Fd, stopped_before: str) -> Vec<desktop.Window> needs { fds.Fds, std.Log, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, image.Error, std.sys.IoError } {
     let out: Vec<desktop.Window> = []
-    for name in desk.running() { if answer_on(name, .ListWindows {}, desk, conn, stopped_before)? is .Windows(some) { for w in some { out.push(w.clone()) } } }
+    for name in desk.running()? { if answer_on(name, .ListWindows {}, desk, conn, stopped_before)? is .Windows(some) { for w in some { out.push(w.clone()) } } }
     out
 }
 
 priv fn answer_on(name: str, request: Request, desk: Desk, conn: std.os.Fd, stopped_before: str) -> Response needs { fds.Fds, std.Log, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, image.Error, std.sys.IoError } {
     let sockets = desk.sockets
-    if name == NIRI {
+    if desk.compositors.attached(desk.paths.runtime)?.find({ n => n.name == name }) is .Some(found) {
         return provide {
-            niri.Ipc.Live(sockets.niri), niri.Windows.Niri(NIRI, "${desk.paths.root}/window.png")
-            wayland_desktop.Screen.Wlr(sockets.wayland), wayland_desktop.Input.Wlr(sockets.wayland)
+            niri.Ipc.Live(found.socket), niri.Windows.Niri(name, "${desk.paths.root}/$name.png")
+            wayland_desktop.Screen.Wlr(found.display), wayland_desktop.Input.Wlr(found.display)
             session.Lock.Logind(sockets.system_bus), accessibility.Tree.Live(sockets.session_bus, .None)
             guard.Gate.Live(desk.paths.stop_file()), guard.Hands.Guarded
-        } { answer_here(name, request, desk, conn, stopped_before)? }
+        } { answer_here(name, false, request, desk, conn, stopped_before)? }
     }
     let link = desk.compositors.find(name)?
     defer wland.Link.release(move link)
@@ -93,14 +98,17 @@ priv fn answer_on(name: str, request: Request, desk: Desk, conn: std.os.Fd, stop
         wland.Windows.Wland(link, desk.wland), wland.Screen.Wland(link), wland.Input.Wland(link), wland.Lock.Never
         accessibility.Tree.Live(sockets.session_bus, .Some(desk.wland.display(name)))
         guard.Gate.Live(desk.paths.stop_file()), guard.Hands.Guarded
-    } { answer_here(name, request, desk, conn, stopped_before)? }
+    } { answer_here(name, true, request, desk, conn, stopped_before)? }
 }
 
-priv fn answer_here(name: str, request: Request, desk: Desk, conn: std.os.Fd, stopped_before: str) -> Response needs { desktop.Screen, desktop.Tree, desktop.Windows, guard.Gate, guard.Hands, std.Log, std.sys.Clock, std.sys.Fs, std.sys.Poll, std.tasks.Tasks } fails { desktop.Error, image.Error, std.sys.IoError } {
+priv fn answer_here(name: str, ours: bool, request: Request, desk: Desk, conn: std.os.Fd, stopped_before: str) -> Response needs { desktop.Screen, desktop.Tree, desktop.Windows, guard.Gate, guard.Hands, std.Log, std.sys.Clock, std.sys.Fs, std.sys.Poll, std.tasks.Tasks } fails { desktop.Error, image.Error, std.sys.IoError } {
     match request {
         .ListCompositors {} => {
             let screen = desktop.Windows.focused_output()?
-            .Compositors([Compositor { name: name.clone(), version: desktop.Windows.version()?, w: screen.w, h: screen.h, started_by_bloodbend: name != NIRI, gone: .None }])
+            .Compositors(Overview {
+                compositors: [Compositor { name: name.clone(), version: desktop.Windows.version()?, w: screen.w, h: screen.h, started_by_bloodbend: ours, gone: .None }]
+                can_start: [], x11_apps: false, cannot_control: []
+            })
         }
         .ListWindows {} => .Windows(desktop.Windows.list()?)
         .ReadWindow { window, containing, only_controls } => .Read(read_window(window, containing, only_controls, desk.state)?)

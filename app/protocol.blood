@@ -56,6 +56,17 @@ pub struct Compositor {
 }
 
 @derive(Eq, Show, std.Json)
+pub struct Startable { pub r#type: CompositorType, pub version: str }
+
+@derive(Eq, Show, std.Json)
+pub struct Overview {
+    pub compositors: Vec<Compositor>
+    pub can_start: Vec<Startable>
+    pub x11_apps: bool
+    pub cannot_control: Vec<str>
+}
+
+@derive(Eq, Show, std.Json)
 pub struct Status {
     pub pid: u32
     pub version: str
@@ -97,7 +108,7 @@ pub struct Done {
 @derive(Eq, Show, std.Json)
 pub enum Response {
     Status(Status)
-    Compositors(Vec<Compositor>)
+    Compositors(Overview)
     Windows(Vec<desktop.Window>)
     Read(str)
     Control(Control)
@@ -108,12 +119,13 @@ pub enum Response {
     Failed(str)
 }
 
-pub struct Paths { pub root: str }
+pub struct Paths { pub runtime: str, pub root: str }
 
 pub fn Paths.from_env() -> Paths needs { std.sys.Env } fails { desktop.Error } {
     let runtime = std.sys.Env.var("XDG_RUNTIME_DIR") ?? fail .Unavailable("XDG_RUNTIME_DIR is not set")
-    Paths { root: "$runtime/bloodbend" }
+    Paths.under(runtime)
 }
+pub fn Paths.under(runtime: str) -> Paths { Paths { runtime: runtime.clone(), root: "$runtime/bloodbend" } }
 pub fn Paths.socket(p: Paths) -> str { "${p.root}/daemon.sock" }
 pub fn Paths.shots(p: Paths) -> str { "${p.root}/shots" }
 pub fn Paths.daemon_log(p: Paths) -> str { "${p.root}/daemon.log" }

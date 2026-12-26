@@ -1,8 +1,10 @@
 does compositor start --name pob --type wland --size 1000x700
 has "a compositor in the list" "1000x700  started by bloodbend" b compositor list
 has "niri is attached" "  attached" sh -c "bloodbend compositor list | grep '^niri '"
+has "what can be started" "can start: wland" b compositor list
+has "the cage around niri is found too" "can't control yet: cage" b compositor list
 no "a name that's taken" "there already is a compositor pob" b compositor start --name pob --type wland --size 1000x700
-no "niri's name is taken" "there already is a compositor niri" b compositor start --name niri --type wland --size 1000x700
+no "niri's name is for niri" "for compositors that bloodbend finds running" b compositor start --name niri --type wland --size 1000x700
 no "a name with a space" "lowercase letters, digits and - only" b compositor start --name "a b" --type wland --size 1000x700
 no "a type that isn't one" "expected wland" b compositor start --name other --type sway --size 1000x700
 no "a screen without a size" "1 to 8192 pixels" b compositor start --name other --type wland --size 0x700
@@ -86,3 +88,30 @@ no "a compositor that died says so" "compositor two is gone" b window focus --wi
 does compositor stop --name two
 has "and can be started again" "started two" b compositor start --name two --type wland --size 800x600
 does compositor stop --name two
+
+printf 'hotkey-overlay { skip-at-startup; }\n' > "$work/other.kdl"
+BLOODBEND_DESKTOP=$work/run niri -c "$work/other.kdl" > "$work/other.log" 2>&1 & other_niri=$!
+for _ in $(seq 100); do b compositor list | grep -q '^niri-wayland-' && break; sleep 0.05; done
+other=$(b compositor list | grep -o '^niri-wayland-[0-9]*') || fail "a second niri is found" "$(b compositor list; cat "$work/other.log")"
+inside=$(opened_on "$other" zenity --entry --title=Inside --text=x)
+does window wait-for-text --window "$inside" --text Cancel
+does keyboard type --window "$inside" --text second
+has "typing in a second niri" 'text="second"' b window read --window "$inside"
+kill -9 $other_niri; wait $other_niri 2> /dev/null || true
+no "a niri that ended is forgotten" "there is no compositor $other" b window read --window "$inside"
+
+screen=$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY
+mkdir -m 700 "$work/bare"
+bare() { env -u NIRI_SOCKET -u WAYLAND_DISPLAY BLOODBEND_DESKTOP="$work/run" XDG_RUNTIME_DIR="$work/bare" XDG_STATE_HOME="$work/bare" "$@"; }
+does_bare() { local out; out=$(bare bloodbend "$@" 2>&1) || fail "without a desktop: $*" "$out"; }
+does_bare daemon start --background
+has "a computer without a desktop" "no compositors" bare bloodbend compositor list
+no "no niri there" "there is no compositor niri" bare bloodbend launch --compositor niri -- zenity
+does_bare compositor start --name work --type wland --size 800x600
+BLOODBEND_DESKTOP=$work/run WAYLAND_DISPLAY=$screen XDG_RUNTIME_DIR=$work/bare niri -c "$work/other.kdl" > "$work/other.log" 2>&1 & other_niri=$!
+for _ in $(seq 100); do bare bloodbend compositor list | grep -q '^niri ' && break; sleep 0.05; done
+does_bare launch --compositor niri -- zenity --entry
+kill -9 $other_niri; wait $other_niri 2> /dev/null || true
+no "niri died" "there is no compositor niri" bare bloodbend launch --compositor niri -- zenity
+has "the rest goes on without it" "work:1 zenity" bare sh -c "bloodbend launch --compositor work -- zenity --entry && bloodbend window list"
+does_bare daemon stop
