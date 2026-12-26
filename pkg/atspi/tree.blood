@@ -126,37 +126,46 @@ fn Client.read_ranges(mut c: Client, mut nodes: Vec<Node>) needs { std.sys.Clock
 
 fn Client.read_labels(mut c: Client, mut nodes: Vec<Node>) needs { std.sys.Clock, std.sys.Net, std.sys.Poll } fails { Error } {
     let unnamed: Vec<u64> = []
-    let asked: Vec<dbus.Call> = []
+    let objects: Vec<Object> = []
     for i in 0..nodes.len() {
         if !nodes[i].name.is_empty() || !can_be_labelled(nodes[i].role) { continue }
         unnamed.push(i)
-        asked.push(c.call(nodes[i].object, c.names.relations, [], [.Array(.Struct([.Uint32, .Array(.Struct([.Str, .Path]))]))]))
+        objects.push(nodes[i].object.clone())
     }
+    let labels = c.labels_of(objects)?
+    for i in 0..unnamed.len() { nodes[unnamed[i]].name = labels[i].clone() }
+}
+
+fn Client.labels_of(mut c: Client, objects: Vec<Object>) -> Vec<str> needs { std.sys.Clock, std.sys.Net, std.sys.Poll } fails { Error } {
+    let asked: Vec<dbus.Call> = []
+    for object in objects { asked.push(c.call(object, c.names.relations, [], [.Array(.Struct([.Uint32, .Array(.Struct([.Str, .Path]))]))])) }
     let relations = c.ask_all(asked)?
     let labelled: Vec<u64> = []
     let calls: Vec<dbus.Call> = []
-    for i in 0..unnamed.len() {
+    for i in 0..objects.len() {
         for relation in items_in(relations[i]) {
             let fields = items_in(.Some(relation.clone()))
             if fields.len() != 2 || number_in(.Some(fields[0].clone())) != LABELLED_BY { continue }
             for label in objects_in(.Some(fields[1].clone()))? {
-                labelled.push(unnamed[i])
+                labelled.push(i)
                 calls.push(c.property(label, c.names.accessible, "Name"))
                 calls.push(c.call(label, c.names.get_text, [.Int32(0), .Int32(-1)], [.Str]))
             }
         }
     }
-    let labels = c.ask_all(calls)?
+    let replies = c.ask_all(calls)?
+    let out: Vec<str> = objects.map { _ => "" }
     for i in 0..labelled.len() {
-        let name = string_in(labels[i * 2])
-        let text = if name.is_empty() { string_in(labels[i * 2 + 1]) } else { name }
+        let name = string_in(replies[i * 2])
+        let text = if name.is_empty() { string_in(replies[i * 2 + 1]) } else { name }
         if text.is_empty() { continue }
         let at = labelled[i]
-        nodes[at].name = if nodes[at].name.is_empty() { text } else { "${nodes[at].name} $text" }
+        out[at] = if out[at].is_empty() { text } else { "${out[at]} $text" }
     }
+    out
 }
 
-priv fn can_be_labelled(role: Role) -> bool {
+fn can_be_labelled(role: Role) -> bool {
     match role {
         .Button | .ToggleButton | .CheckBox | .RadioButton | .MenuItem | .CheckMenuItem | .RadioMenuItem => true
         .ComboBox | .Slider | .SpinButton | .Entry | .Text | .PasswordText | .Switch | .ProgressBar | .LevelBar => true

@@ -8,9 +8,15 @@ const FOCUS_WAIT_MS: i64 = 25
 pub struct Identity { pub role_name: str, pub name: str }
 
 pub fn Client.identify(mut c: Client, at: Object) -> Option<Identity> needs { std.sys.Clock, std.sys.Net, std.sys.Poll } fails { Error } {
-    let calls: Vec<dbus.Call> = [c.call(at, c.names.role_name, [], [.Str]), c.property(at, c.names.accessible, "Name")]
+    let calls: Vec<dbus.Call> = [c.call(at, c.names.role, [], [.Uint32]), c.call(at, c.names.role_name, [], [.Str]), c.property(at, c.names.accessible, "Name")]
     let replies = c.ask_all(calls)?
-    if replies[0].is_none() { .None } else { .Some(Identity { role_name: string_in(replies[0]), name: string_in(replies[1]) }) }
+    if replies[1].is_none() { return .None }
+    let name = string_in(replies[2])
+    if name.is_empty() && can_be_labelled(Role.of(number_in(replies[0]))) {
+        let objects: Vec<Object> = [at.clone()]
+        name = c.labels_of(objects)?[0].clone()
+    }
+    .Some(Identity { role_name: string_in(replies[1]), name })
 }
 
 fn Client.action_names(mut c: Client, at: Object) -> Vec<str> needs { std.sys.Clock, std.sys.Net, std.sys.Poll } fails { Error } {
