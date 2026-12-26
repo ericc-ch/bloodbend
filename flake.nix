@@ -72,6 +72,7 @@
             (desktopWith bloodbend)
             pkgs.chromium
             pkgs.gnome-calculator
+            pkgs.niri
             pkgs.wev
             pkgs.zenity
           ];

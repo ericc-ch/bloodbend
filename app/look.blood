@@ -37,7 +37,7 @@ pub fn screenshot(save_to: Option<str>, area: Option<desktop.Rect>, paths: Paths
     let on = desktop.Windows.focused_output()?
     if area is .Some(a) {
         check_area(a, on)?
-        return save(desktop.Screen.capture(on.name, area)?, .None, on.name, save_to, paths)?
+        return save(crop(take_frame()?, a), .None, on.name, save_to, paths)?
     }
     let frame = take_frame()?
     let id = state.gallery.add(on.name, frame.clone())
