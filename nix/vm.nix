@@ -22,6 +22,9 @@ testers.runNixOSTest {
         ];
       };
       hardware.graphics.enable = true;
+      documentation.enable = false;
+      nix.enable = false;
+      services.speechd.enable = false;
       services.gnome.at-spi2-core.enable = true;
       security.pam.services.swaylock = { };
       services.greetd = {

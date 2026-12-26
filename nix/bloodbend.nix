@@ -53,8 +53,8 @@ stdenvNoCC.mkDerivation {
     chmod -R u+w $BLOOD_PKG_CACHE
   '';
 
-  doCheck = true;
-  checkPhase = ''
+  preBuildPhases = [ "lintPhase" ];
+  lintPhase = ''
     blood check
     blood lint --dead app pkg/* | tee lint.txt
     grep -qx "ok: 0 lint findings" lint.txt

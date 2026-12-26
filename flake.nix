@@ -29,7 +29,7 @@
       lint-comments = pkgs.callPackage ./nix/lint-comments.nix { inherit blood blood-src; };
       sanitized = bloodbend.overrideAttrs {
         pname = "bloodbend-asan";
-        doCheck = false;
+        preBuildPhases = [ ];
         buildPhase = "blood build bloodbend.main --asan -o bloodbend";
       };
       desktopWith =
@@ -88,6 +88,11 @@
         desktop = desktopWith bloodbend;
         e2e = e2eWith bloodbend;
         default = bloodbend;
+        ci-cache = pkgs.linkFarm "bloodbend-ci-cache" {
+          inherit blood lint-comments;
+          blood-src = blood-src.outPath;
+          psychoscript-src = psychoscript-src.outPath;
+        };
       };
 
       checks.${system} = {
