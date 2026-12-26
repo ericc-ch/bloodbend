@@ -216,8 +216,9 @@ pub enum WindowCmd {
     `read-changes` still see all of it. `bloodbend control read --ref REF` prints all of it.
 
     A ref works for as long as the app keeps its control, also while a read doesn't show it. A web
-    page that takes an element away and brings it back gives it a new ref. If the text lacks what you need, the app doesn't describe
-    itself: use `bloodbend screen screenshot`.
+    page that takes an element away and brings it back gives it a new ref.
+
+    If the text lacks what you need, the app doesn't describe itself: use `bloodbend screen screenshot`.
 
     Examples:
       bloodbend window read --window 12
