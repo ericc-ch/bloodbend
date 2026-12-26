@@ -46,7 +46,7 @@ bloodbend.overrideAttrs (previous: {
     mkdir -m 700 $XDG_RUNTIME_DIR
     WLR_BACKENDS=headless WLR_HEADLESS_OUTPUTS=2 WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=pixman \
       sway -c ${swayConfig} > sway.log 2>&1 &
-    failureHook='cat sway.log'
+    failureHook='grep -v GL_ sway.log | tail -20; for log in *.log; do echo "== $log"; head -30 $log; tail -15 $log; done'
     until_true() { for _ in $(seq 100); do if "$@"; then return; fi; sleep 0.1; done; echo "gave up: $*"; return 1; }
     until_true swaymsg -q -t get_version
     export WAYLAND_DISPLAY=wayland-1
@@ -63,14 +63,12 @@ bloodbend.overrideAttrs (previous: {
     os.execve(sys.argv[2], [sys.argv[2], "globals"], {"WAYLAND_SOCKET": str(connected.fileno())})
     ' $XDG_RUNTIME_DIR/wayland-1 $PWD/check
 
-    watch() {
-      stdbuf -oL wev > "$1" &
-      viewer=$!
-      until_true grep -q 'xdg_toplevel.*width: 400; height: 300' "$1"
-    }
     matches() { ./check shot "$1" ours.ppm "''${@:3}" && grim -t ppm "$2" theirs.ppm && cmp -s ours.ppm theirs.ppm; }
 
-    watch shown.log
+    ./check hold &
+    stdbuf -oL wev > shown.log &
+    until_true grep -q 'xdg_toplevel.*width: 400; height: 300' shown.log
+    until_true grep -q 'wl_keyboard.*enter' shown.log
     for transform in normal 90 180 270 flipped flipped-90 flipped-180 flipped-270; do
       swaymsg -q output HEADLESS-1 transform $transform
       until_true matches HEADLESS-1 -oHEADLESS-1
@@ -82,23 +80,17 @@ bloodbend.overrideAttrs (previous: {
     grep -qx 'no output named NOWHERE' error
     ./example_screenshot
     test "$(head -c 4 shot.png | tail -c 3)" = PNG
-    kill $viewer
-    wait $viewer || true
 
-    watch example.log
     ./example_input
-    until_true grep -q 'button: 272 .*released' example.log
-    until_true grep -q "sym: a " example.log
-    kill $viewer 2> /dev/null || true
-    wait $viewer || true
+    until_true grep -q 'button: 272 .*released' shown.log
+    until_true grep -q "sym: a " shown.log
 
-    watch check.log
     ./check input 470 80 960 480
-    until_true grep -q 'x, y: 100.000000, 50.000000' check.log
-    until_true grep -q 'button: 273 .*released' check.log
-    until_true grep -q 'axis: 1 (horizontal), value120: -120' check.log
-    until_true grep -q "sym: B " check.log
-    kill $viewer 2> /dev/null || true
+    until_true grep -q 'x, y: 100.000000, 50.000000' shown.log
+    until_true grep -q 'button: 273 .*released' shown.log
+    until_true grep -q 'axis: 1 (horizontal), value120: -120' shown.log
+    until_true grep -q "sym: B " shown.log
+    kill %1 %2
 
     touch $out
   '';
