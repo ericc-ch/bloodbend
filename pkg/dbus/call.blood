@@ -1,0 +1,58 @@
+namespace dbus
+
+pub struct Call {
+    pub destination: dbus.protocol.BusName
+    pub path: dbus.protocol.ObjectPath
+    pub interface: dbus.protocol.InterfaceName
+    pub member: dbus.protocol.MemberName
+    pub args: Vec<dbus.protocol.Value>
+    pub returns: Vec<dbus.protocol.Type>
+    pub timeout: std.time.Duration
+}
+
+pub fn Call.get(destination: dbus.protocol.BusName, path: dbus.protocol.ObjectPath, interface: dbus.protocol.InterfaceName, property: str, timeout: std.time.Duration) -> Call {
+    Call {
+        destination: destination.clone()
+        path: path.clone()
+        interface: dbus.protocol.InterfaceName.properties()
+        member: dbus.protocol.MemberName.get()
+        args: [.Str(interface.text()), .Str(property.clone())]
+        returns: [.Variant]
+        timeout
+    }
+}
+
+pub fn Call.set(destination: dbus.protocol.BusName, path: dbus.protocol.ObjectPath, interface: dbus.protocol.InterfaceName, property: str, move value: dbus.protocol.Value, timeout: std.time.Duration) -> Call {
+    Call {
+        destination: destination.clone()
+        path: path.clone()
+        interface: dbus.protocol.InterfaceName.properties()
+        member: dbus.protocol.MemberName.set()
+        args: [.Str(interface.text()), .Str(property.clone()), dbus.protocol.Value.variant(value)]
+        returns: []
+        timeout
+    }
+}
+
+pub struct Match {
+    pub sender: Option<dbus.protocol.BusName>
+    pub path: Option<dbus.protocol.ObjectPath>
+    pub interface: Option<dbus.protocol.InterfaceName>
+    pub member: Option<dbus.protocol.MemberName>
+    pub arg0: Option<str>
+}
+
+priv fn add_key(mut rule: str, key: str, value: str) {
+    let escaped = value.replace("'", "'\\''")
+    rule.push(",$key='$escaped'")
+}
+
+pub fn Match.rule(m: Match) -> str {
+    let rule = "type='signal'"
+    if m.sender is .Some(name) { add_key(mut rule, "sender", name.text()) }
+    if m.path is .Some(path) { add_key(mut rule, "path", path.text()) }
+    if m.interface is .Some(name) { add_key(mut rule, "interface", name.text()) }
+    if m.member is .Some(name) { add_key(mut rule, "member", name.text()) }
+    if m.arg0 is .Some(text) { add_key(mut rule, "arg0", text) }
+    rule
+}

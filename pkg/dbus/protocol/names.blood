@@ -1,0 +1,101 @@
+namespace dbus.protocol
+
+const MAX_NAME: u64 = 255
+
+@derive(Eq, Show)
+pub struct Invalid { pub what: str }
+
+@derive(Eq, Show)
+pub struct BusName { priv text: str }
+
+@derive(Eq, Show)
+pub struct ObjectPath { priv text: str }
+
+@derive(Eq, Show)
+pub struct InterfaceName { priv text: str }
+
+@derive(Eq, Show)
+pub struct MemberName { priv text: str }
+
+@derive(Eq, Show)
+pub struct ErrorName { priv text: str }
+
+pub fn BusName.parse(text: str) -> BusName fails { Invalid } {
+    let valid = text.len() <= MAX_NAME && if text.starts_with(":") {
+        elements(std.bytes.of_str(text), 1, 2, true, true)
+    } else {
+        elements(std.bytes.of_str(text), 0, 2, true, false)
+    }
+    if !valid { fail Invalid { what: "\"$text\" is not a bus name" } }
+    BusName { text: text.clone() }
+}
+
+pub fn ObjectPath.parse(text: str) -> ObjectPath fails { Invalid } {
+    if !valid_path(std.bytes.of_str(text)) { fail Invalid { what: "\"$text\" is not an object path" } }
+    ObjectPath { text: text.clone() }
+}
+
+pub fn InterfaceName.parse(text: str) -> InterfaceName fails { Invalid } {
+    if !dotted(text) { fail Invalid { what: "\"$text\" is not an interface name" } }
+    InterfaceName { text: text.clone() }
+}
+
+pub fn ErrorName.parse(text: str) -> ErrorName fails { Invalid } {
+    if !dotted(text) { fail Invalid { what: "\"$text\" is not an error name" } }
+    ErrorName { text: text.clone() }
+}
+
+pub fn MemberName.parse(text: str) -> MemberName fails { Invalid } {
+    let valid = text.len() <= MAX_NAME && !text.contains(".") && elements(std.bytes.of_str(text), 0, 1, false, false)
+    if !valid { fail Invalid { what: "\"$text\" is not a member name" } }
+    MemberName { text: text.clone() }
+}
+
+pub fn BusName.bus() -> BusName { BusName { text: "org.freedesktop.DBus" } }
+pub fn ObjectPath.bus() -> ObjectPath { ObjectPath { text: "/org/freedesktop/DBus" } }
+pub fn InterfaceName.bus() -> InterfaceName { InterfaceName { text: "org.freedesktop.DBus" } }
+pub fn InterfaceName.properties() -> InterfaceName { InterfaceName { text: "org.freedesktop.DBus.Properties" } }
+pub fn MemberName.add_match() -> MemberName { MemberName { text: "AddMatch" } }
+pub fn MemberName.get() -> MemberName { MemberName { text: "Get" } }
+pub fn MemberName.set() -> MemberName { MemberName { text: "Set" } }
+
+pub fn BusName.text(name: BusName) -> str { name.text.clone() }
+pub fn ObjectPath.text(path: ObjectPath) -> str { path.text.clone() }
+pub fn InterfaceName.text(name: InterfaceName) -> str { name.text.clone() }
+pub fn MemberName.text(name: MemberName) -> str { name.text.clone() }
+pub fn ErrorName.text(name: ErrorName) -> str { name.text.clone() }
+
+priv fn dotted(text: str) -> bool {
+    text.len() <= MAX_NAME && elements(std.bytes.of_str(text), 0, 2, false, false)
+}
+
+priv fn is_letter(c: u8) -> bool { std.text.is_ascii_alpha(c) || c == '_' }
+
+priv fn elements(bytes: [u8], from: u64, least: u64, hyphen: bool, digit_first: bool) -> bool {
+    loop (i: u64 = from, start: u64 = from, count: u64 = 1) {
+        if i == bytes.len() { break i > start && count >= least }
+        let c = bytes[i]
+        if c == '.' {
+            if i == start { break false }
+            continue(i + 1, i + 1, count + 1)
+        }
+        let fine = is_letter(c) || (hyphen && c == '-') || (std.text.is_ascii_digit(c) && (digit_first || i > start))
+        if !fine { break false }
+        continue(i + 1, start, count)
+    }
+}
+
+priv fn valid_path(b: [u8]) -> bool {
+    if b.len() == 0 || b[0] != '/' { return false }
+    if b.len() == 1 { return true }
+    loop (i: u64 = 1, start: u64 = 1) {
+        if i == b.len() { break i > start }
+        let c = b[i]
+        if c == '/' {
+            if i == start { break false }
+            continue(i + 1, i + 1)
+        }
+        if !(is_letter(c) || std.text.is_ascii_digit(c)) { break false }
+        continue(i + 1, start)
+    }
+}

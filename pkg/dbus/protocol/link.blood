@@ -1,0 +1,260 @@
+namespace dbus.protocol
+
+const MAX_LINE: u64 = 16384
+const MAX_EVENTS: u64 = 16384
+
+@derive(Copy, Eq)
+priv enum Step {
+    Challenge
+    Verdict
+    Hello
+    Ready
+}
+
+@derive(Eq, Show)
+pub struct Signal {
+    pub sender: Option<BusName>
+    pub path: ObjectPath
+    pub interface: InterfaceName
+    pub member: MemberName
+    pub args: Vec<Value>
+}
+
+@derive(Eq, Show)
+pub struct IncomingCall {
+    priv serial: u32
+    priv reply_expected: bool
+    pub sender: Option<BusName>
+    pub path: ObjectPath
+    pub interface: Option<InterfaceName>
+    pub member: MemberName
+    pub args: Vec<Value>
+}
+
+@derive(Eq, Show)
+pub enum Event {
+    Signal(Signal)
+    Call(IncomingCall)
+    Overflow { lost: u64 }
+    Closed { why: str }
+}
+
+@derive(Eq, Show)
+pub enum Answer {
+    Reply(Vec<Value>)
+    Error { name: ErrorName, message: str }
+}
+
+pub struct Link {
+    priv step: Step
+    priv input: Vec<u8> = []
+    priv output: Vec<u8> = []
+    priv serial: u32 = 0
+    priv hello: u32 = 0
+    priv name: Option<BusName> = .None
+    priv waiting: std.Map<u32, BusName> = std.Map.new()
+    priv answers: std.Map<u32, Answer> = std.Map.new()
+    priv events: std.VecDeque<Event> = std.VecDeque.new()
+    priv lost: u64 = 0
+}
+
+pub fn Link.new() -> Link {
+    let link = Link { step: .Challenge }
+    link.output.push_byte(0)
+    link.output.push_str("AUTH EXTERNAL\r\nDATA\r\nBEGIN\r\n")
+    link
+}
+
+pub fn Link.name(link: Link) -> Option<BusName> { link.name.clone() }
+
+pub fn Link.take_output(mut link: Link) -> Vec<u8> {
+    let out: Vec<u8> = []
+    std.mem.swap(mut out, mut link.output)
+    out
+}
+
+priv fn Link.next_serial(mut link: Link) -> u32 {
+    link.serial = if link.serial == 4294967295u32 { 1u32 } else { link.serial + 1 }
+    link.serial
+}
+
+priv fn Link.push(mut link: Link, mut message: Message) -> u32 fails { Invalid } {
+    message.serial = link.next_serial()
+    let bytes = message.encode()?
+    link.output.push_bytes(bytes)
+    message.serial
+}
+
+pub fn Link.call(mut link: Link, destination: BusName, path: ObjectPath, interface: InterfaceName, member: MemberName, args: [Value]) -> u32 fails { Invalid } {
+    let message = Message {
+        kind: .Call
+        destination: .Some(destination.clone())
+        path: .Some(path.clone())
+        interface: .Some(interface.clone())
+        member: .Some(member.clone())
+        body: args.to_vec()
+    }
+    let serial = link.push(mut message)?
+    link.waiting.insert(serial, destination.clone())
+    serial
+}
+
+pub fn Link.reply(mut link: Link, call: IncomingCall, args: [Value]) fails { Invalid } {
+    if !call.reply_expected { return }
+    let message = Message {
+        kind: .Return
+        flags: NO_REPLY_EXPECTED
+        reply_serial: .Some(call.serial)
+        destination: call.sender.clone()
+        body: args.to_vec()
+    }
+    let _ = link.push(mut message)?
+}
+
+pub fn Link.reply_error(mut link: Link, call: IncomingCall, name: ErrorName, text: str) fails { Invalid } {
+    if !call.reply_expected { return }
+    let message = Message {
+        kind: .Error
+        flags: NO_REPLY_EXPECTED
+        reply_serial: .Some(call.serial)
+        destination: call.sender.clone()
+        error_name: .Some(name.clone())
+        body: [Value.Str(text.clone())]
+    }
+    let _ = link.push(mut message)?
+}
+
+pub fn Link.take_answer(mut link: Link, serial: u32) -> Option<Answer> {
+    link.answers.remove(serial)
+}
+
+pub fn Link.forget(mut link: Link, serial: u32) {
+    let _ = link.waiting.remove(serial)
+}
+
+pub fn Link.next_event(mut link: Link) -> Option<Event> {
+    if link.events.pop_front() is .Some(event) { return .Some(event.clone()) }
+    if link.lost == 0 { return .None }
+    let lost = link.lost
+    link.lost = 0
+    .Some(.Overflow { lost })
+}
+
+pub fn Link.receive(mut link: Link, bytes: [u8]) fails { Invalid } {
+    link.input.push_bytes(bytes)
+    while link.step == .Challenge || link.step == .Verdict {
+        if !link.authenticate()? { return }
+    }
+    loop {
+        let .Some(length) = frame_length(link.input)? else { break }
+        if link.input.len() < length { break }
+        let message = Message.decode(link.input.view_of()[0..length])?
+        link.input.consume(length)
+        link.handle(message)?
+    }
+}
+
+priv fn Link.authenticate(mut link: Link) -> bool fails { Invalid } {
+    let .Some(newline) = std.bytes.find_byte_opt(link.input, '\n') else {
+        if link.input.len() > MAX_LINE { fail Invalid { what: "the authentication line is too long" } }
+        return false
+    }
+    if newline == 0 || link.input[newline - 1] != '\r' { fail Invalid { what: "the authentication line does not end in CR LF" } }
+    let line = try { std.text.from_utf8_slice(link.input.view_of()[0..newline - 1])? } catch { std.Malformed { .. } => fail Invalid { what: "the authentication line is not text" } }
+    link.input.consume(newline + 1)
+    if link.step == .Challenge {
+        if line != "DATA" { fail Invalid { what: "the bus refused to authenticate: $line" } }
+        link.step = .Verdict
+        return true
+    }
+    if !line.starts_with("OK ") { fail Invalid { what: "the bus refused to authenticate: $line" } }
+    link.step = .Hello
+    let hello = MemberName { text: "Hello" }
+    link.hello = link.call(BusName.bus(), ObjectPath.bus(), InterfaceName.bus(), hello, [])?
+    true
+}
+
+priv fn Link.handle(mut link: Link, move message: Message) fails { Invalid } {
+    match message.kind {
+        .Return | .Error => link.answered(message)?,
+        .Signal => link.heard(message),
+        .Call => link.asked(message)?,
+        .Unknown => {}
+    }
+}
+
+priv fn may_answer(destination: BusName, sender: Option<BusName>) -> bool {
+    let .Some(from) = sender else { return true }
+    if from.text == "org.freedesktop.DBus" { return true }
+    if destination.text == "org.freedesktop.DBus" { return false }
+    !destination.text.starts_with(":") || from.text == destination.text
+}
+
+priv fn Link.answered(mut link: Link, move message: Message) fails { Invalid } {
+    let .Some(serial) = message.reply_serial else { return }
+    let .Some(destination) = link.waiting.get_cloned(serial) else { return }
+    if !may_answer(destination, message.sender) { return }
+    let _ = link.waiting.remove(serial)
+    if serial == link.hello && link.step == .Hello {
+        if message.kind != .Return || message.body.len() != 1 { fail Invalid { what: "the bus refused Hello" } }
+        let .Str(name) = message.body[0] else { fail Invalid { what: "the bus gave no name" } }
+        link.name = .Some(BusName.parse(name)?)
+        link.step = .Ready
+        return
+    }
+    if message.kind == .Return {
+        link.answers.insert(serial, Answer.Reply(message.body))
+        return
+    }
+    let text = if message.body.len() > 0 {
+        match message.body[0] {
+            .Str(first) => first.clone(),
+            _ => "",
+        }
+    } else {
+        ""
+    }
+    if message.error_name is .Some(name) {
+        link.answers.insert(serial, Answer.Error { name: name.clone(), message: text })
+    }
+}
+
+priv fn Link.keep(mut link: Link, move event: Event) {
+    if link.events.len() >= MAX_EVENTS || link.lost > 0 {
+        link.lost += 1
+        return
+    }
+    link.events.push_back(event)
+}
+
+priv fn Link.heard(mut link: Link, move message: Message) {
+    let .Some(path) = message.path else { return }
+    let .Some(interface) = message.interface else { return }
+    let .Some(member) = message.member else { return }
+    link.keep(Event.Signal(Signal {
+        sender: message.sender.clone()
+        path: path.clone()
+        interface: interface.clone()
+        member: member.clone()
+        args: message.body.clone()
+    }))
+}
+
+priv fn Link.asked(mut link: Link, move message: Message) fails { Invalid } {
+    let .Some(path) = message.path else { return }
+    let .Some(member) = message.member else { return }
+    let call = IncomingCall {
+        serial: message.serial
+        reply_expected: message.flags & NO_REPLY_EXPECTED == 0
+        sender: message.sender.clone()
+        path: path.clone()
+        interface: message.interface.clone()
+        member: member.clone()
+        args: message.body.clone()
+    }
+    if call.member.text == "Ping" && call.interface == .Some(InterfaceName { text: "org.freedesktop.DBus.Peer" }) {
+        link.reply(call, [])?
+        return
+    }
+    link.keep(Event.Call(call))
+}

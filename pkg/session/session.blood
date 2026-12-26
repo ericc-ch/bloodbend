@@ -1,36 +1,76 @@
 namespace session
 
 const TIMEOUT_MS: i64 = 2000
-const LOGIN: str = "org.freedesktop.login1"
 
-// WORKAROUND: takes the buses' socket paths, because a layer that needs `Env` can't use `with_timeout` yet. https://github.com/anomalyco/blood/issues/5610
-pub layer Session.Live(system_bus: str, session_bus: str): desktop.Session needs { std.sys.Net, std.sys.Unix, std.tasks.Tasks } {
+priv struct Names {
+    login: dbus.protocol.BusName
+    user_object: dbus.protocol.ObjectPath
+    user: dbus.protocol.InterfaceName
+    session: dbus.protocol.InterfaceName
+    notifications: dbus.protocol.BusName
+    notifications_object: dbus.protocol.ObjectPath
+    notifications_interface: dbus.protocol.InterfaceName
+    notify: dbus.protocol.MemberName
+}
+
+pub layer Session.Live(system: dbus.Address, user: dbus.Address): desktop.Session needs { std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Unix } fails { desktop.Error } {
+    let names: Names = session_names()?
+
     fn locked() -> bool fails { desktop.Error } {
-        let display = property(system_bus, dbus.Object { to: LOGIN, path: "/org/freedesktop/login1/user/self" }, "$LOGIN.User", "Display")?
-        let parts = display.items()
-        if parts.len() != 2 { fail .Protocol("logind has no graphical session") }
-        let path = parts[1].as_str() ?? ""
-        property(system_bus, dbus.Object { to: LOGIN, path }, "$LOGIN.Session", "LockedHint")?.as_bool() ?? fail .Protocol("logind's LockedHint isn't a bool")
+        let bus = open(system)?
+        defer bus.close()
+        let display = property(mut bus, names.login, names.user_object, names.user, "Display")?
+        let .Struct(parts) = display else { fail .Protocol("logind's Display is unreadable") }
+        if parts.len() != 2 { fail .Protocol("logind's Display is unreadable") }
+        let .Str(id) = parts[0] else { fail .Protocol("logind's Display is unreadable") }
+        let .Path(path) = parts[1] else { fail .Protocol("logind's Display is unreadable") }
+        if id.is_empty() { fail .Protocol("logind has no graphical session") }
+        let hint = property(mut bus, names.login, path, names.session, "LockedHint")?
+        let .Bool(locked) = hint else { fail .Protocol("logind's LockedHint isn't a bool") }
+        locked
     }
     fn notify(title: str, body: str) fails { desktop.Error } {
-        let args: Vec<dbus.Value> = [
-            .Str("bloodbend"), .U32(0), .Str("input-mouse"), .Str(title.clone()), .Str(body.clone())
-            .Array { of: "s", items: [] }, .Array { of: "{sv}", items: [] }, .I32(-1)
-        ]
-        let _ = ask(session_bus, dbus.Call {
-            to: "org.freedesktop.Notifications", path: "/org/freedesktop/Notifications"
-            interface: "org.freedesktop.Notifications", method: "Notify", args
-        })?
+        let bus = open(user)?
+        defer bus.close()
+        let message = dbus.Call {
+            destination: names.notifications.clone()
+            path: names.notifications_object.clone()
+            interface: names.notifications_interface.clone()
+            member: names.notify.clone()
+            args: [
+                .Str("bloodbend"), .Uint32(0), .Str("input-mouse"), .Str(title.clone()), .Str(body.clone())
+                .Array { element: .Str, items: [] }
+                .Dict { key: .Str, value: .Variant, entries: [] }
+                .Int32(-1)
+            ]
+            returns: [.Uint32]
+            timeout: std.time.millis(TIMEOUT_MS)
+        }
+        let _ = bus.call(message) catch { e => fail .Unavailable(e.message()) }
     }
 }
 
-priv fn ask(bus: str, call: dbus.Call) -> Vec<dbus.Value> needs { std.sys.Net, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error } {
-    dbus.call_once(bus, call, std.time.millis(TIMEOUT_MS)) catch { e => fail .Unavailable(e.message()) }
+priv fn session_names() -> Names fails { desktop.Error } {
+    try {
+        Names {
+            login: dbus.protocol.BusName.parse("org.freedesktop.login1")?
+            user_object: dbus.protocol.ObjectPath.parse("/org/freedesktop/login1/user/self")?
+            user: dbus.protocol.InterfaceName.parse("org.freedesktop.login1.User")?
+            session: dbus.protocol.InterfaceName.parse("org.freedesktop.login1.Session")?
+            notifications: dbus.protocol.BusName.parse("org.freedesktop.Notifications")?
+            notifications_object: dbus.protocol.ObjectPath.parse("/org/freedesktop/Notifications")?
+            notifications_interface: dbus.protocol.InterfaceName.parse("org.freedesktop.Notifications")?
+            notify: dbus.protocol.MemberName.parse("Notify")?
+        }
+    } catch { dbus.protocol.Invalid { what } => fail .Protocol(what.clone()) }
 }
 
-priv fn property(bus: str, of: dbus.Object, interface: str, name: str) -> dbus.Value needs { std.sys.Net, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error } {
-    let reply = ask(bus, dbus.Call.get(of, interface, name))?
-    let inner: Vec<dbus.Value> = if reply.len() == 1 { reply[0].items() } else { [] }
-    if inner.len() != 1 { fail .Protocol("logind's $name is unreadable") }
-    inner[0].clone()
+priv fn open(address: dbus.Address) -> dbus.Connection needs { std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Unix } fails { desktop.Error } {
+    dbus.Connection.open(address, std.time.millis(TIMEOUT_MS)) catch { e => fail .Unavailable(e.message()) }
+}
+
+priv fn property(mut bus: dbus.Connection, destination: dbus.protocol.BusName, path: dbus.protocol.ObjectPath, interface: dbus.protocol.InterfaceName, name: str) -> dbus.protocol.Value needs { std.sys.Clock, std.sys.Net, std.sys.Poll } fails { desktop.Error } {
+    let reply = bus.call(dbus.Call.get(destination, path, interface, name, std.time.millis(TIMEOUT_MS))) catch { e => fail .Unavailable(e.message()) }
+    let .Variant(inner) = reply[0] else { fail .Protocol("logind's $name is unreadable") }
+    Box.view(inner).to_owned()
 }

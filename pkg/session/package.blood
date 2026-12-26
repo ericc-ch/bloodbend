@@ -1,1 +1,5 @@
-Package { name: "session", caps: [], deps: [Dep { name: "dbus" }, Dep { name: "desktop" }] }
+Package {
+    name: "session"
+    caps: [.Clock, .Env, .Net]
+    deps: [Dep { name: "dbus", caps: [.Clock, .Env, .Net] }, Dep { name: "dbus.protocol", caps: [] }, Dep { name: "desktop" }]
+}

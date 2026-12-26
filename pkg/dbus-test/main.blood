@@ -1,0 +1,546 @@
+namespace dbus_check
+
+const ROUNDS: u64 = 40000
+const SEED: u64 = 20261226
+const FLOOD: u32 = 20000
+const BIG_ENDIAN_SEED: str = "4202000100000080000000020000002605017500000000010801670018796e716975787464736f6761796128737529617b73767d760000000100fffe00030000fffffffc00000005fffffffffffffffa00000000000000073ff80000000000000000000173000000000000022f6f0005617b73767d00000000000002616200000000000c0000000000000001780000000000000100000010000000016b000169000000000000000104286969290000000000000100000002"
+
+struct Failed { what: str }
+
+priv fn expect(ok: bool, what: str) fails { Failed } {
+    if !ok { fail Failed { what: what.clone() } }
+}
+
+priv fn seconds(n: i64) -> std.time.Duration { std.time.seconds(n) }
+
+priv fn path(text: str) -> dbus.protocol.ObjectPath fails { dbus.protocol.Invalid } { dbus.protocol.ObjectPath.parse(text)? }
+priv fn interface(text: str) -> dbus.protocol.InterfaceName fails { dbus.protocol.Invalid } { dbus.protocol.InterfaceName.parse(text)? }
+priv fn member(text: str) -> dbus.protocol.MemberName fails { dbus.protocol.Invalid } { dbus.protocol.MemberName.parse(text)? }
+priv fn bus_name(text: str) -> dbus.protocol.BusName fails { dbus.protocol.Invalid } { dbus.protocol.BusName.parse(text)? }
+
+priv fn everything() -> Vec<dbus.protocol.Value> fails { dbus.protocol.Invalid } {
+    let options_type: dbus.protocol.Type = .Dict { key: .Str, value: .Variant }
+    let pairs: Vec<dbus.protocol.Value> = [
+        .Struct([.Str("x"), .Uint32(1)])
+        .Struct([.Str("y"), .Uint32(2)])
+    ]
+    let names: Vec<dbus.protocol.Value> = [.Str("a")]
+    let options: Vec<dbus.protocol.Entry> = [
+        dbus.protocol.Entry { key: .Str("k"), value: dbus.protocol.Value.variant(.Int32(-1)) }
+        dbus.protocol.Entry { key: .Str("l"), value: dbus.protocol.Value.variant(.Array { element: .Str, items: names }) }
+    ]
+    let variants: Vec<dbus.protocol.Value> = [
+        dbus.protocol.Value.variant(.Str("x"))
+        dbus.protocol.Value.variant(dbus.protocol.Value.variant(.Uint32(7)))
+    ]
+    let one: Vec<dbus.protocol.Value> = [.Int32(1)]
+    let none: Vec<dbus.protocol.Value> = []
+    let two: Vec<dbus.protocol.Value> = [.Int32(2), .Int32(3)]
+    let nested: Vec<dbus.protocol.Value> = [
+        .Array { element: .Int32, items: one }
+        .Array { element: .Int32, items: none }
+        .Array { element: .Int32, items: two }
+    ]
+    let bytes: Vec<u8> = [0u8, 1u8, 255u8]
+    let out: Vec<dbus.protocol.Value> = [
+        .Byte(200)
+        .Bool(true)
+        .Int16(-2)
+        .Uint16(65535)
+        .Int32(-3)
+        .Uint32(4000000000)
+        .Int64(-5000000000)
+        .Uint64(18000000000000000000)
+        .Double(1.5)
+        .Str("h\u{e9}llo")
+        .Path(path("/a/b")?)
+        .Signature(dbus.protocol.Signature.of([options_type])?)
+        .Bytes(bytes)
+        .Array { element: .Struct([.Str, .Uint32]), items: pairs }
+        .Dict { key: .Str, value: .Variant, entries: options }
+        .Array { element: .Variant, items: variants }
+        .Struct([.Int32(1), .Int32(-1)])
+        dbus.protocol.Value.variant(.Struct([.Int32(2), .Int32(3)]))
+        .Array { element: .Str, items: [] }
+        .Dict { key: .Uint32, value: .Str, entries: [] }
+        .Array { element: .Array(.Int32), items: nested }
+    ]
+    out
+}
+
+priv fn everything_types() -> Vec<dbus.protocol.Type> {
+    [
+        .Byte, .Bool, .Int16, .Uint16, .Int32, .Uint32, .Int64, .Uint64, .Double, .Str, .Path, .Signature
+        .Array(.Byte)
+        .Array(.Struct([.Str, .Uint32]))
+        .Dict { key: .Str, value: .Variant }
+        .Array(.Variant)
+        .Struct([.Int32, .Int32])
+        .Variant
+        .Array(.Str)
+        .Dict { key: .Uint32, value: .Str }
+        .Array(.Array(.Int32))
+    ]
+}
+
+priv fn name_is_bus(text: str) -> bool {
+    let _ = dbus.protocol.BusName.parse(text) catch { dbus.protocol.Invalid { .. } => return false }
+    true
+}
+
+priv fn name_is_path(text: str) -> bool {
+    let _ = dbus.protocol.ObjectPath.parse(text) catch { dbus.protocol.Invalid { .. } => return false }
+    true
+}
+
+priv fn name_is_interface(text: str) -> bool {
+    let _ = dbus.protocol.InterfaceName.parse(text) catch { dbus.protocol.Invalid { .. } => return false }
+    true
+}
+
+priv fn name_is_error(text: str) -> bool {
+    let _ = dbus.protocol.ErrorName.parse(text) catch { dbus.protocol.Invalid { .. } => return false }
+    true
+}
+
+priv fn name_is_member(text: str) -> bool {
+    let _ = dbus.protocol.MemberName.parse(text) catch { dbus.protocol.Invalid { .. } => return false }
+    true
+}
+
+priv fn is_signature(types: Vec<dbus.protocol.Type>) -> bool {
+    let _ = dbus.protocol.Signature.of(types) catch { dbus.protocol.Invalid { .. } => return false }
+    true
+}
+
+priv fn nested(depth: u64) -> dbus.protocol.Type {
+    let of: dbus.protocol.Type = .Int32
+    for _ in 0..depth { of = .Array(of.clone()) }
+    of
+}
+
+priv fn reads_signature(text: str) -> bool fails { dbus.protocol.Invalid } {
+    let message = dbus.protocol.Message {
+        kind: .Return
+        serial: 1
+        reply_serial: .Some(1)
+        body: [.Signature(dbus.protocol.Signature.of([.Int32, .Int32, .Int32, .Int32])?)]
+    }
+    let bytes = message.encode()?
+    let patched = std.bytes.of_str(text)
+    if patched.len() != 4 { return false }
+    let start = bytes.len() - 5
+    for i in 0..4 { bytes[start + i] = patched[i] }
+    let _ = dbus.protocol.Message.decode(bytes) catch { dbus.protocol.Invalid { .. } => return false }
+    true
+}
+
+priv fn is_address(text: str) -> bool fails { dbus.Error } {
+    let _ = dbus.Address.parse(text) catch { dbus.Error.Refused(_) => return false, _ => ? }
+    true
+}
+
+priv fn parsing() fails { Failed, dbus.Error, dbus.protocol.Invalid } {
+    expect(name_is_bus(":1.42") && name_is_bus("org.a-b.C"), "good bus names")?
+    expect(!name_is_bus("") && !name_is_bus("org") && !name_is_bus("org.1a") && !name_is_bus("a..b"), "bad bus names")?
+    expect(name_is_path("/") && name_is_path("/a/b_1"), "good paths")?
+    expect(!name_is_path("") && !name_is_path("a") && !name_is_path("/a/") && !name_is_path("//a") && !name_is_path("/a-b"), "bad paths")?
+    expect(name_is_interface("a.b") && !name_is_interface("a") && !name_is_interface("a.b-c"), "interface names")?
+    expect(name_is_error("a.b") && !name_is_error("a."), "error names")?
+    expect(name_is_member("Get_1") && !name_is_member("a.b") && !name_is_member("1a") && !name_is_member(""), "member names")?
+    expect(is_signature([]) && is_signature([.Dict { key: .Str, value: .Struct([.Int32, .Variant]) }, nested(32)]), "good types")?
+    expect(!is_signature([.Struct([])]), "an empty struct")?
+    expect(!is_signature([.Dict { key: .Variant, value: .Str }]) && !is_signature([.Dict { key: .Array(.Str), value: .Str }]), "a key that is not basic")?
+    expect(!is_signature([nested(33)]), "33 nested arrays")?
+    expect(reads_signature("iiii")? && reads_signature("a{si")? == false && reads_signature("aaii")?, "signatures from the wire")?
+    expect(!reads_signature("()ii")? && !reads_signature("a{vs")? && !reads_signature("ii\u{e9}")? && !reads_signature("iiia")?, "bad signatures from the wire")?
+    expect(is_address("unix:path=/tmp/a%20b,guid=1")? && is_address("tcp:host=x;unix:path=/b")?, "good addresses")?
+    expect(!is_address("unix:abstract=x")? && !is_address("tcp:host=x")? && !is_address("unix:path=%zz")? && !is_address("")?, "bad addresses")?
+}
+
+priv fn accessors() fails { Failed, dbus.protocol.Invalid, dbus.protocol.WrongType } {
+    let v = everything()?
+    expect(v[0].as_byte()? == 200 && v[1].as_bool()?, "y b")?
+    expect(v[2].as_int16()? == -2 && v[3].as_uint16()? == 65535, "n q")?
+    expect(v[4].as_int32()? == -3 && v[5].as_uint32()? == 4000000000, "i u")?
+    expect(v[6].as_int64()? == -5000000000 && v[7].as_uint64()? == 18000000000000000000, "x t")?
+    expect(v[8].as_double()? == 1.5 && v[9].as_str()? == "h\u{e9}llo", "d s")?
+    expect(v[10].as_path()?.text() == "/a/b" && v[11].as_signature()?.types().len() == 1, "o g")?
+    expect(v[12].as_bytes()?.len() == 3 && v[13].as_array(.Struct([.Str, .Uint32]))?.len() == 2, "ay a")?
+    expect(v[14].as_dict(.Str, .Variant)?.len() == 2 && v[16].as_struct([.Int32, .Int32])?.len() == 2, "a{sv} (ii)")?
+    expect(v[17].as_variant()?.type_of() == .Struct([.Int32, .Int32]), "v")?
+    let fd = dbus.protocol.Value.UnixFd(3)
+    expect(fd.as_unix_fd()? == 3, "h")?
+    let converted = try { v[5].as_str()? } catch {
+        dbus.protocol.WrongType { wanted, got } => {
+            expect(wanted == .Str && got == .Uint32, "an accessor does not convert")?
+            ""
+        }
+    }
+    let through = try { v[17].as_struct([.Int32, .Int32])? } catch {
+        dbus.protocol.WrongType { got, .. } => {
+            expect(got == .Variant, "an accessor does not look inside a variant")?
+            []
+        }
+    }
+    let other = try { v[14].as_dict(.Str, .Str)? } catch {
+        dbus.protocol.WrongType { got, .. } => {
+            expect(got == .Dict { key: .Str, value: .Variant }, "a dictionary of other types")?
+            []
+        }
+    }
+    expect(converted.is_empty() && through.len() == 0 && other.len() == 0, "wrong types give nothing")?
+    let m = dbus.Match { sender: .None, path: .None, interface: .None, member: .None, arg0: .Some("it's") }
+    expect(m.rule() == "type='signal',arg0='it'\\''s'", "match rule quoting")?
+}
+
+priv fn hex_bytes(text: str) -> Vec<u8> fails { std.Malformed } { std.enc.hex_decode_vec(text)? }
+
+priv fn seeds() -> Vec<Vec<u8>> fails { dbus.protocol.Invalid, std.Malformed } {
+    let out: Vec<Vec<u8>> = [hex_bytes(BIG_ENDIAN_SEED)?]
+    let call = dbus.protocol.Message {
+        kind: .Call
+        serial: 1
+        path: .Some(path("/a")?)
+        interface: .Some(interface("a.b")?)
+        member: .Some(member("M")?)
+        destination: .Some(bus_name("a.b")?)
+        body: everything()?
+    }
+    out.push(call.encode()?)
+    let reply = dbus.protocol.Message {
+        kind: .Return
+        serial: 2
+        reply_serial: .Some(1)
+        sender: .Some(bus_name(":1.1")?)
+        body: everything()?
+    }
+    out.push(reply.encode()?)
+    let error = dbus.protocol.Message {
+        kind: .Error
+        serial: 3
+        reply_serial: .Some(1)
+        error_name: .Some(dbus.protocol.ErrorName.parse("a.b")?)
+        body: [.Str("no")]
+    }
+    out.push(error.encode()?)
+    let signal = dbus.protocol.Message {
+        kind: .Signal
+        serial: 4
+        path: .Some(path("/a")?)
+        interface: .Some(interface("a.b")?)
+        member: .Some(member("S")?)
+        body: [.Uint32(1)]
+    }
+    out.push(signal.encode()?)
+    out
+}
+
+priv fn below(mut state: u64, limit: u64) -> u64 {
+    state = state.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407)
+    (state >> 33) % limit
+}
+
+priv fn mutate(seed: Vec<u8>, mut state: u64) -> Vec<u8> {
+    let interesting = std.bytes.of_str("(){}avsogybnqiuxtdh")
+    let out = seed.clone()
+    let changes = 1 + below(mut state, 4)
+    for _ in 0..changes {
+        let kind = below(mut state, 5)
+        let at = below(mut state, out.len())
+        if kind == 0 {
+            out[at] = out[at] ^ (1u8 << below(mut state, 8).to_u8())
+        } else if kind == 1 {
+            out[at] = interesting[below(mut state, interesting.len())]
+        } else if kind == 2 {
+            out[at] = below(mut state, 256).to_u8()
+        } else if kind == 3 && out.len() > 17 {
+            out.truncate(16 + below(mut state, out.len() - 16))
+        } else {
+            out[at] = 255
+        }
+    }
+    out
+}
+
+priv fn greeting() -> Vec<u8> fails { dbus.protocol.Invalid } {
+    let out = std.bytes.of_str("DATA\r\nOK 1\r\n")
+    let hello = dbus.protocol.Message { kind: .Return, serial: 1, reply_serial: .Some(1), body: [.Str(":1.1")] }
+    out.push_bytes(hello.encode()?)
+    out
+}
+
+priv fn accepts(start: Vec<u8>, bytes: Vec<u8>) -> bool {
+    let link = dbus.protocol.Link.new()
+    link.receive(start) catch { dbus.protocol.Invalid { .. } => return false }
+    link.receive(bytes) catch { dbus.protocol.Invalid { .. } => return false }
+    let _ = link.next_event()
+    let message = dbus.protocol.Message.decode(bytes) catch { dbus.protocol.Invalid { .. } => return false }
+    let _ = message.encode() catch { dbus.protocol.Invalid { .. } => return true }
+    true
+}
+
+priv fn fuzz() -> (u64, u64) fails { Failed, dbus.protocol.Invalid, std.Malformed } {
+    let all = seeds()?
+    let start = greeting()?
+    for seed in all { expect(accepts(start, seed), "an unchanged fuzz seed decodes")? }
+    let state = SEED
+    let decoded: u64 = 0
+    for _ in 0..ROUNDS {
+        let pick = below(mut state, all.len())
+        if accepts(start, mutate(all[pick], mut state)) { decoded += 1 }
+    }
+    expect(decoded > 0 && decoded < ROUNDS, "the fuzz reaches both outcomes")?
+    (decoded, ROUNDS - decoded)
+}
+
+priv fn to_peer(name: str, move args: Vec<dbus.protocol.Value>, move returns: Vec<dbus.protocol.Type>) -> dbus.Call fails { dbus.protocol.Invalid } {
+    dbus.Call {
+        destination: bus_name("test.Peer")?
+        path: path("/test")?
+        interface: interface("test.Peer")?
+        member: member(name)?
+        args
+        returns
+        timeout: seconds(20)
+    }
+}
+
+priv fn text_call(name: str, text: str) -> dbus.Call fails { dbus.protocol.Invalid } {
+    let args: Vec<dbus.protocol.Value> = [.Str(text.clone())]
+    to_peer(name, args, [.Str])?
+}
+
+priv fn emit(count: u32, big: bool) -> dbus.Call fails { dbus.protocol.Invalid } {
+    let args: Vec<dbus.protocol.Value> = [.Uint32(count), .Bool(big)]
+    to_peer("Emit", args, [])?
+}
+
+priv fn failure(mut bus: dbus.Connection, move call: dbus.Call) -> Option<dbus.Error> needs { std.sys.Clock, std.sys.Net, std.sys.Poll } {
+    let _ = bus.call(call) catch { e => return .Some(e.clone()) }
+    .None
+}
+
+priv fn refused(mut bus: dbus.Connection, move value: dbus.protocol.Value, what: str) needs { std.sys.Clock, std.sys.Net, std.sys.Poll } fails { Failed, dbus.protocol.Invalid } {
+    let args: Vec<dbus.protocol.Value> = [value]
+    let outcome = failure(mut bus, to_peer("Echo", args, [.Str])?)
+    expect(outcome is .Some(.Refused(_)), "refused before sending: $what")?
+}
+
+@derive(Copy)
+priv struct Flood { ticks: u64, lost: u64, last: u32 }
+
+priv fn ticks(mut bus: dbus.Connection) -> Flood needs { std.sys.Clock, std.sys.Net, std.sys.Poll } fails { Failed, dbus.protocol.WrongType } {
+    let flood = Flood { ticks: 0, lost: 0, last: 0 }
+    loop {
+        let .Some(event) = bus.next_event(std.time.millis(300)) else { break }
+        match event {
+            .Signal(signal) => {
+                if signal.interface.text() != "test.Signals" { continue }
+                expect(signal.member.text() == "Tick" && signal.path.text() == "/test" && signal.sender.is_some(), "a signal's header")?
+                expect(signal.args[1].as_str()? == "tick", "a signal's arguments")?
+                let number = signal.args[0].as_uint32()?
+                expect(number.to_u64() == flood.ticks, "signals arrive in order")?
+                flood.last = number
+                flood.ticks += 1
+            }
+            .Overflow { lost } => flood.lost += lost,
+            .Call(_) => fail Failed { what: "an unexpected call" },
+            .Closed { why } => fail Failed { what: "closed: $why" },
+        }
+    }
+    flood
+}
+
+priv fn next_call(mut bus: dbus.Connection) -> dbus.protocol.IncomingCall needs { std.sys.Clock, std.sys.Net, std.sys.Poll } fails { Failed } {
+    loop {
+        let .Some(event) = bus.next_event(seconds(10)) else { fail Failed { what: "no call arrived" } }
+        match event {
+            .Call(call) => return call.clone(),
+            .Closed { why } => fail Failed { what: "closed: $why" },
+            _ => {}
+        }
+    }
+}
+
+priv fn values(mut bus: dbus.Connection) needs { std.sys.Clock, std.sys.Net, std.sys.Poll } fails { Failed, dbus.Error, dbus.protocol.Invalid, dbus.protocol.WrongType } {
+    let expected = everything()?
+    let little = bus.call(to_peer("Everything", [], everything_types())?)?
+    expect(little == expected, "every type, little endian")?
+    let big = bus.call(to_peer("EverythingBig", [], everything_types())?)?
+    expect(big == expected, "every type, big endian")?
+    let _ = bus.call(to_peer("Check", little, [])?)?
+
+    let wrong = failure(mut bus, to_peer("Everything", [], [.Str])?)
+    if wrong is .Some(.WrongType { wanted, got }) {
+        expect(wanted.len() == 1 && wanted[0] == .Str && got.len() == 21 && got[14] == .Dict { key: .Str, value: .Variant }, "a reply of other types")?
+    } else {
+        expect(false, "a reply of another type is WrongType")?
+    }
+    let unsendable = failure(mut bus, to_peer("Echo", [], [.Struct([])])?)
+    expect(unsendable is .Some(.Refused(_)), "a reply type that does not exist")?
+
+    let failed = failure(mut bus, to_peer("Fail", [], [])?)
+    if failed is .Some(.Remote { name, message }) {
+        expect(name.text() == "test.Error.Refused" && message == "as asked", "a remote error")?
+    } else {
+        expect(false, "a remote error is Remote")?
+    }
+    let nobody = to_peer("Echo", [], [])?
+    nobody.destination = bus_name("test.Nobody")?
+    let unknown = failure(mut bus, nobody)
+    expect(unknown is .Some(.Remote { .. }), "an unknown destination")?
+
+    refused(mut bus, .Str("a\u{0}b"), "a zero byte")?
+    refused(mut bus, .Struct([]), "an empty struct")?
+    refused(mut bus, .Array { element: .Str, items: [.Uint32(5)] }, "an array item of another type")?
+    refused(mut bus, .Array { element: .Byte, items: [] }, "bytes as an array")?
+    refused(mut bus, .Array { element: .Struct([]), items: [] }, "an array of empty structs")?
+    refused(mut bus, .Dict { key: .Variant, value: .Str, entries: [] }, "a variant as key")?
+    refused(mut bus, .Dict { key: .Str, value: .Str, entries: [dbus.protocol.Entry { key: .Uint32(1), value: .Str("") }] }, "a key of another type")?
+    refused(mut bus, .UnixFd(0), "a file descriptor")?
+    let deep = dbus.protocol.Value.Str("")
+    for _ in 0..70 { deep = dbus.protocol.Value.variant(deep.clone()) }
+    refused(mut bus, deep, "70 nested variants")?
+    let got = bus.call(dbus.Call.get(bus_name("test.Peer")?, path("/test")?, interface("test.Peer")?, "Colour", seconds(5)))?
+    expect(got[0].as_variant()? == .Str("test.Peer.Colour"), "Call.get")?
+    let _ = bus.call(dbus.Call.set(bus_name("test.Peer")?, path("/test")?, interface("test.Peer")?, "Colour", .Str("red"), seconds(5)))?
+    let still = bus.call(text_call("Echo", "still here")?)?
+    expect(still[0] == .Str("still here"), "usable after refusals")?
+}
+
+priv fn timing(mut bus: dbus.Connection) needs { std.sys.Clock, std.sys.Net, std.sys.Poll } fails { Failed, dbus.Error, dbus.protocol.Invalid } {
+    let slow = text_call("Later", "")?
+    slow.timeout = std.time.millis(200)
+    let started = std.sys.Clock.now()
+    let gave_up = failure(mut bus, slow)
+    let waited = (std.sys.Clock.now() - started) / 1000000
+    expect(gave_up is .Some(.Timeout(_)) && waited >= 200 && waited < 5000, "a timeout")?
+    let _ = bus.call(to_peer("Release", [], [])?)?
+    let after = bus.call(text_call("Echo", "after")?)?
+    expect(after[0] == .Str("after"), "a late reply is dropped")?
+
+    let quiet = std.sys.Clock.now()
+    while bus.next_event(std.time.millis(100)) is .Some(_) {}
+    expect((std.sys.Clock.now() - quiet) / 1000000 >= 100, "next_event waits")?
+}
+
+priv fn pipeline(mut bus: dbus.Connection) needs { std.sys.Clock, std.sys.Net, std.sys.Poll } fails { Failed, dbus.protocol.Invalid } {
+    let calls: Vec<dbus.Call> = []
+    for i in 0..1000 {
+        if i == 300 {
+            calls.push(text_call("Echo", "a\u{0}")?)
+        } else if i == 600 {
+            calls.push(to_peer("Fail", [], [])?)
+        } else {
+            calls.push(text_call("Echo", "n$i")?)
+        }
+    }
+    let results = bus.call_all(calls)
+    expect(results.len() == 1000, "one result per call")?
+    for i in 0..1000 {
+        let fine = match results[i] {
+            .Ok(body) => i != 300 && i != 600 && body[0] == .Str("n$i"),
+            .Err(.Refused(_)) => i == 300,
+            .Err(.Remote { .. }) => i == 600,
+            .Err(_) => false,
+        }
+        expect(fine, "result $i of call_all")?
+    }
+}
+
+priv fn signals(mut bus: dbus.Connection) needs { std.sys.Clock, std.sys.Net, std.sys.Poll } fails { Failed, dbus.Error, dbus.protocol.Invalid, dbus.protocol.WrongType } {
+    bus.add_match(dbus.Match {
+        sender: .Some(bus_name("test.Peer")?)
+        path: .Some(path("/test")?)
+        interface: .Some(interface("test.Signals")?)
+        member: .Some(member("Tick")?)
+        arg0: .None
+    }, seconds(5))?
+    for big in [false, true] {
+        let _ = bus.call(emit(3, big)?)?
+        let flood = ticks(mut bus)?
+        expect(flood.ticks == 3 && flood.lost == 0, "three signals")?
+    }
+    let _ = bus.call(emit(FLOOD, false)?)?
+    let flood = ticks(mut bus)?
+    expect(flood.lost > 0 && flood.ticks + flood.lost == FLOOD.to_u64(), "an overflow is reported")?
+}
+
+priv fn called(mut bus: dbus.Connection) needs { std.sys.Clock, std.sys.Net, std.sys.Poll } fails { Failed, dbus.Error, dbus.protocol.Invalid, dbus.protocol.WrongType } {
+    let pinged = bus.call(to_peer("PingMe", [], [.Bool])?)?
+    expect(pinged[0] == .Bool(true), "Ping is answered")?
+
+    let _ = bus.call(to_peer("CallMe", [], [])?)?
+    let hello = next_call(mut bus)?
+    expect(hello.member.text() == "Hello" && hello.path.text() == "/back" && hello.args[0].as_str()? == "hi", "an incoming call")?
+    if hello.interface is .Some(name) { expect(name.text() == "test.Back", "its interface")? }
+    bus.reply(hello, [.Str("hello yourself")], seconds(5))?
+    let second = next_call(mut bus)?
+    bus.reply_error(second, dbus.protocol.ErrorName.parse("test.Error.No")?, "no thanks", seconds(5))?
+    let outcome = bus.call(to_peer("Outcome", [], [.Str, .Str, .Str])?)?
+    expect(outcome[0] == .Str("hello yourself") && outcome[1] == .Str("test.Error.No") && outcome[2] == .Str("no thanks"), "reply and reply_error arrive")?
+}
+
+priv fn ending(mut bus: dbus.Connection) needs { std.sys.Clock, std.sys.Net, std.sys.Poll } fails { Failed, dbus.protocol.Invalid } {
+    let gone = failure(mut bus, to_peer("Stop", [], [])?)
+    expect(gone is .Some(.Closed(_)), "a call on a dying bus")?
+    let closed = loop {
+        let .Some(event) = bus.next_event(seconds(5)) else { break false }
+        if event is .Closed { why } { break !why.is_empty() }
+    }
+    expect(closed, "next_event says the connection closed")?
+    let again = failure(mut bus, to_peer("Echo", [], [])?)
+    expect(again is .Some(.Closed(_)), "a call on a closed connection")?
+}
+
+priv fn cannot_open(text: str) -> bool needs { std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Unix } fails { dbus.Error } {
+    let bus = dbus.Connection.open(dbus.Address.parse(text)?, seconds(2)) catch { dbus.Error.Closed(_) => return true, _ => ? }
+    bus.close()
+    false
+}
+
+priv fn live() needs { std.sys.Clock, std.sys.Env, std.sys.Net, std.sys.Poll, std.sys.Unix } fails { Failed, dbus.Error, dbus.protocol.Invalid, dbus.protocol.WrongType } {
+    expect(cannot_open("unix:path=/nonexistent")?, "no socket")?
+    let system = dbus.Connection.open(dbus.Address.system()?, seconds(5))?
+    system.close()
+    let bus = dbus.Connection.open(dbus.Address.session()?, seconds(5))?
+    defer bus.close()
+    expect(bus.unique_name() is .Some(_), "a unique name")?
+    values(mut bus)?
+    timing(mut bus)?
+    pipeline(mut bus)?
+    signals(mut bus)?
+    called(mut bus)?
+    ending(mut bus)?
+}
+
+priv fn run() needs { std.sys.Clock, std.sys.Env, std.sys.Net, std.sys.Poll, std.sys.Stdio, std.sys.Unix } fails { Failed, dbus.Error, dbus.protocol.Invalid, dbus.protocol.WrongType, std.Malformed, std.sys.IoError } {
+    parsing()?
+    accessors()?
+    let (decoded, refused) = fuzz()?
+    std.sys.Stdio.write_out("fuzz: $decoded decoded, $refused refused\n")?
+    live()?
+    std.sys.Stdio.write_out("dbus: ok\n")?
+}
+
+priv fn say(line: str) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln(line)
+    1
+}
+
+pub fn main() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Net, std.sys.Poll, std.sys.Stdio, std.sys.Unix } {
+    run() catch {
+        Failed { what } => return say("failed: $what"),
+        dbus.Error.Refused(why) => return say(why),
+        dbus.Error.Timeout(what) => return say(what),
+        dbus.Error.Remote { message, .. } => return say(message),
+        dbus.Error.Closed(why) => return say(why),
+        dbus.Error.WrongType { got, .. } => return say("wrong type $got"),
+        dbus.protocol.Invalid { what } => return say(what),
+        dbus.protocol.WrongType { got, .. } => return say("wrong type $got"),
+        std.Malformed { .. } => return say("bad hex"),
+        std.sys.IoError { kind, .. } => return say("io $kind"),
+    }
+    0
+}

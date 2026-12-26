@@ -1,0 +1,17 @@
+namespace dbus
+
+pub struct Address { priv paths: Vec<str> }
+
+pub fn Address.parse(text: str) -> Address fails { Error } {
+    let paths = dbus.protocol.socket_paths(text) catch { e => fail .Refused(e.what.clone()) }
+    Address { paths }
+}
+
+pub fn Address.session() -> Address needs { std.sys.Env } fails { Error } {
+    let text = std.sys.Env.var("DBUS_SESSION_BUS_ADDRESS") ?? fail .Refused("DBUS_SESSION_BUS_ADDRESS is not set")
+    Address.parse(text)?
+}
+
+pub fn Address.system() -> Address needs { std.sys.Env } fails { Error } {
+    Address.parse(std.sys.Env.var("DBUS_SYSTEM_BUS_ADDRESS") ?? "unix:path=/run/dbus/system_bus_socket")?
+}

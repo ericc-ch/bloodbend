@@ -1,0 +1,189 @@
+namespace dbus.protocol
+
+const MAX_DEPTH: u64 = 64
+
+@derive(Eq, Show)
+pub enum Value {
+    Byte(u8)
+    Bool(bool)
+    Int16(i16)
+    Uint16(u16)
+    Int32(i32)
+    Uint32(u32)
+    Int64(i64)
+    Uint64(u64)
+    Double(f64)
+    Str(str)
+    Path(ObjectPath)
+    Signature(Signature)
+    UnixFd(u32)
+    Bytes(Vec<u8>)
+    Array { element: Type, items: Vec<Value> }
+    Dict { key: Type, value: Type, entries: Vec<Entry> }
+    Struct(Vec<Value>)
+    Variant(Box<Value>)
+}
+
+@derive(Eq, Show)
+pub struct Entry {
+    pub key: Value
+    pub value: Value
+}
+
+@derive(Eq, Show)
+pub struct WrongType {
+    pub wanted: Type
+    pub got: Type
+}
+
+pub fn Value.variant(move inner: Value) -> Value { Value.Variant(Box.new(inner)) }
+
+pub fn Value.type_of(value: Value) -> Type {
+    match value {
+        .Byte(_) => .Byte,
+        .Bool(_) => .Bool,
+        .Int16(_) => .Int16,
+        .Uint16(_) => .Uint16,
+        .Int32(_) => .Int32,
+        .Uint32(_) => .Uint32,
+        .Int64(_) => .Int64,
+        .Uint64(_) => .Uint64,
+        .Double(_) => .Double,
+        .Str(_) => .Str,
+        .Path(_) => .Path,
+        .Signature(_) => .Signature,
+        .UnixFd(_) => .UnixFd,
+        .Bytes(_) => .Array(.Byte),
+        .Array { element, .. } => .Array(element.clone()),
+        .Dict { key, value: of, .. } => .Dict { key: key.clone(), value: of.clone() },
+        .Struct(fields) => {
+            let types: Vec<Type> = []
+            for field in fields { types.push(Value.type_of(field)) }
+            .Struct(types)
+        }
+        .Variant(_) => .Variant,
+    }
+}
+
+pub fn Value.is_of(value: Value, wanted: Type) -> bool {
+    match value {
+        .Array { element, .. } => match wanted {
+            .Array(other) => element == other,
+            _ => false,
+        },
+        .Dict { key, value: of, .. } => match wanted {
+            .Dict { key: other_key, value: other } => key == other_key && of == other,
+            _ => false,
+        },
+        .Struct(fields) => match wanted {
+            .Struct(types) => {
+                if fields.len() != types.len() { return false }
+                for i in 0..fields.len() {
+                    if !Value.is_of(fields[i], types[i]) { return false }
+                }
+                true
+            }
+            _ => false,
+        },
+        _ => Value.type_of(value) == wanted,
+    }
+}
+
+priv fn mismatch(wanted: Type, value: Value) -> WrongType {
+    WrongType { wanted: wanted.clone(), got: Value.type_of(value) }
+}
+
+pub fn Value.as_byte(value: Value) -> u8 fails { WrongType } {
+    let .Byte(x) = value else { fail mismatch(.Byte, value) }
+    x
+}
+
+pub fn Value.as_bool(value: Value) -> bool fails { WrongType } {
+    let .Bool(x) = value else { fail mismatch(.Bool, value) }
+    x
+}
+
+pub fn Value.as_int16(value: Value) -> i16 fails { WrongType } {
+    let .Int16(x) = value else { fail mismatch(.Int16, value) }
+    x
+}
+
+pub fn Value.as_uint16(value: Value) -> u16 fails { WrongType } {
+    let .Uint16(x) = value else { fail mismatch(.Uint16, value) }
+    x
+}
+
+pub fn Value.as_int32(value: Value) -> i32 fails { WrongType } {
+    let .Int32(x) = value else { fail mismatch(.Int32, value) }
+    x
+}
+
+pub fn Value.as_uint32(value: Value) -> u32 fails { WrongType } {
+    let .Uint32(x) = value else { fail mismatch(.Uint32, value) }
+    x
+}
+
+pub fn Value.as_int64(value: Value) -> i64 fails { WrongType } {
+    let .Int64(x) = value else { fail mismatch(.Int64, value) }
+    x
+}
+
+pub fn Value.as_uint64(value: Value) -> u64 fails { WrongType } {
+    let .Uint64(x) = value else { fail mismatch(.Uint64, value) }
+    x
+}
+
+pub fn Value.as_double(value: Value) -> f64 fails { WrongType } {
+    let .Double(x) = value else { fail mismatch(.Double, value) }
+    x
+}
+
+pub fn Value.as_str(value: Value) -> str fails { WrongType } {
+    let .Str(text) = value else { fail mismatch(.Str, value) }
+    text.clone()
+}
+
+pub fn Value.as_path(value: Value) -> ObjectPath fails { WrongType } {
+    let .Path(path) = value else { fail mismatch(.Path, value) }
+    path.clone()
+}
+
+pub fn Value.as_signature(value: Value) -> Signature fails { WrongType } {
+    let .Signature(signature) = value else { fail mismatch(.Signature, value) }
+    signature.clone()
+}
+
+pub fn Value.as_unix_fd(value: Value) -> u32 fails { WrongType } {
+    let .UnixFd(index) = value else { fail mismatch(.UnixFd, value) }
+    index
+}
+
+pub fn Value.as_bytes(value: Value) -> Vec<u8> fails { WrongType } {
+    let .Bytes(bytes) = value else { fail mismatch(.Array(.Byte), value) }
+    bytes.clone()
+}
+
+pub fn Value.as_array(value: Value, element: Type) -> Vec<Value> fails { WrongType } {
+    if !value.is_of(.Array(element.clone())) { fail mismatch(.Array(element.clone()), value) }
+    let .Array { items, .. } = value else { fail mismatch(.Array(element.clone()), value) }
+    items.clone()
+}
+
+pub fn Value.as_dict(value: Value, key: Type, of: Type) -> Vec<Entry> fails { WrongType } {
+    let wanted: Type = .Dict { key: key.clone(), value: of.clone() }
+    if !value.is_of(wanted) { fail mismatch(wanted, value) }
+    let .Dict { entries, .. } = value else { fail mismatch(wanted, value) }
+    entries.clone()
+}
+
+pub fn Value.as_struct(value: Value, fields: [Type]) -> Vec<Value> fails { WrongType } {
+    let wanted: Type = .Struct(fields.to_vec())
+    if !value.is_of(wanted) { fail mismatch(wanted, value) }
+    let .Struct(found) = value else { fail mismatch(wanted, value) }
+    found.clone()
+}
+
+pub fn Value.as_variant(value: Value) -> Value fails { WrongType } {
+    let .Variant(inner) = value else { fail mismatch(.Variant, value) }
+    Box.view(inner).to_owned()
+}

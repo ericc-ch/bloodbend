@@ -1,0 +1,213 @@
+namespace dbus.protocol
+
+@derive(Copy, Eq, Show)
+pub enum Kind {
+    Call
+    Return
+    Error
+    Signal
+    Unknown
+}
+
+pub const NO_REPLY_EXPECTED: u8 = 1
+
+pub struct Message {
+    pub kind: Kind
+    pub flags: u8 = 0
+    pub serial: u32 = 0
+    pub reply_serial: Option<u32> = .None
+    pub path: Option<ObjectPath> = .None
+    pub interface: Option<InterfaceName> = .None
+    pub member: Option<MemberName> = .None
+    pub error_name: Option<ErrorName> = .None
+    pub destination: Option<BusName> = .None
+    pub sender: Option<BusName> = .None
+    pub body: Vec<Value> = []
+}
+
+priv const FIELD_PATH: u8 = 1
+priv const FIELD_INTERFACE: u8 = 2
+priv const FIELD_MEMBER: u8 = 3
+priv const FIELD_ERROR_NAME: u8 = 4
+priv const FIELD_REPLY_SERIAL: u8 = 5
+priv const FIELD_DESTINATION: u8 = 6
+priv const FIELD_SENDER: u8 = 7
+priv const FIELD_SIGNATURE: u8 = 8
+priv const FIELD_UNIX_FDS: u8 = 9
+
+priv fn check(m: Message) fails { Invalid } {
+    if m.serial == 0 { fail Invalid { what: "a message has serial 0" } }
+    let complete = match m.kind {
+        .Call => m.path.is_some() && m.member.is_some(),
+        .Return => m.reply_serial.is_some(),
+        .Error => m.reply_serial.is_some() && m.error_name.is_some(),
+        .Signal => m.path.is_some() && m.interface.is_some() && m.member.is_some(),
+        .Unknown => true,
+    }
+    if !complete { fail Invalid { what: "a header field is missing" } }
+}
+
+priv fn put_field(mut out: Vec<u8>, code: u8, of: u8) {
+    pad(mut out, 8)
+    out.push_byte(code)
+    out.push_byte(1)
+    out.push_byte(of)
+    out.push_byte(0)
+}
+
+priv fn put_name(mut out: Vec<u8>, code: u8, name: str) fails { Invalid } {
+    put_field(mut out, code, 's')
+    put_string(mut out, name)?
+}
+
+pub fn Message.encode(m: Message) -> Vec<u8> fails { Invalid } {
+    check(m)?
+    let types: Vec<Type> = []
+    for value in m.body { types.push(Value.type_of(value)) }
+    let body: Vec<u8> = []
+    for value in m.body { put(mut body, value, 0)? }
+
+    let out: Vec<u8> = ['l', kind_code(m.kind)?, m.flags, 1u8]
+    out.push_u32_le(body.len().to_u32())
+    out.push_u32_le(m.serial)
+    out.push_u32_le(0)
+    if m.path is .Some(path) {
+        put_field(mut out, FIELD_PATH, 'o')
+        put_string(mut out, path.text)?
+    }
+    if m.interface is .Some(name) { put_name(mut out, FIELD_INTERFACE, name.text)? }
+    if m.member is .Some(name) { put_name(mut out, FIELD_MEMBER, name.text)? }
+    if m.error_name is .Some(name) { put_name(mut out, FIELD_ERROR_NAME, name.text)? }
+    if m.reply_serial is .Some(serial) {
+        put_field(mut out, FIELD_REPLY_SERIAL, 'u')
+        put_u32(mut out, serial)
+    }
+    if m.destination is .Some(name) { put_name(mut out, FIELD_DESTINATION, name.text)? }
+    if m.sender is .Some(name) { put_name(mut out, FIELD_SENDER, name.text)? }
+    if types.len() > 0 {
+        put_field(mut out, FIELD_SIGNATURE, 'g')
+        put_signature(mut out, types)?
+    }
+    out.put_u32_le(12, (out.len() - 16).to_u32())
+    pad(mut out, 8)
+    if out.len() + body.len() > MAX_MESSAGE { fail Invalid { what: "the message is over 128 MiB" } }
+    out.push_bytes(body)
+    out
+}
+
+priv fn kind_code(kind: Kind) -> u8 fails { Invalid } {
+    match kind {
+        .Call => 1u8,
+        .Return => 2u8,
+        .Error => 3u8,
+        .Signal => 4u8,
+        .Unknown => fail Invalid { what: "a message of unknown type cannot be sent" },
+    }
+}
+
+priv fn kind_of(code: u8) -> Kind fails { Invalid } {
+    if code == 0 { fail Invalid { what: "message type 0" } }
+    if code == 1 { return .Call }
+    if code == 2 { return .Return }
+    if code == 3 { return .Error }
+    if code == 4 { return .Signal }
+    .Unknown
+}
+
+pub fn frame_length(bytes: [u8]) -> Option<u64> fails { Invalid } {
+    if bytes.len() < 16 { return .None }
+    let big = if bytes[0] == 'B' {
+        true
+    } else if bytes[0] == 'l' {
+        false
+    } else {
+        fail Invalid { what: "unknown byte order" }
+    }
+    let r = std.bytes.Reader.new(bytes)
+    let .Some(_) = r.skip(4) else { return .None }
+    let body = take_u32(mut r, big)?.to_u64()
+    let .Some(_) = r.skip(4) else { return .None }
+    let fields = take_u32(mut r, big)?.to_u64()
+    if fields > MAX_ARRAY || body > MAX_MESSAGE { fail Invalid { what: "the message is over 128 MiB" } }
+    let total = (16 + fields + 7) / 8 * 8 + body
+    if total > MAX_MESSAGE { fail Invalid { what: "the message is over 128 MiB" } }
+    .Some(total)
+}
+
+priv fn expect_type(got: [Type], wanted: Type) fails { Invalid } {
+    if got.len() != 1 || got[0] != wanted { fail Invalid { what: "a header field has the wrong type" } }
+}
+
+priv fn take_field(mut r: std.bytes.Reader, big: bool, mut m: Message, mut body: Vec<Type>, code: u8, of: [Type]) fails { Invalid } {
+    if code == FIELD_PATH {
+        expect_type(of, .Path)?
+        m.path = .Some(ObjectPath.parse(take_string(mut r, big)?)?)
+    } else if code == FIELD_INTERFACE {
+        expect_type(of, .Str)?
+        m.interface = .Some(InterfaceName.parse(take_string(mut r, big)?)?)
+    } else if code == FIELD_MEMBER {
+        expect_type(of, .Str)?
+        m.member = .Some(MemberName.parse(take_string(mut r, big)?)?)
+    } else if code == FIELD_ERROR_NAME {
+        expect_type(of, .Str)?
+        m.error_name = .Some(ErrorName.parse(take_string(mut r, big)?)?)
+    } else if code == FIELD_REPLY_SERIAL {
+        expect_type(of, .Uint32)?
+        let serial = take_u32(mut r, big)?
+        if serial == 0 { fail Invalid { what: "a reply to serial 0" } }
+        m.reply_serial = .Some(serial)
+    } else if code == FIELD_DESTINATION {
+        expect_type(of, .Str)?
+        m.destination = .Some(BusName.parse(take_string(mut r, big)?)?)
+    } else if code == FIELD_SENDER {
+        expect_type(of, .Str)?
+        m.sender = .Some(BusName.parse(take_string(mut r, big)?)?)
+    } else if code == FIELD_SIGNATURE {
+        expect_type(of, .Signature)?
+        body = take_types(mut r)?
+    } else if code == FIELD_UNIX_FDS {
+        expect_type(of, .Uint32)?
+        if take_u32(mut r, big)? != 0 { fail Invalid { what: "file descriptors were not asked for" } }
+    } else {
+        if of.len() != 1 { fail Invalid { what: "a header field holds no single type" } }
+        let _ = take(mut r, big, of[0], 1)?
+    }
+}
+
+pub fn Message.decode(bytes: [u8]) -> Message fails { Invalid } {
+    let .Some(total) = frame_length(bytes)? else { fail Invalid { what: "shorter than a header" } }
+    if total != bytes.len() { fail Invalid { what: "the length does not match the header" } }
+    let big = bytes[0] == 'B'
+    if bytes[3] != 1 { fail Invalid { what: "unknown protocol version" } }
+    let kind = kind_of(bytes[1])?
+    let r = std.bytes.Reader.new(bytes)
+    let .Some(_) = r.skip(4) else { fail Invalid { what: "shorter than a header" } }
+    let body_length = take_u32(mut r, big)?.to_u64()
+    let serial = take_u32(mut r, big)?
+    let fields_length = take_u32(mut r, big)?.to_u64()
+    let stop = r.pos() + fields_length
+    let m = Message { kind, flags: bytes[2], serial }
+    let types: Vec<Type> = []
+    let seen: u64 = 0
+    loop {
+        if r.pos() >= stop { break }
+        skip_padding(mut r, 8)?
+        let .Some(code) = r.u8() else { fail Invalid { what: "ends in a header field" } }
+        if code == 0 { fail Invalid { what: "header field 0" } }
+        if code <= FIELD_UNIX_FDS {
+            if seen & (1u64 << code.to_u64()) != 0 { fail Invalid { what: "a header field is there twice" } }
+            seen = seen | (1u64 << code.to_u64())
+        }
+        let of = take_types(mut r)?
+        take_field(mut r, big, mut m, mut types, code, of)?
+    }
+    if r.pos() != stop { fail Invalid { what: "the header fields have the wrong length" } }
+    skip_padding(mut r, 8)?
+    if r.remaining() != body_length { fail Invalid { what: "the body length does not match the header" } }
+
+    check(m)?
+
+    for of in types { m.body.push(take(mut r, big, of, 0)?) }
+    if r.remaining() != 0 { fail Invalid { what: "the body is longer than its signature" } }
+    m
+}

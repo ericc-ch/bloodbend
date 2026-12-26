@@ -1,0 +1,20 @@
+namespace dbus
+
+@derive(Eq, Show)
+pub enum Error {
+    Refused(str)
+    Timeout(str)
+    Remote { name: dbus.protocol.ErrorName, message: str }
+    Closed(str)
+    WrongType { wanted: Vec<dbus.protocol.Type>, got: Vec<dbus.protocol.Type> }
+}
+
+pub fn Error.message(e: Error) -> str {
+    match e {
+        .Refused(why) => "D-Bus: $why"
+        .Timeout(what) => "D-Bus: $what"
+        .Remote { name, message } => "${name.text()}: $message"
+        .Closed(why) => "D-Bus: the connection is closed: $why"
+        .WrongType { wanted, got } => "D-Bus: wanted a reply of $wanted, got $got"
+    }
+}

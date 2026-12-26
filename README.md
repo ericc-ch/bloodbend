@@ -95,6 +95,7 @@ There are no unit tests. Every test runs the real command against real programs:
 | Test | Covers |
 |---|---|
 | `nix/e2e.sh` | GTK apps and Chromium on a private desktop: reading, refs, mouse, keyboard, screenshots, programs, stopping |
+| `pkg/dbus-test` | the D-Bus library against a private bus and a peer written with another library, and the examples in its README |
 | `nix/vm.nix` | a login session in a virtual machine: a real key press holds the agent back, a real lock screen blocks it. Then runs `e2e.sh` there. Uses a build that stops at the first memory error. Needs KVM |
 
 One Blood workspace. `nix develop` puts Psychoscript in `vendor/`, because Blood can't fetch it yet; `nix/vendor.nix` says why.
@@ -109,7 +110,7 @@ One Blood workspace. `nix develop` puts Psychoscript in `vendor/`, because Blood
 | `pkg/atspi` | reading and pressing an app's controls |
 | `pkg/evdev` | noticing a real mouse or keyboard |
 | `pkg/session` | the screen lock and notifications |
-| `pkg/dbus` | a small D-Bus client |
+| `pkg/dbus` | a typed D-Bus client library; see [its README](pkg/dbus/README.md) |
 | `pkg/socket` | reading one line from a socket |
 | `pkg/fds` | descriptor passing, the only package here that calls C |
 

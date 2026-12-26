@@ -1,4 +1,4 @@
 Workspace {
-    members: ["app", "pkg/*", "vendor/*"]
+    members: ["app", "pkg/*", "pkg/dbus/protocol", "vendor/*"]
     toolchain: "0.0.23"
 }

@@ -66,6 +66,7 @@ stdenvNoCC.mkDerivation {
 
   installPhase = ''
     install -Dm755 -t $out/bin bloodbend
+    install -Dm644 -t $out/share/licenses/bloodbend pkg/dbus/LICENSE-dbus-blood
   '';
 
   meta = {

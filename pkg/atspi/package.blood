@@ -1,1 +1,5 @@
-Package { name: "atspi", caps: [], deps: [Dep { name: "dbus" }, Dep { name: "desktop" }] }
+Package {
+    name: "atspi"
+    caps: [.Clock, .Env, .Net]
+    deps: [Dep { name: "dbus", caps: [.Clock, .Env, .Net] }, Dep { name: "dbus.protocol", caps: [] }, Dep { name: "desktop" }]
+}

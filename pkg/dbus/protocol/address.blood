@@ -1,0 +1,18 @@
+namespace dbus.protocol
+
+pub fn socket_paths(addresses: str) -> Vec<str> fails { Invalid } {
+    let out: Vec<str> = []
+    for address in addresses.split(";") {
+        let options = std.text.strip_prefix(address, "unix:") catch { NotFound => continue }
+        for option in options.split(",") {
+            let escaped = std.text.strip_prefix(option, "path=") catch { NotFound => continue }
+            let path = ""
+            std.enc.push_percent_decode(mut path, escaped) catch {
+                std.Malformed { .. } => fail Invalid { what: "a bad % escape in \"$addresses\"" }
+            }
+            if !path.is_empty() { out.push(path) }
+        }
+    }
+    if out.len() == 0 { fail Invalid { what: "no unix:path= address in \"$addresses\"" } }
+    out
+}

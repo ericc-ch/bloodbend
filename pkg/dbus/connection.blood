@@ -1,0 +1,259 @@
+namespace dbus
+
+const MAX_IN_FLIGHT: u64 = 128
+const READ_BYTES: u64 = 65536
+
+pub linear struct Connection {
+    priv socket: std.os.Fd
+    priv poller: std.sys.Poller
+    priv link: dbus.protocol.Link
+    priv unsent: std.bytes.Bytes
+    priv writable: bool
+    priv closed: Option<str>
+}
+
+priv struct Flight {
+    index: u64
+    serial: u32
+    deadline: u64
+    returns: Vec<dbus.protocol.Type>
+    what: str
+}
+
+priv fn deadline_after(timeout: std.time.Duration) -> u64 needs { std.sys.Clock } {
+    std.u64.saturating_add(std.sys.Clock.now(), timeout.ns.to_u64())
+}
+
+priv fn connect_socket(address: Address) -> std.os.Fd needs { std.sys.Unix } fails { Error } {
+    let failures: Vec<str> = []
+    for path in address.paths {
+        let dialed: Result<std.os.Fd, std.sys.IoError> = try std.sys.Unix.connect(path)
+        match move dialed {
+            .Ok(socket) => return move socket,
+            .Err(e) => failures.push("$path: ${e.kind}"),
+        }
+    }
+    fail .Closed("can't connect to ${std.text.join(failures, "; ")}")
+}
+
+priv fn poll_socket(socket: std.os.Fd) -> std.sys.Poller needs { std.sys.Net, std.sys.Poll } fails { std.sys.IoError } {
+    std.sys.Net.set_nonblocking(socket, true)?
+    let poller = std.sys.Poll.open()?
+    std.sys.Poll.register_fd(mut poller, socket.borrow(), std.sys.Token { raw: 1 }, std.sys.Interest.of(.Readable))?
+    poller
+}
+
+pub fn Connection.open(address: Address, timeout: std.time.Duration) -> Connection needs { std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Unix } fails { Error } {
+    let deadline = deadline_after(timeout)
+    let socket = connect_socket(address)?
+    let poller = poll_socket(socket) catch {
+        std.sys.IoError { kind, .. } => {
+            std.sys.Net.close_quiet(move socket)
+            fail .Closed("can't poll the socket: $kind")
+        }
+    }
+    let c = Connection { socket, poller, link: dbus.protocol.Link.new(), unsent: std.bytes.Bytes.new(), writable: false, closed: .None }
+    loop {
+        if c.link.name().is_some() { break }
+        if c.closed is .Some(why) {
+            let reason = why.clone()
+            c.close()
+            fail .Closed(reason)
+        }
+        if std.sys.Clock.now() >= deadline {
+            c.close()
+            fail .Timeout("the bus did not answer Hello in time")
+        }
+        c.pump(deadline)
+    }
+    c
+}
+
+pub fn Connection.close(move c: Connection) needs { std.sys.Net, std.sys.Poll } {
+    let Connection { socket, poller, link: _, unsent: _, writable: _, closed: _ } = move c
+    std.sys.Poll.close(mut poller) ?? ()
+    std.sys.Net.close_quiet(move socket)
+}
+
+pub fn Connection.unique_name(c: Connection) -> Option<dbus.protocol.BusName> { c.link.name() }
+
+priv fn Connection.shut(mut c: Connection, why: str) {
+    if c.closed.is_none() { c.closed = .Some(why.clone()) }
+}
+
+priv fn Connection.send_unsent(mut c: Connection) needs { std.sys.Net } {
+    let queued = c.link.take_output()
+    c.unsent.push_bytes(queued)
+    while !c.unsent.is_empty() && c.closed.is_none() {
+        let sent: Result<u64, std.sys.IoError> = try std.sys.Net.send_from(c.socket, c.unsent, 0)
+        match sent {
+            .Ok(n) => c.unsent.consume(n),
+            .Err(e) => {
+                if e.kind == .WouldBlock { return }
+                c.shut("can't write: ${e.kind}")
+            }
+        }
+    }
+}
+
+priv fn Connection.wait(mut c: Connection, deadline: u64) needs { std.sys.Clock, std.sys.Poll } fails { std.sys.IoError } {
+    if c.writable == c.unsent.is_empty() {
+        c.writable = !c.writable
+        let interest = if c.writable { std.sys.Interest.of(.Readable).with(.Writable) } else { std.sys.Interest.of(.Readable) }
+        std.sys.Poll.modify_fd(mut c.poller, c.socket.borrow(), std.sys.Token { raw: 1 }, interest)?
+    }
+    let events: Vec<std.sys.PollEvent> = []
+    let _ = std.sys.Poll.wait(mut c.poller, mut events, .Some(deadline.saturating_sub(std.sys.Clock.now())))?
+}
+
+priv fn Connection.read(mut c: Connection) needs { std.sys.Net } {
+    let bytes = std.bytes.Bytes.new()
+    let got: Result<u64, std.sys.IoError> = try std.sys.Net.recv_upto(c.socket, mut bytes, READ_BYTES)
+    match got {
+        .Ok(n) => {
+            if n == 0 {
+                c.shut("the bus closed it")
+            } else {
+                c.link.receive(bytes.view_of()) catch { e => c.shut(e.what) }
+            }
+        }
+        .Err(e) => if e.kind != .WouldBlock { c.shut("can't read: ${e.kind}") },
+    }
+}
+
+priv fn Connection.pump(mut c: Connection, deadline: u64) needs { std.sys.Clock, std.sys.Net, std.sys.Poll } {
+    c.send_unsent()
+    if c.closed.is_some() { return }
+    c.wait(deadline) catch { std.sys.IoError { kind, .. } => c.shut("can't poll: $kind") }
+    c.read()
+    c.send_unsent()
+}
+
+priv fn fits(body: [dbus.protocol.Value], returns: [dbus.protocol.Type]) -> bool {
+    if body.len() != returns.len() { return false }
+    for i in 0..body.len() {
+        if !body[i].is_of(returns[i]) { return false }
+    }
+    true
+}
+
+priv fn checked(returns: [dbus.protocol.Type], move body: Vec<dbus.protocol.Value>) -> Vec<dbus.protocol.Value> fails { Error } {
+    if !fits(body, returns) {
+        let got: Vec<dbus.protocol.Type> = []
+        for value in body { got.push(value.type_of()) }
+        fail .WrongType { wanted: returns.to_vec(), got }
+    }
+    body
+}
+
+priv fn outcome(returns: [dbus.protocol.Type], move answer: dbus.protocol.Answer) -> Result<Vec<dbus.protocol.Value>, Error> {
+    match answer {
+        .Reply(body) => try checked(returns, body),
+        .Error { name, message } => .Err(.Remote { name: name.clone(), message: message.clone() }),
+    }
+}
+
+priv fn Connection.send_call(mut c: Connection, call: Call) -> u32 fails { Error } {
+    if c.closed is .Some(why) { fail .Closed(why.clone()) }
+    let _ = dbus.protocol.Signature.of(call.returns) catch { e => fail .Refused(e.what.clone()) }
+    c.link.call(call.destination, call.path, call.interface, call.member, call.args) catch { e => fail .Refused(e.what.clone()) }
+}
+
+pub fn Connection.call(mut c: Connection, move call: Call) -> Vec<dbus.protocol.Value> needs { std.sys.Clock, std.sys.Net, std.sys.Poll } fails { Error } {
+    let calls: Vec<Call> = [call]
+    let results = c.call_all(calls)
+    match results[0] {
+        .Ok(body) => body.clone(),
+        .Err(e) => fail e.clone(),
+    }
+}
+
+pub fn Connection.call_all(mut c: Connection, calls: Vec<Call>) -> Vec<Result<Vec<dbus.protocol.Value>, Error>> needs { std.sys.Clock, std.sys.Net, std.sys.Poll } {
+    let started = std.sys.Clock.now()
+    let results: Vec<Result<Vec<dbus.protocol.Value>, Error>> = []
+    for _ in 0..calls.len() { results.push(.Err(.Refused("not sent"))) }
+    let flights: Vec<Flight> = []
+    let next: u64 = 0
+    while next < calls.len() || flights.len() > 0 {
+        while next < calls.len() && flights.len() < MAX_IN_FLIGHT {
+            let sent: Result<u32, Error> = try c.send_call(calls[next])
+            match sent {
+                .Ok(serial) => flights.push(Flight {
+                    index: next
+                    serial
+                    deadline: std.u64.saturating_add(started, calls[next].timeout.ns.to_u64())
+                    returns: calls[next].returns.clone()
+                    what: "${calls[next].interface.text()}.${calls[next].member.text()}"
+                }),
+                .Err(e) => results[next] = .Err(e.clone()),
+            }
+            next += 1
+        }
+        let now = std.sys.Clock.now()
+        let waiting: Vec<Flight> = []
+        let wake: u64 = std.u64.MAX
+        for flight in move flights {
+            if c.link.take_answer(flight.serial) is .Some(answer) {
+                results[flight.index] = outcome(flight.returns, answer)
+            } else if c.closed is .Some(why) {
+                results[flight.index] = .Err(.Closed(why.clone()))
+            } else if now >= flight.deadline {
+                c.link.forget(flight.serial)
+                results[flight.index] = .Err(.Timeout("no answer to ${flight.what} in time"))
+            } else {
+                wake = std.num.min(wake, flight.deadline)
+                waiting.push(flight)
+            }
+        }
+        flights = move waiting
+        let room = next < calls.len() && flights.len() < MAX_IN_FLIGHT
+        if flights.len() > 0 && !room { c.pump(wake) }
+    }
+    results
+}
+
+pub fn Connection.add_match(mut c: Connection, m: Match, timeout: std.time.Duration) needs { std.sys.Clock, std.sys.Net, std.sys.Poll } fails { Error } {
+    let _ = c.call(Call {
+        destination: dbus.protocol.BusName.bus()
+        path: dbus.protocol.ObjectPath.bus()
+        interface: dbus.protocol.InterfaceName.bus()
+        member: dbus.protocol.MemberName.add_match()
+        args: [.Str(m.rule())]
+        returns: []
+        timeout
+    })?
+}
+
+pub fn Connection.next_event(mut c: Connection, timeout: std.time.Duration) -> Option<dbus.protocol.Event> needs { std.sys.Clock, std.sys.Net, std.sys.Poll } {
+    let deadline = deadline_after(timeout)
+    loop (late = false) {
+        if c.link.next_event() is .Some(event) { break .Some(event.clone()) }
+        if c.closed is .Some(why) { break .Some(.Closed { why: why.clone() }) }
+        if late { break .None }
+        let past = std.sys.Clock.now() >= deadline
+        c.pump(deadline)
+        continue(past)
+    }
+}
+
+priv fn Connection.flush(mut c: Connection, deadline: u64) needs { std.sys.Clock, std.sys.Net, std.sys.Poll } fails { Error } {
+    loop {
+        c.send_unsent()
+        if c.closed is .Some(why) { fail .Closed(why.clone()) }
+        if c.unsent.is_empty() { return }
+        if std.sys.Clock.now() >= deadline { fail .Timeout("the bus did not take the answer in time") }
+        c.pump(deadline)
+    }
+}
+
+pub fn Connection.reply(mut c: Connection, call: dbus.protocol.IncomingCall, args: [dbus.protocol.Value], timeout: std.time.Duration) needs { std.sys.Clock, std.sys.Net, std.sys.Poll } fails { Error } {
+    if c.closed is .Some(why) { fail .Closed(why.clone()) }
+    c.link.reply(call, args) catch { e => fail .Refused(e.what.clone()) }
+    c.flush(deadline_after(timeout))?
+}
+
+pub fn Connection.reply_error(mut c: Connection, call: dbus.protocol.IncomingCall, name: dbus.protocol.ErrorName, message: str, timeout: std.time.Duration) needs { std.sys.Clock, std.sys.Net, std.sys.Poll } fails { Error } {
+    if c.closed is .Some(why) { fail .Closed(why.clone()) }
+    c.link.reply_error(call, name, message) catch { e => fail .Refused(e.what.clone()) }
+    c.flush(deadline_after(timeout))?
+}

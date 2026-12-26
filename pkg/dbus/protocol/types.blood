@@ -1,0 +1,169 @@
+namespace dbus.protocol
+
+const MAX_SIGNATURE: u64 = 255
+const MAX_NESTING: u64 = 32
+
+@derive(Eq, Show)
+pub enum Type {
+    Byte
+    Bool
+    Int16
+    Uint16
+    Int32
+    Uint32
+    Int64
+    Uint64
+    Double
+    Str
+    Path
+    Signature
+    UnixFd
+    Variant
+    Array(Type)
+    Dict { key: Type, value: Type }
+    Struct(Vec<Type>)
+}
+
+@derive(Eq, Show)
+pub struct Signature { priv types: Vec<Type> }
+
+pub fn Signature.of(types: [Type]) -> Signature fails { Invalid } {
+    let _ = signature_bytes(types)?
+    Signature { types: types.to_vec() }
+}
+
+pub fn Signature.types(signature: Signature) -> Vec<Type> { signature.types.clone() }
+
+priv fn is_basic(of: Type) -> bool {
+    match of {
+        .Variant | .Array(_) | .Dict { .. } | .Struct(_) => false,
+        _ => true,
+    }
+}
+
+priv fn check_type(of: Type, arrays: u64, structs: u64) fails { Invalid } {
+    match of {
+        .Array(element) => {
+            if arrays >= MAX_NESTING { fail Invalid { what: "arrays nest deeper than 32" } }
+            check_type(element, arrays + 1, structs)?
+        }
+        .Dict { key, value } => {
+            if arrays >= MAX_NESTING || structs >= MAX_NESTING { fail Invalid { what: "dictionaries nest deeper than 32" } }
+            if !is_basic(key) { fail Invalid { what: "a dictionary key must be a basic type" } }
+            check_type(value, arrays + 1, structs + 1)?
+        }
+        .Struct(fields) => {
+            if fields.len() == 0 { fail Invalid { what: "a struct needs at least one field" } }
+            if structs >= MAX_NESTING { fail Invalid { what: "structs nest deeper than 32" } }
+            for field in fields { check_type(field, arrays, structs + 1)? }
+        }
+        _ => {}
+    }
+}
+
+priv fn write_type(of: Type, mut out: Vec<u8>) {
+    match of {
+        .Byte => out.push('y'),
+        .Bool => out.push('b'),
+        .Int16 => out.push('n'),
+        .Uint16 => out.push('q'),
+        .Int32 => out.push('i'),
+        .Uint32 => out.push('u'),
+        .Int64 => out.push('x'),
+        .Uint64 => out.push('t'),
+        .Double => out.push('d'),
+        .Str => out.push('s'),
+        .Path => out.push('o'),
+        .Signature => out.push('g'),
+        .UnixFd => out.push('h'),
+        .Variant => out.push('v'),
+        .Array(element) => {
+            out.push('a')
+            write_type(element, mut out)
+        }
+        .Dict { key, value } => {
+            out.push('a')
+            out.push('{')
+            write_type(key, mut out)
+            write_type(value, mut out)
+            out.push('}')
+        }
+        .Struct(fields) => {
+            out.push('(')
+            for field in fields { write_type(field, mut out) }
+            out.push(')')
+        }
+    }
+}
+
+priv fn signature_bytes(types: [Type]) -> Vec<u8> fails { Invalid } {
+    let out: Vec<u8> = []
+    for of in types {
+        check_type(of, 0, 0)?
+        write_type(of, mut out)
+        if out.len() > MAX_SIGNATURE { fail Invalid { what: "a signature is over 255 bytes" } }
+    }
+    out
+}
+
+priv fn basic_type(code: u8) -> Option<Type> {
+    match code {
+        'y' => .Some(.Byte),
+        'b' => .Some(.Bool),
+        'n' => .Some(.Int16),
+        'q' => .Some(.Uint16),
+        'i' => .Some(.Int32),
+        'u' => .Some(.Uint32),
+        'x' => .Some(.Int64),
+        't' => .Some(.Uint64),
+        'd' => .Some(.Double),
+        's' => .Some(.Str),
+        'o' => .Some(.Path),
+        'g' => .Some(.Signature),
+        'h' => .Some(.UnixFd),
+        'v' => .Some(.Variant),
+        _ => .None,
+    }
+}
+
+priv fn parse_type(bytes: [u8], mut at: u64, arrays: u64, structs: u64) -> Type fails { Invalid } {
+    if at >= bytes.len() { fail Invalid { what: "a signature ends inside a type" } }
+    let code = bytes[at]
+    at += 1
+    if basic_type(code) is .Some(of) { return of.clone() }
+    if code == 'a' {
+        if arrays >= MAX_NESTING { fail Invalid { what: "arrays nest deeper than 32" } }
+        if at >= bytes.len() || bytes[at] != '{' { return .Array(parse_type(bytes, mut at, arrays + 1, structs)?) }
+        at += 1
+        if structs >= MAX_NESTING { fail Invalid { what: "dictionaries nest deeper than 32" } }
+        let key = parse_type(bytes, mut at, arrays + 1, structs + 1)?
+        if !is_basic(key) { fail Invalid { what: "a dictionary key must be a basic type" } }
+        let value = parse_type(bytes, mut at, arrays + 1, structs + 1)?
+        if at >= bytes.len() || bytes[at] != '}' { fail Invalid { what: "a dictionary entry is not a key and a value" } }
+        at += 1
+        return .Dict { key, value }
+    }
+    if code != '(' { fail Invalid { what: "a signature holds an unknown type code" } }
+    if structs >= MAX_NESTING { fail Invalid { what: "structs nest deeper than 32" } }
+    let fields: Vec<Type> = []
+    while at < bytes.len() && bytes[at] != ')' { fields.push(parse_type(bytes, mut at, arrays, structs + 1)?) }
+    if at >= bytes.len() || fields.len() == 0 { fail Invalid { what: "a struct is empty or not closed" } }
+    at += 1
+    .Struct(fields)
+}
+
+priv fn parse_types(bytes: [u8]) -> Vec<Type> fails { Invalid } {
+    let types: Vec<Type> = []
+    let at: u64 = 0
+    while at < bytes.len() { types.push(parse_type(bytes, mut at, 0, 0)?) }
+    types
+}
+
+priv fn alignment(of: Type) -> u64 {
+    match of {
+        .Byte | .Signature | .Variant => 1,
+        .Int16 | .Uint16 => 2,
+        .Int64 | .Uint64 | .Double | .Struct(_) => 8,
+        _ => 4,
+    }
+}

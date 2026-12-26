@@ -1,0 +1,232 @@
+namespace dbus.protocol
+
+pub const MAX_MESSAGE: u64 = 134217728
+pub const MAX_ARRAY: u64 = 67108864
+
+priv fn pad(mut out: Vec<u8>, to: u64) {
+    out.resize_u8((out.len() + to - 1) / to * to, 0)
+}
+
+priv fn put(mut out: Vec<u8>, value: Value, depth: u64) fails { Invalid } {
+    if depth > MAX_DEPTH { fail Invalid { what: "values nest deeper than 64" } }
+    if out.len() > MAX_MESSAGE { fail Invalid { what: "the message is over 128 MiB" } }
+    match value {
+        .Byte(x) => out.push_byte(x),
+        .Bool(x) => put_u32(mut out, if x { 1u32 } else { 0u32 }),
+        .Int16(x) => put_u16(mut out, x.to_u16()),
+        .Uint16(x) => put_u16(mut out, x),
+        .Int32(x) => put_u32(mut out, x.to_u32()),
+        .Uint32(x) => put_u32(mut out, x),
+        .Int64(x) => put_u64(mut out, x.to_u64()),
+        .Uint64(x) => put_u64(mut out, x),
+        .Double(x) => put_u64(mut out, f64.to_bits(x)),
+        .Str(text) => put_string(mut out, text)?,
+        .Path(path) => put_string(mut out, path.text)?,
+        .Signature(signature) => put_signature(mut out, signature.types)?,
+        .UnixFd(_) => fail Invalid { what: "file descriptors cannot be sent" },
+        .Bytes(bytes) => {
+            if bytes.len() > MAX_ARRAY { fail Invalid { what: "an array is over 64 MiB" } }
+            put_u32(mut out, bytes.len().to_u32())
+            out.push_bytes(bytes)
+        }
+        .Array { element, items } => put_array(mut out, element, items, depth)?,
+        .Dict { key, value: of, entries } => put_dict(mut out, key, of, entries, depth)?,
+        .Struct(fields) => {
+            if fields.len() == 0 { fail Invalid { what: "a struct needs at least one field" } }
+            pad(mut out, 8)
+            for field in fields { put(mut out, field, depth + 1)? }
+        }
+        .Variant(inner) => {
+            let types: Vec<Type> = [Value.type_of(Box.view(inner))]
+            put_signature(mut out, types)?
+            put(mut out, Box.view(inner), depth + 1)?
+        }
+    }
+}
+
+priv fn put_array(mut out: Vec<u8>, element: Type, items: Vec<Value>, depth: u64) fails { Invalid } {
+    check_type(.Array(element.clone()), 0, 0)?
+    if element == .Byte { fail Invalid { what: "an array of bytes is Value.Bytes" } }
+    put_u32(mut out, 0u32)
+    let length_at = out.len() - 4
+    pad(mut out, alignment(element))
+    let start = out.len()
+    for item in items {
+        if !item.is_of(element) { fail Invalid { what: "an array of $element holds a ${item.type_of()}" } }
+        put(mut out, item, depth + 1)?
+    }
+    finish_array(mut out, length_at, start)?
+}
+
+priv fn put_dict(mut out: Vec<u8>, key: Type, value: Type, entries: Vec<Entry>, depth: u64) fails { Invalid } {
+    check_type(.Dict { key: key.clone(), value: value.clone() }, 0, 0)?
+    put_u32(mut out, 0u32)
+    let length_at = out.len() - 4
+    pad(mut out, 8)
+    let start = out.len()
+    for entry in entries {
+        if !entry.key.is_of(key) { fail Invalid { what: "a dictionary with $key keys holds a ${entry.key.type_of()} key" } }
+        if !entry.value.is_of(value) { fail Invalid { what: "a dictionary of $value values holds a ${entry.value.type_of()}" } }
+        pad(mut out, 8)
+        put(mut out, entry.key, depth + 2)?
+        put(mut out, entry.value, depth + 2)?
+    }
+    finish_array(mut out, length_at, start)?
+}
+
+priv fn finish_array(mut out: Vec<u8>, length_at: u64, start: u64) fails { Invalid } {
+    let length = out.len() - start
+    if length > MAX_ARRAY { fail Invalid { what: "an array is over 64 MiB" } }
+    out.put_u32_le(length_at, length.to_u32())
+}
+
+priv fn put_u16(mut out: Vec<u8>, x: u16) {
+    pad(mut out, 2)
+    out.push_u16_le(x)
+}
+
+priv fn put_u32(mut out: Vec<u8>, x: u32) {
+    pad(mut out, 4)
+    out.push_u32_le(x)
+}
+
+priv fn put_u64(mut out: Vec<u8>, x: u64) {
+    pad(mut out, 8)
+    out.push_u64_le(x)
+}
+
+priv fn put_string(mut out: Vec<u8>, text: str) fails { Invalid } {
+    if text.len() > MAX_ARRAY { fail Invalid { what: "a string is over 64 MiB" } }
+    let bytes = std.bytes.of_str(text)
+    if std.bytes.find_byte_opt(bytes, 0).is_some() { fail Invalid { what: "a string holds a zero byte" } }
+    put_u32(mut out, bytes.len().to_u32())
+    out.push_bytes(bytes)
+    out.push_byte(0)
+}
+
+priv fn put_signature(mut out: Vec<u8>, types: [Type]) fails { Invalid } {
+    let bytes = signature_bytes(types)?
+    out.push_byte(bytes.len().to_u8())
+    out.push_bytes(bytes)
+    out.push_byte(0)
+}
+
+priv fn skip_padding(mut r: std.bytes.Reader, to: u64) fails { Invalid } {
+    loop {
+        if r.pos() % to == 0 { break }
+        let .Some(b) = r.u8() else { fail Invalid { what: "ends in padding" } }
+        if b != 0 { fail Invalid { what: "padding is not zero" } }
+    }
+}
+
+priv fn take_u16(mut r: std.bytes.Reader, big: bool) -> u16 fails { Invalid } {
+    skip_padding(mut r, 2)?
+    let .Some(x) = (if big { r.u16_be() } else { r.u16_le() }) else { fail Invalid { what: "ends in a number" } }
+    x
+}
+
+priv fn take_u32(mut r: std.bytes.Reader, big: bool) -> u32 fails { Invalid } {
+    skip_padding(mut r, 4)?
+    let .Some(x) = (if big { r.u32_be() } else { r.u32_le() }) else { fail Invalid { what: "ends in a number" } }
+    x
+}
+
+priv fn take_u64(mut r: std.bytes.Reader, big: bool) -> u64 fails { Invalid } {
+    skip_padding(mut r, 8)?
+    let .Some(x) = (if big { r.u64_be() } else { r.u64_le() }) else { fail Invalid { what: "ends in a number" } }
+    x
+}
+
+priv fn take_text(mut r: std.bytes.Reader, length: u64) -> str fails { Invalid } {
+    let .Some(found) = r.take(length) else { fail Invalid { what: "ends in a string" } }
+    let bytes: Vec<u8> = found.to_vec()
+    if std.bytes.find_byte_opt(bytes, 0).is_some() { fail Invalid { what: "a string holds a zero byte" } }
+    let .Some(end) = r.u8() else { fail Invalid { what: "a string has no zero at its end" } }
+    if end != 0 { fail Invalid { what: "a string has no zero at its end" } }
+    let text = try { std.text.from_utf8_slice(bytes)? } catch { std.Malformed { .. } => fail Invalid { what: "a string is not UTF-8" } }
+    text
+}
+
+priv fn take_types(mut r: std.bytes.Reader) -> Vec<Type> fails { Invalid } {
+    let .Some(length) = r.u8() else { fail Invalid { what: "ends in a signature" } }
+    let text = take_text(mut r, length.to_u64())?
+    parse_types(std.bytes.of_str(text))?
+}
+
+priv fn take(mut r: std.bytes.Reader, big: bool, of: Type, depth: u64) -> Value fails { Invalid } {
+    if depth > MAX_DEPTH { fail Invalid { what: "values nest deeper than 64" } }
+    match of {
+        .Byte => {
+            let .Some(x) = r.u8() else { fail Invalid { what: "ends in a byte" } }
+            .Byte(x)
+        }
+        .Bool => {
+            let x = take_u32(mut r, big)?
+            if x > 1 { fail Invalid { what: "a boolean is neither 0 nor 1" } }
+            .Bool(x == 1)
+        }
+        .Int16 => .Int16(take_u16(mut r, big)?.to_i16()),
+        .Uint16 => .Uint16(take_u16(mut r, big)?),
+        .Int32 => .Int32(take_u32(mut r, big)?.to_i32()),
+        .Uint32 => .Uint32(take_u32(mut r, big)?),
+        .UnixFd => .UnixFd(take_u32(mut r, big)?),
+        .Int64 => .Int64(take_u64(mut r, big)?.to_i64()),
+        .Uint64 => .Uint64(take_u64(mut r, big)?),
+        .Double => .Double(f64.from_bits(take_u64(mut r, big)?)),
+        .Str => .Str(take_string(mut r, big)?),
+        .Path => .Path(ObjectPath.parse(take_string(mut r, big)?)?),
+        .Signature => .Signature(Signature { types: take_types(mut r)? }),
+        .Variant => {
+            let types = take_types(mut r)?
+            if types.len() != 1 { fail Invalid { what: "a variant holds no single type" } }
+            Value.variant(take(mut r, big, types[0], depth + 1)?)
+        }
+        .Array(element) => take_array(mut r, big, element, depth)?,
+        .Dict { key, value } => take_dict(mut r, big, key, value, depth)?,
+        .Struct(types) => {
+            skip_padding(mut r, 8)?
+            let fields: Vec<Value> = []
+            for field in types { fields.push(take(mut r, big, field, depth + 1)?) }
+            .Struct(fields)
+        }
+    }
+}
+
+priv fn take_string(mut r: std.bytes.Reader, big: bool) -> str fails { Invalid } {
+    let length = take_u32(mut r, big)?
+    take_text(mut r, length.to_u64())?
+}
+
+priv fn take_length(mut r: std.bytes.Reader, big: bool, align: u64) -> u64 fails { Invalid } {
+    let length = take_u32(mut r, big)?.to_u64()
+    if length > MAX_ARRAY { fail Invalid { what: "an array is over 64 MiB" } }
+    skip_padding(mut r, align)?
+    if length > r.remaining() { fail Invalid { what: "an array is longer than the message" } }
+    length
+}
+
+priv fn take_array(mut r: std.bytes.Reader, big: bool, element: Type, depth: u64) -> Value fails { Invalid } {
+    let length = take_length(mut r, big, alignment(element))?
+    if element == .Byte {
+        let .Some(bytes) = r.take(length) else { fail Invalid { what: "ends in an array" } }
+        return .Bytes(bytes.to_vec())
+    }
+    let stop = r.pos() + length
+    let items: Vec<Value> = []
+    while r.pos() < stop { items.push(take(mut r, big, element, depth + 1)?) }
+    if r.pos() != stop { fail Invalid { what: "an array has the wrong length" } }
+    .Array { element: element.clone(), items }
+}
+
+priv fn take_dict(mut r: std.bytes.Reader, big: bool, key: Type, value: Type, depth: u64) -> Value fails { Invalid } {
+    let stop = take_length(mut r, big, 8)? + r.pos()
+    let entries: Vec<Entry> = []
+    while r.pos() < stop {
+        skip_padding(mut r, 8)?
+        let k = take(mut r, big, key, depth + 2)?
+        let v = take(mut r, big, value, depth + 2)?
+        entries.push(Entry { key: k, value: v })
+    }
+    if r.pos() != stop { fail Invalid { what: "an array has the wrong length" } }
+    .Dict { key: key.clone(), value: value.clone(), entries }
+}

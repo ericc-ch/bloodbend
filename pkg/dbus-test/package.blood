@@ -1,0 +1,4 @@
+Package {
+    name: "dbus.check"
+    deps: [Dep { name: "dbus", caps: [.Clock, .Env, .Net] }, Dep { name: "dbus.protocol", caps: [] }]
+}

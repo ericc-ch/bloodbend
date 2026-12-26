@@ -3,8 +3,8 @@ Package {
     entry: "bloodbend.main"
     caps: [.Clock, .Env, .Fs, .Net, .Process, .Scheduler, .Stdio]
     deps: [
-        Dep { name: "atspi" }
-        Dep { name: "dbus" }
+        Dep { name: "atspi", caps: [.Clock, .Env, .Net] }
+        Dep { name: "dbus", caps: [.Clock, .Env, .Net] }
         Dep { name: "desktop" }
         Dep { name: "diff", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_diff_abi_version", "blood_diff_lines", "blood_diff_patch", "blood_diff_unified", "blood_differ_free", "blood_differ_lines", "blood_differ_new", "blood_differ_unified", "blood_edit_find", "blood_edit_replace"] }
         Dep { name: "evdev" }
@@ -15,7 +15,7 @@ Package {
         Dep { name: "niri" }
         // WORKAROUND: vendored by nix/vendor.nix until its manifest says `source: .Blood` for regex, so that Blood can fetch it. https://github.com/anomalyco/psychoscript/blob/336a8a58be83523a3045b5095ba48cc81cdfa249/blood/psychoscript/package.blood
         Dep { name: "psychoscript", caps: [] }
-        Dep { name: "session" }
+        Dep { name: "session", caps: [.Clock, .Env, .Net] }
         Dep { name: "socket" }
         Dep { name: "wayland", allow_ffi: true }
     ]
