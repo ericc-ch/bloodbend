@@ -31,3 +31,25 @@ has "a new window has the focus, even over a full-screen one" "$over wev" sh -c 
 does window close --window "$over"
 does window close --window "$page"
 
+
+{
+  echo '<title>controls</title><input type=range aria-label="Volume" value=37>'
+  echo '<select aria-label="Colour"><option>Red</option><option selected>Blue</option></select>'
+  echo '<input type=checkbox aria-label="Tri" id=tri><script>tri.indeterminate = true</script>'
+  echo '<progress aria-label="Progress" max=10 value=7></progress>'
+  printf '<textarea aria-label="Log">%s THE END</textarea>\n' "$(printf 'x%.0s' $(seq 1100))"
+  for i in $(seq 1100); do echo "<div><button>Button $i</button> <a href=#>Link $i</a></div>"; done
+} > "$work/controls.html"
+big=$(opened chromium --user-data-dir="$work/controls" --no-first-run --ozone-platform=wayland "$work/controls.html")
+first=$(b window read --window "$big")
+has "the first read of a Chromium window has the page" 'button "Button 1"' echo "$first"
+has "a slider has its value" 'text="37 of 0 to 100"' echo "$first"
+has "a progress bar has its value" 'text="7 of 0 to 10"' echo "$first"
+has "a select has its choice" 'text="Blue"' echo "$first"
+has "a check box can be neither way" '(indeterminate)' echo "$first"
+has "a cut read says so" "cut: the window holds more than" echo "$first"
+does window wait-for-text --window "$big" --text "THE END" --timeout-ms 3000
+b launch -- chromium --user-data-dir="$work/controls" --ozone-platform=wayland --new-window "$work/controls.html" > /dev/null 2>&1 || true
+[ "$(b window list | grep -c '"controls - Chromium"')" = 2 ] || fail "two windows with one title" "$(b window list)"
+no "two windows with one title aren't mixed" "can't tell which" b window read --window "$big"
+for twin in $(b window list | grep '"controls - Chromium"' | cut -d' ' -f1); do does window close --window "$twin"; done
