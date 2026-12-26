@@ -85,11 +85,10 @@ pub enum Cmd {
       const { window } = await tools.launch({ command: ["gnome-calculator"] });
       await tools.window.wait_for_text({ window, text: "Undo" });
       await tools.keyboard.type({ window, text: "6*7" });
-      await tools.keyboard.press({ window, keys: "Enter" });
-      await tools.window.wait_for_text({ window, text: "42" });
       // Refs are in the text of a read.
-      const seven = await tools.window.read({ window, containing: '"7"' });
-      await tools.control.click({ ref: seven.match(/ref=(e[\\d-]+)/)[1] });
+      const equals = await tools.window.read({ window, containing: '"="' });
+      await tools.control.click({ ref: equals.match(/ref=(e[\\d-]+)/)[1] });
+      await tools.window.wait_for_text({ window, text: "42" });
       return await tools.window.read({ window, containing: "text box" });
       JS
     """)
@@ -305,6 +304,8 @@ pub enum ControlCmd {
     }
     @cli.Command(help: """
     Click a control in the background
+
+    Returns at once, and the app may still be reacting: `window wait-for-text` for what should appear.
 
     A plain left click. For another button, a double click or ctrl+click, use `bloodbend mouse click`.
     It takes a position, which no command gives for a ref: read it off a `screen screenshot`.

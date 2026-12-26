@@ -4,9 +4,6 @@ const GLIDE_STEP_MS: u64 = 8
 const GLIDE_MIN_MS: f64 = 120.0
 const GLIDE_MAX_MS: f64 = 900.0
 const BEND_MAX: f64 = 80.0
-const DRAG_STEPS: i32 = 12
-const DRAG_STEP_MS: u64 = 12
-const DRAG_HOLD_MS: u64 = 200
 
 @derive(Copy, Eq, Show)
 pub enum Deed {
@@ -60,12 +57,10 @@ pub fn plan_drag(desk: desktop.Rect, from_at: desktop.Point, to_at: desktop.Poin
     let out = plan_hover(desk, from_at, pace, mut rng)
     out.push(Timed { after_ms: pause_of(pace, 60, 130, mut rng), deed: .Button(.Left, .Pressed) })
     match pace {
-        .Instant => for i in 1..DRAG_STEPS + 1 {
-            out.push(Timed { after_ms: DRAG_STEP_MS, deed: .Move(desktop.Point { x: from_at.x + (to_at.x - from_at.x) * i / DRAG_STEPS, y: from_at.y + (to_at.y - from_at.y) * i / DRAG_STEPS }) })
-        }
+        .Instant => out.push(Timed { after_ms: 0, deed: .Move(to_at) })
         .HumanLike { .. } => for step in glide(desk, from_at, to_at, mut rng) { out.push(step) }
     }
-    out.push(Timed { after_ms: DRAG_HOLD_MS + pause_of(pace, 0, 120, mut rng), deed: .Button(.Left, .Released) })
+    out.push(Timed { after_ms: pause_of(pace, 200, 320, mut rng), deed: .Button(.Left, .Released) })
     out
 }
 

@@ -1,6 +1,5 @@
 namespace bloodbend
 
-const PRESS_MS: i64 = 300
 const MOVING_MS: u64 = 1000
 const MAY_MOVE: str = "; the screen is still changing, so it may still be moving: look before you use the mouse"
 
@@ -52,7 +51,6 @@ priv fn perform(step: Step, paths: Paths, state: std.sync.Mutex<State>) -> Done 
         .ClickControl { r#ref } => {
             let r = same_control(found(state, r#ref)?)?
             guard.Hands.press_control(r.window, r.handle)?
-            pause(PRESS_MS)?
             "pressed ${r.id}"
         }
         .FillControl { r#ref, text } => {

@@ -6,6 +6,7 @@ await tools.window.wait_for_text({ window: $calc, text: "42" });
 return [typed.text, (await tools.window.read({ window: $calc, containing: "text box" })).includes('text="42"')];
 X
 does control click --ref "$(ref "$calc" '"9"')"
+for _ in $(seq 100); do b window read --window "$calc" --containing "text box" | grep -qF 'text="9"' && break; sleep 0.05; done
 has "pressing by ref" 'text="9"' b window read --window "$calc" --containing "text box"
 does keyboard press --window "$calc" --keys Escape
 does keyboard press --window "$calc" --keys Escape
