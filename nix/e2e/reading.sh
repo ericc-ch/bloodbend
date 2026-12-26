@@ -20,3 +20,4 @@ does keyboard press --window "$calc" --keys Escape
 does window wait-for-text-gone --window "$calc" --text "Result Format"
 does window read --window "$calc"
 has "a ref outlives a read that doesn't show its control" "still exists, but" sh -c "bloodbend control read --ref $item 2>&1 || true"
+look=$(b window read --window "$calc" | sed -n 's/^id: //p')

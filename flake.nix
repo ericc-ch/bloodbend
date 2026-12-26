@@ -65,41 +65,55 @@
         };
       e2eWith =
         bloodbend:
+        let
+          half =
+            name: topics:
+            pkgs.writeShellApplication {
+              name = "bloodbend-e2e-${name}";
+              runtimeInputs = [
+                bloodbend
+                (desktopWith bloodbend)
+                pkgs.chromium
+                pkgs.firefox
+                pkgs.gnome-calculator
+                pkgs.kitty
+                pkgs.mako
+                pkgs.niri
+                pkgs.wev
+                pkgs.xwayland-satellite
+                pkgs.zenity
+              ];
+              excludeShellChecks = [ "SC1091" ];
+              text =
+                pkgs.lib.concatMapStrings (topic: builtins.readFile ./nix/e2e/${topic}.sh) ([ "setup" ] ++ topics)
+                + "\necho \"$checks\"\n";
+            };
+        in
         pkgs.writeShellApplication {
           name = "bloodbend-e2e";
           runtimeInputs = [
-            bloodbend
-            (desktopWith bloodbend)
-            pkgs.chromium
-            pkgs.firefox
-            pkgs.gnome-calculator
-            pkgs.kitty
-            pkgs.mako
-            pkgs.niri
-            pkgs.wev
-            pkgs.xwayland-satellite
-            pkgs.zenity
+            (half "apps" [
+              "help"
+              "calculator"
+              "background"
+              "launch"
+              "chromium"
+              "firefox"
+              "x11"
+            ])
+            (half "input" [
+              "typing"
+              "mouse"
+              "keyboard"
+              "execute"
+              "coverage"
+              "gtk"
+              "reading"
+              "stop"
+              "daemon"
+            ])
           ];
-          excludeShellChecks = [ "SC1091" ];
-          text = pkgs.lib.concatMapStrings (topic: builtins.readFile ./nix/e2e/${topic}.sh) [
-            "setup"
-            "help"
-            "calculator"
-            "background"
-            "launch"
-            "chromium"
-            "firefox"
-            "x11"
-            "typing"
-            "mouse"
-            "keyboard"
-            "execute"
-            "coverage"
-            "gtk"
-            "reading"
-            "stop"
-            "daemon"
-          ];
+          text = builtins.readFile ./nix/e2e.sh;
         };
     in
     {

@@ -1,5 +1,3 @@
-calc=$(opened gnome-calculator)
-does window wait-for-text --window "$calc" --text Undo
 has "a program" '["typed 3 characters",true]' b execute --file - <<X
 await tools.window.focus({ window: $calc });
 const typed = await tools.keyboard.type({ window: $calc, text: "6*7" });
@@ -40,3 +38,4 @@ chmod 500 "$work/run/bloodbend/shots"
 has "an action that was done is not a failure when its picture fails" "that is done, but what it changed can't be shown" b keyboard type --window "$calc" --text 4 --show-changes
 chmod 700 "$work/run/bloodbend/shots"
 
+if grep -q '6\*7' "$XDG_STATE_HOME/bloodbend/actions.jsonl"; then fail "the log must never hold what a program typed" ""; fi

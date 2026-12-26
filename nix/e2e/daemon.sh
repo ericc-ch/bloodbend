@@ -1,6 +1,6 @@
 log=$XDG_STATE_HOME/bloodbend/actions.jsonl
-grep -q '"action":"type 3 characters in window' "$log" || fail "the log has the actions" ""
-if grep -qE 'Zoë|日本|6\*7' "$log"; then fail "the log must never hold what was typed" ""; fi
+grep -q '"action":"type [0-9]* characters in window' "$log" || fail "the log has the actions" ""
+if grep -qE 'Zoë|日本' "$log"; then fail "the log must never hold what was typed" ""; fi
 
 does daemon stop
 no "a daemon that stopped" "daemon start --background" b window list
@@ -22,5 +22,3 @@ for signal in TERM INT HUP; do
   [ ! -e "$work/run/bloodbend/daemon.sock" ] || fail "SIG$signal leaves cleanly" ""
   checks=$((checks + 1))
 done
-
-echo "ok: $((checks + 7)) checks"

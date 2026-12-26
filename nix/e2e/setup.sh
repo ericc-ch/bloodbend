@@ -26,3 +26,5 @@ event() { local seconds nanos; read -r seconds nanos <<< "$(date '+%s %N')"; pri
 human() { event '\x02\0\0\0'; }
 touch_moved() { event '\x03\0\x35\0' "$1"; }
 
+calc=$(opened gnome-calculator)
+does window wait-for-text --window "$calc" --text Undo
