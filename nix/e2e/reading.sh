@@ -12,9 +12,10 @@ does control fill --ref "$entry" --text "${long/NEEDLE/CHANGE}"
 has "a change past the cut" "+" b window read-changes --since "$before"
 has "a text in JSON has no line break" ' ms"}' b window wait-for-text --window "$dialog" --text CHANGE --json
 
+does window focus --window "$calc"
 does control click --ref "$(ref "$calc" 'toggle button "Main Menu"')"
 does window wait-for-text --window "$calc" --text "Result Format"
-item=$(b window read --window "$calc" | grep -m1 -F 'menu item [' | grep -o 'e[0-9]*-[0-9]*')
+item=$(b window read --window "$calc" | grep -m1 -F 'menu item "New Window" [' | grep -o 'e[0-9]*-[0-9]*')
 does keyboard press --window "$calc" --keys Escape
 does window wait-for-text-gone --window "$calc" --text "Result Format"
 does window read --window "$calc"
