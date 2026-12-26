@@ -73,6 +73,7 @@
             pkgs.chromium
             pkgs.gnome-calculator
             pkgs.niri
+            pkgs.mako
             pkgs.wev
             pkgs.zenity
           ];
@@ -88,6 +89,7 @@
             "mouse"
             "keyboard"
             "execute"
+            "coverage"
             "stop"
             "daemon"
           ];
