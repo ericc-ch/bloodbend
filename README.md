@@ -44,7 +44,7 @@ The program runs in [Psychoscript](https://github.com/anomalyco/psychoscript), i
 ## Safety
 
 - `bloodbend stop` stops every agent, even in the middle of a program, until `bloodbend resume`. Nothing can act, and `window read`, `window wait-for-text`, `window screenshot` and `screen wait-until-still` fail. `window list`, `screen screenshot`, `screen read-changes` and `status` still work.
-- An action that needs your mouse, keyboard or focus waits until you haven't used them, touchpad, touchscreen and pen included, for 1 second, for at most 10 seconds, and then fails as blocked, with nothing done. A long `keyboard type` that you interrupt for that long stops and says how much it typed.
+- An action that needs your mouse, keyboard or focus waits until you haven't used them, touchpad, touchscreen and pen included, for 1 second, for at most 10 seconds, and then fails as blocked, with nothing done. A long `keyboard type` pauses while you use them, and once it has waited 10 seconds in all, stops and says how much it typed.
 - A click that lands on another window than the one named fails, and says which.
 - Typing only goes to the window the agent named, and only while that window has the focus.
 - A locked screen blocks the same things as `stop`.
@@ -54,7 +54,7 @@ This catches mistakes. It doesn't contain a hostile agent: one that has a shell 
 
 ## Set up on NixOS with niri
 
-Add the flake's `homeModules.default` to Home Manager. It installs the command and runs the daemon with niri. Your user must be in the `input` group, so bloodbend can tell when you use the mouse.
+Add the flake's `homeModules.default` to Home Manager. It installs the command and runs the daemon with niri. Your user must be in the `input` group, so bloodbend can tell when you use the mouse or keyboard.
 
 In niri's config:
 
