@@ -36,7 +36,7 @@ does window close --window "$page"
   echo '<title>controls</title><input type=range aria-label="Volume" value=37>'
   echo '<select aria-label="Colour"><option>Red</option><option selected>Blue</option></select>'
   echo '<input type=checkbox aria-label="Tri" id=tri><script>tri.indeterminate = true</script>'
-  echo '<progress aria-label="Progress" max=10 value=7></progress>'
+  echo '<progress aria-label="Progress" max=10 value=7></progress><input type=file aria-label="Pick a file">'
   printf '<textarea aria-label="Log">%s THE END</textarea>\n' "$(printf 'x%.0s' $(seq 1100))"
   for i in $(seq 1100); do echo "<div><button>Button $i</button> <a href=#>Link $i</a></div>"; done
 } > "$work/controls.html"
@@ -49,6 +49,11 @@ has "a select has its choice" 'text="Blue"' echo "$first"
 has "a check box can be neither way" '(indeterminate)' echo "$first"
 has "a cut read says so" "cut: the window holds more than" echo "$first"
 does window wait-for-text --window "$big" --text "THE END" --timeout-ms 3000
+does control click --ref "$(ref "$big" "Pick a file")"
+for _ in $(seq 50); do b window list | grep -q '"Open File"' && break; sleep 0.1; done
+dialog=$(b window list | grep '"Open File"' | cut -d' ' -f1)
+no "a dialog that doesn't describe itself isn't read as its page" "doesn't describe itself" b window read --window "$dialog"
+does window close --window "$dialog"
 b launch -- chromium --user-data-dir="$work/controls" --ozone-platform=wayland --new-window "$work/controls.html" > /dev/null 2>&1 || true
 [ "$(b window list | grep -c '"controls - Chromium"')" = 2 ] || fail "two windows with one title" "$(b window list)"
 no "two windows with one title aren't mixed" "can't tell which" b window read --window "$big"

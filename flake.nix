@@ -71,6 +71,7 @@
             bloodbend
             (desktopWith bloodbend)
             pkgs.chromium
+            pkgs.firefox
             pkgs.gnome-calculator
             pkgs.niri
             pkgs.mako
@@ -86,6 +87,8 @@
             "background"
             "launch"
             "chromium"
+            "firefox"
+            "x11"
             "typing"
             "mouse"
             "keyboard"

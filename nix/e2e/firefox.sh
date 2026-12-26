@@ -1,0 +1,10 @@
+{
+  echo '<title>ff</title><h1>Head</h1><p role=status>Submitted fine</p><p>The secret code is <b>QZ-4471</b> today.</p>'
+  echo '<table><tr><td>Cell one</td></tr></table>'
+} > "$work/prose.html"
+mkdir "$work/firefox"
+fox=$(opened firefox --no-remote --profile "$work/firefox" "file://$work/prose.html")
+does window wait-for-text --window "$fox" --text "secret code is QZ-4471 today"
+has "Firefox paragraphs and status lines are read" 'text="Submitted fine"' b window read --window "$fox"
+has "a table cell has a ref" 'table cell "Cell one" [ref=' b window read --window "$fox"
+does window close --window "$fox"
