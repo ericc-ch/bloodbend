@@ -1,0 +1,40 @@
+namespace wayland_desktop
+
+const TIMEOUT_MS: i64 = 2000
+
+pub fn socket_path() -> str needs { std.sys.Env } fails { desktop.Error } {
+    let _ = std.sys.Env.var("WAYLAND_DISPLAY") ?? fail .Unavailable("WAYLAND_DISPLAY is not set")
+    try { wayland.socket_path()? } catch { e => fail adapted(e) }
+}
+
+priv fn adapted(e: wayland.Error) -> desktop.Error {
+    match e {
+        .NoRuntimeDir | .BadSocketVariable { .. } | .Connect { .. } | .Io { .. } | .Closed => .Unavailable("wayland: ${e.message()}")
+        .Missing { .. } | .NoSuchOutput { .. } | .CaptureFailed | .NoSharedMemoryBuffer | .UnsupportedPixelFormat { .. } => .Refused(e.message())
+        .Server { .. } | .Malformed { .. } => .Protocol(e.message())
+    }
+}
+
+priv fn dial(path: str) -> std.os.Fd needs { std.sys.Unix } fails { desktop.Error } {
+    try { wayland.connect(path)? } catch { e => fail adapted(e) }
+}
+
+// WORKAROUND: takes the socket's path, because a layer that needs `Env` can't use `with_timeout` yet. https://github.com/anomalyco/blood/issues/5610
+pub layer Screen.Wlr(path: str): desktop.Screen needs { fds.Fds, std.sys.Fs, std.sys.Net, std.sys.Unix, std.tasks.Tasks } {
+    fn capture(output: str, area: Option<desktop.Rect>) -> image.Image fails { desktop.Error } {
+        let conn = dial(path)?
+        defer std.sys.Net.close_quiet(move conn)
+        try { with_timeout(std.time.millis(TIMEOUT_MS)) { capture_on(conn, output, area)? } } catch {
+            std.tasks.Timeout => fail .Unavailable("the compositor didn't finish the capture in time")
+            e => fail adapted(e)
+        }
+    }
+}
+
+priv fn capture_on(conn: std.os.Fd, output: str, area: Option<desktop.Rect>) -> image.Image needs { fds.Fds, std.sys.Fs, std.sys.Net } fails { wayland.Error } {
+    let c = wayland.Connection.new(conn)
+    c.load_globals()?
+    let copier = wayland.Screencopy.bind(mut c)?
+    let part: Option<wayland.Region> = if area is .Some(r) { .Some(wayland.Region { x: r.x, y: r.y, w: r.w, h: r.h }) } else { .None }
+    copier.capture(mut c, copier.output(output)?, part, .Hidden)?
+}

@@ -1,4 +1,4 @@
-namespace wayland
+namespace wayland_desktop
 
 const ENTER: u32 = 28
 const TAB: u32 = 15

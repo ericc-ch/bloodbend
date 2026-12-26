@@ -1,6 +1,5 @@
 namespace wayland
 
-const TIMEOUT_MS: i64 = 2000
 const OUTPUT_GEOMETRY: u32 = 0
 const OUTPUT_NAME: u32 = 4
 const FRAME_BUFFER: u32 = 0
@@ -11,59 +10,82 @@ const FRAME_BUFFER_DONE: u32 = 6
 const Y_INVERT: u32 = 1
 
 @derive(Copy, Eq, Show)
-pub struct Layout { pub format: u32, pub w: u32, pub h: u32, pub stride: u32 }
+pub enum Transform { Normal, Rotated90, Rotated180, Rotated270, Flipped, Flipped90, Flipped180, Flipped270 }
 
-// WORKAROUND: takes the socket's path, because a layer that needs `Env` can't use `with_timeout` yet. https://github.com/anomalyco/blood/issues/5610
-pub layer Screen.Wlr(path: str): desktop.Screen needs { fds.Fds, std.sys.Fs, std.sys.Net, std.sys.Unix, std.tasks.Tasks } {
-    fn capture(output: str, area: Option<desktop.Rect>) -> image.Image fails { desktop.Error } {
-        let conn = dial(path)?
-        defer std.sys.Net.close_quiet(move conn)
-        try { with_timeout(std.time.millis(TIMEOUT_MS)) { capture_on(conn, output, area)? } } catch {
-            std.tasks.Timeout => fail .Unavailable("the compositor didn't finish the capture in time")
-            e => fail e
-        }
-    }
-}
+@derive(Eq, Show)
+pub struct Output { priv id: u32, pub name: str, pub transform: Transform }
 
-priv fn capture_on(conn: std.os.Fd, output: str, area: Option<desktop.Rect>) -> image.Image needs { fds.Fds, std.sys.Fs, std.sys.Net } fails { desktop.Error } {
-    let c = Connection.new(conn)
-    c.load_globals()?
+@derive(Copy, Eq, Show)
+pub struct Region { pub x: i32, pub y: i32, pub w: i32, pub h: i32 }
+
+@derive(Copy, Eq, Show)
+pub enum Cursor { Hidden, Shown }
+
+pub struct Screencopy { priv shm: u32, priv manager: u32, pub outputs: Vec<Output> }
+
+@derive(Copy)
+priv struct Layout { format: u32, w: u32, h: u32, stride: u32 }
+
+pub fn Screencopy.bind(mut c: Connection) -> Screencopy needs { std.sys.Net } fails { Error } {
     let shm = c.bind(c.find("wl_shm", 1)?, 1)?
     let manager = c.bind(c.find("zwlr_screencopy_manager_v1", 3)?, 3)?
-    let target = c.find_output(output)?
-
-    let frame = c.new_id()
-    let args = std.bytes.Bytes.new()
-    for v in [frame, 0, target.id] { args.push_u32_le(v) }
-    if area is .Some(r) {
-        for v in [r.x, r.y, r.w, r.h] { args.push_u32_le(v.to_u32()) }
+    let outputs: Vec<Output> = []
+    let globals = c.globals.clone()
+    for g in globals {
+        if g.interface == "wl_output" && g.version >= 4 { outputs.push(Output { id: c.bind(g, 4)?, name: "", transform: .Normal }) }
     }
-    c.request(manager, if area.is_some() { 1 } else { 0 }, args)?
+    for event in c.sync()? {
+        for i in 0..outputs.len() {
+            if outputs[i].id != event.object { continue }
+            try {
+                if event.opcode == OUTPUT_GEOMETRY { outputs[i].transform = read_transform(event)? }
+                if event.opcode == OUTPUT_NAME {
+                    let r = std.bytes.Reader.new(event.body)
+                    outputs[i].name = read_string(mut r)?
+                }
+            } catch { std.Malformed { .. } => fail .Malformed { what: "wl_output event" } }
+        }
+    }
+    Screencopy { shm, manager, outputs }
+}
+
+pub fn Screencopy.output(s: Screencopy, name: str) -> Output fails { Error } {
+    s.outputs.find({ o => o.name == name }) ?? fail .NoSuchOutput { name: name.clone() }
+}
+
+pub fn Screencopy.capture(s: Screencopy, mut c: Connection, output: Output, area: Option<Region>, cursor: Cursor) -> image.Image needs { fds.Fds, std.sys.Fs, std.sys.Net } fails { Error } {
+    let frame = c.new_id()
+    let request = Requests.new()
+    let overlay: u32 = if cursor == .Shown { 1 } else { 0 }
+    if area is .Some(r) {
+        request.push(s.manager, 1, [frame, overlay, output.id, r.x.to_u32(), r.y.to_u32(), r.w.to_u32(), r.h.to_u32()])
+    } else {
+        request.push(s.manager, 0, [frame, overlay, output.id])
+    }
+    c.send(request.bytes)?
 
     let offered: Option<Layout> = .None
     while true {
         let event = c.next()?
         if event.object != frame { continue }
         if event.opcode == FRAME_BUFFER { offered = .Some(parse_layout(event)?) }
-        if event.opcode == FRAME_FAILED { fail .Refused("the output can't be captured") }
+        if event.opcode == FRAME_FAILED { fail .CaptureFailed }
         if event.opcode == FRAME_BUFFER_DONE { break }
     }
-    let layout = offered ?? fail .Refused("no shared-memory buffer offered")
+    let layout = offered ?? fail .NoSharedMemoryBuffer
     let bytes = layout.stride.to_u64() * layout.h.to_u64()
 
-    let memory = try { fds.Fds.memory(bytes)? } catch { std.sys.IoError { kind, .. } => fail .Refused("capture memory: $kind") }
+    let memory = try { fds.Fds.memory(bytes)? } catch { std.sys.IoError { kind, .. } => fail .Io { during: "capture memory", reason: "$kind" } }
     defer std.sys.Fs.close_quiet(move memory)
     let pool = c.new_id()
     let pool_args = std.bytes.Bytes.new()
     for v in [pool, bytes.to_u32()] { pool_args.push_u32_le(v) }
-    c.request_with(shm, 0, pool_args, memory)?
+    c.request_with(s.shm, 0, pool_args, memory)?
     let buffer = c.new_id()
-    let buffer_args = std.bytes.Bytes.new()
-    for v in [buffer, 0, layout.w, layout.h, layout.stride, layout.format] { buffer_args.push_u32_le(v) }
-    c.request(pool, 0, buffer_args)?
-    let copy_args = std.bytes.Bytes.new()
-    copy_args.push_u32_le(buffer)
-    c.request(frame, 0, copy_args)?
+    let copy = Requests.new()
+    copy.push(pool, 0, [buffer, 0, layout.w, layout.h, layout.stride, layout.format])
+    copy.push(frame, 0, [buffer])
+    c.send(copy.bytes)?
 
     let flipped = false
     while true {
@@ -71,64 +93,57 @@ priv fn capture_on(conn: std.os.Fd, output: str, area: Option<desktop.Rect>) -> 
         if event.object != frame { continue }
         if event.opcode == FRAME_FLAGS {
             let r = std.bytes.Reader.new(event.body)
-            let flags = try { read_u32_le(mut r)? } catch { std.Malformed { .. } => fail .Protocol("bad frame flags") }
+            let flags = try { read_u32_le(mut r)? } catch { std.Malformed { .. } => fail .Malformed { what: "frame flags" } }
             flipped = flags & Y_INVERT != 0
         }
-        if event.opcode == FRAME_FAILED { fail .Refused("the capture failed") }
+        if event.opcode == FRAME_FAILED { fail .CaptureFailed }
         if event.opcode == FRAME_READY { break }
     }
     let pixels = try { std.sys.Fs.read_exact_at(memory, 0, bytes)? }
-        catch { _ => fail .Refused("capture memory can't be read") }
-    upright(to_image(pixels, layout, flipped)?, target.transform)
+        catch { _ => fail .Io { during: "capture memory", reason: "can't be read" } }
+    let done = Requests.new()
+    done.push(buffer, 0, [])
+    done.push(pool, 1, [])
+    done.push(frame, 1, [])
+    c.send(done.bytes)?
+    upright(to_image(pixels, layout, flipped)?, output.transform)
 }
 
-@derive(Copy)
-pub struct Target { pub id: u32, pub transform: u32 }
-
-priv fn Connection.find_output(mut c: Connection, name: str) -> Target needs { std.sys.Net } fails { desktop.Error } {
-    let bound: Vec<Target> = []
-    let globals = c.globals.clone()
-    for g in globals { if g.interface == "wl_output" && g.version >= 4 { bound.push(Target { id: c.bind(g, 4)?, transform: 0 }) } }
-    let found: Option<u32> = .None
-    for event in c.sync()? {
-        for i in 0..bound.len() {
-            if bound[i].id != event.object { continue }
-            try {
-                if event.opcode == OUTPUT_GEOMETRY { bound[i].transform = read_transform(event)? }
-                if event.opcode == OUTPUT_NAME {
-                    let r = std.bytes.Reader.new(event.body)
-                    if read_string(mut r)? == name { found = .Some(event.object) }
-                }
-            } catch { std.Malformed { .. } => fail .Protocol("bad output description") }
-        }
-    }
-    for t in bound { if found == .Some(t.id) { return t } }
-    fail .Refused("no output named $name")
-}
-
-priv fn read_transform(event: Event) -> u32 fails { std.Malformed } {
+priv fn read_transform(event: Event) -> Transform fails { std.Malformed } {
     let r = std.bytes.Reader.new(event.body)
     for _ in 0..5 { let _ = read_u32_le(mut r)? }
     for _ in 0..2 { let _ = read_string(mut r)? }
-    read_u32_le(mut r)?
+    match read_u32_le(mut r)? {
+        0 => .Normal
+        1 => .Rotated90
+        2 => .Rotated180
+        3 => .Rotated270
+        4 => .Flipped
+        5 => .Flipped90
+        6 => .Flipped180
+        7 => .Flipped270
+        _ => fail std.Malformed { at: r.pos() }
+    }
 }
 
-pub fn upright(raw: image.Image, transform: u32) -> image.Image {
-    if transform == 0 { return raw.clone() }
+priv fn upright(raw: image.Image, transform: Transform) -> image.Image {
+    if transform == .Normal { return raw.clone() }
     let rw = raw.w.to_u64()
     let rh = raw.h.to_u64()
-    let (w, h) = if transform % 2 == 1 { (rh, rw) } else { (rw, rh) }
+    let sideways = match transform { .Rotated90 | .Rotated270 | .Flipped90 | .Flipped270 => true, _ => false }
+    let (w, h) = if sideways { (rh, rw) } else { (rw, rh) }
     let out: Vec<u8> = Vec.with_capacity<u8>(w * h * 4)
     for y in 0..h {
         for x in 0..w {
             let (sx, sy) = match transform {
-                1 => (y, w - 1 - x)
-                2 => (w - 1 - x, h - 1 - y)
-                3 => (h - 1 - y, x)
-                4 => (w - 1 - x, y)
-                5 => (y, x)
-                6 => (x, h - 1 - y)
-                _ => (h - 1 - y, w - 1 - x)
+                .Normal => (x, y)
+                .Rotated90 => (y, w - 1 - x)
+                .Rotated180 => (w - 1 - x, h - 1 - y)
+                .Rotated270 => (h - 1 - y, x)
+                .Flipped => (w - 1 - x, y)
+                .Flipped90 => (y, x)
+                .Flipped180 => (x, h - 1 - y)
+                .Flipped270 => (h - 1 - y, w - 1 - x)
             }
             let from = (sy * rw + sx) * 4
             out.push_bytes(raw.pixels.view_of()[from..from + 4])
@@ -137,22 +152,22 @@ pub fn upright(raw: image.Image, transform: u32) -> image.Image {
     image.Image { w: w.to_u32(), h: h.to_u32(), pixels: move out }
 }
 
-priv fn parse_layout(event: Event) -> Layout fails { desktop.Error } {
+priv fn parse_layout(event: Event) -> Layout fails { Error } {
     let r = std.bytes.Reader.new(event.body)
     try { Layout { format: read_u32_le(mut r)?, w: read_u32_le(mut r)?, h: read_u32_le(mut r)?, stride: read_u32_le(mut r)? } }
-        catch { std.Malformed { .. } => fail .Protocol("bad frame buffer") }
+        catch { std.Malformed { .. } => fail .Malformed { what: "frame buffer" } }
 }
 
-pub fn to_image(pixels: [u8], layout: Layout, flipped: bool) -> image.Image fails { desktop.Error } {
+priv fn to_image(pixels: [u8], layout: Layout, flipped: bool) -> image.Image fails { Error } {
     let red: u64 = match layout.format {
         0 | 1 => 2
         0x34324241 | 0x34324258 => 0
-        _ => fail .Refused("pixel format ${layout.format}")
+        _ => fail .UnsupportedPixelFormat { format: layout.format }
     }
     let w = layout.w.to_u64()
     let h = layout.h.to_u64()
     let stride = layout.stride.to_u64()
-    if stride < w * 4 || pixels.len() < stride * h { fail .Protocol("frame buffer is too small") }
+    if stride < w * 4 || pixels.len() < stride * h { fail .Malformed { what: "frame buffer size" } }
     let out: Vec<u8> = Vec.filled<u8>(w * h * 4, 255)
     for y in 0..h {
         let from = (if flipped { h - 1 - y } else { y }) * stride

@@ -1,0 +1,10 @@
+Package {
+    name: "wayland_desktop"
+    caps: [.Clock, .Env, .Fs, .Net, .Scheduler]
+    deps: [
+        Dep { name: "desktop", caps: [] }
+        Dep { name: "fds", caps: [.Fs, .Net], allow_ffi: true }
+        Dep { name: "image", source: .Blood, caps: [] }
+        Dep { name: "wayland", caps: [.Env, .Fs, .Net], allow_ffi: true }
+    ]
+}

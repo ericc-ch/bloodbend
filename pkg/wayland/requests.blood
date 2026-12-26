@@ -1,0 +1,11 @@
+namespace wayland
+
+pub struct Requests { pub bytes: std.bytes.Bytes }
+
+pub fn Requests.new() -> Requests { Requests { bytes: std.bytes.Bytes.new() } }
+
+pub fn Requests.push(mut r: Requests, object: u32, opcode: u32, words: [u32]) {
+    let args = std.bytes.Bytes.new()
+    for w in words { args.push_u32_le(w) }
+    push_request(mut r.bytes, object, opcode, args)
+}

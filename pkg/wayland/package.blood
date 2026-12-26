@@ -1,8 +1,7 @@
 Package {
     name: "wayland"
-    caps: [.Clock, .Env, .Fs, .Net, .Scheduler]
+    caps: [.Env, .Fs, .Net]
     deps: [
-        Dep { name: "desktop", caps: [] }
         Dep { name: "fds", caps: [.Fs, .Net], allow_ffi: true }
         Dep { name: "image", source: .Blood, caps: [] }
     ]

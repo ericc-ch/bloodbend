@@ -94,13 +94,13 @@ priv fn run_daemon(input_devices: str) needs { fds.Fds, std.sys.Clock, std.sys.E
     let log_path = action_log_path()?
     // WORKAROUND: the layers below should read these paths themselves. https://github.com/anomalyco/blood/issues/5610
     let niri_socket = niri.socket_path()?
-    let wayland_socket = wayland.socket_path()?
+    let wayland_socket = wayland_desktop.socket_path()?
     let system_bus = dbus.Address.system() catch { e => fail .Invalid(e.message()) }
     let session_bus = dbus.Address.session() catch { e => fail .Invalid(e.message()) }
     provide { std.Log.Null } { provide {
         log.File(log.File.Config { path: log_path, max_bytes: 5_000_000, keep: 2, create_parent_dir: true })
         niri.Ipc.Live(niri_socket), niri.Windows.Niri("${paths.root}/window.png")
-        wayland.Screen.Wlr(wayland_socket), wayland.Input.Wlr(wayland_socket)
+        wayland_desktop.Screen.Wlr(wayland_socket), wayland_desktop.Input.Wlr(wayland_socket)
         session.Session.Live(system_bus, session_bus), accessibility.Tree.Live(session_bus), evdev.Human.Live(input_devices)
         guard.Gate.Live(paths.stop_file()), guard.Hands.Guarded
     } { serve(paths)? } }

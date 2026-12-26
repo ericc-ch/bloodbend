@@ -29,7 +29,7 @@ pub shareable service Fds {
 
 pub layer Fds.Live: Fds needs { Sys, std.sys.Fs, std.sys.Net } {
     fn memory(bytes: u64) -> std.os.Fd fails { std.sys.IoError } {
-        let raw = try { Sys.memfd_create(c"bloodbend", MFD_CLOEXEC)? }
+        let raw = try { Sys.memfd_create(c"blood-fds", MFD_CLOEXEC)? }
             catch { std.os.Errno { code } => fail std.sys.io_of(code, "memfd_create") }
         let fd = std.os.from_raw(raw)
         errdefer std.sys.Fs.close_quiet(move fd)

@@ -1,0 +1,22 @@
+namespace wayland
+
+pub fn socket_path() -> str needs { std.sys.Env } fails { Error } {
+    let set = std.sys.Env.var("WAYLAND_DISPLAY") ?? ""
+    let display = if set.is_empty() { "wayland-0" } else { set }
+    if display.starts_with("/") { return display }
+    let runtime = std.sys.Env.var("XDG_RUNTIME_DIR") ?? fail .NoRuntimeDir
+    std.path.join(runtime, display)
+}
+
+pub fn connect(path: str) -> std.os.Fd needs { std.sys.Unix } fails { Error } {
+    std.sys.Unix.connect(path) catch { std.sys.IoError { kind, .. } => fail .Connect { path: path.clone(), reason: "$kind" } }
+}
+
+pub fn connect_env() -> std.os.Fd needs { std.sys.Env, std.sys.Unix } fails { Error } {
+    if std.sys.Env.var("WAYLAND_SOCKET") is .Some(value) {
+        let raw = std.num.parse_i64(value) ?? fail .BadSocketVariable { value: value.clone() }
+        if raw < 0 || raw > std.i32.MAX.to_i64() { fail .BadSocketVariable { value: value.clone() } }
+        return std.os.from_raw(raw.to_i32())
+    }
+    connect(socket_path()?)?
+}

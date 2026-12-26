@@ -13,21 +13,11 @@ pub struct Connection {
     pub globals: Vec<Global>
 }
 
-pub fn socket_path() -> str needs { std.sys.Env } fails { desktop.Error } {
-    let display = std.sys.Env.var("WAYLAND_DISPLAY") ?? fail .Unavailable("WAYLAND_DISPLAY is not set")
-    let runtime = std.sys.Env.var("XDG_RUNTIME_DIR") ?? fail .Unavailable("XDG_RUNTIME_DIR is not set")
-    std.path.join(runtime, display)
-}
-
-pub fn dial(path: str) -> std.os.Fd needs { std.sys.Unix } fails { desktop.Error } {
-    std.sys.Unix.connect(path) catch { std.sys.IoError { kind, .. } => fail .Unavailable("$path: $kind") }
-}
-
 pub fn Connection.new(fd: view std.os.Fd) -> Connection from { fd } {
     Connection { fd, inbox: std.bytes.Bytes.new(), last_id: REGISTRY, globals: [] }
 }
 
-pub fn Connection.load_globals(mut c: Connection) needs { std.sys.Net } fails { desktop.Error } {
+pub fn Connection.load_globals(mut c: Connection) needs { std.sys.Net } fails { Error } {
     let args = std.bytes.Bytes.new()
     args.push_u32_le(REGISTRY)
     c.request(DISPLAY, 1, args)?
@@ -36,31 +26,31 @@ pub fn Connection.load_globals(mut c: Connection) needs { std.sys.Net } fails { 
     }
 }
 
-priv fn parse_global(event: Event) -> Global fails { desktop.Error } {
+priv fn parse_global(event: Event) -> Global fails { Error } {
     let r = std.bytes.Reader.new(event.body)
     try { Global { name: read_u32_le(mut r)?, interface: read_string(mut r)?, version: read_u32_le(mut r)? } }
-        catch { std.Malformed { .. } => fail .Protocol("bad wl_registry.global") }
+        catch { std.Malformed { .. } => fail .Malformed { what: "wl_registry.global" } }
 }
 
 pub fn Connection.new_id(mut c: Connection) -> u32 { c.last_id += 1; c.last_id }
 
-pub fn Connection.request(c: Connection, object: u32, opcode: u32, args: std.bytes.Bytes) needs { std.sys.Net } fails { desktop.Error } {
+pub fn Connection.request(c: Connection, object: u32, opcode: u32, args: std.bytes.Bytes) needs { std.sys.Net } fails { Error } {
     let out = std.bytes.Bytes.new()
     push_request(mut out, object, opcode, args)
     c.send(out)?
 }
 
-pub fn Connection.send(c: Connection, requests: std.bytes.Bytes) needs { std.sys.Net } fails { desktop.Error } {
-    try { std.sys.Net.send(c.fd, requests)? } catch { std.sys.IoError { kind, .. } => fail .Unavailable("wayland: $kind") }
+pub fn Connection.send(c: Connection, requests: std.bytes.Bytes) needs { std.sys.Net } fails { Error } {
+    try { std.sys.Net.send(c.fd, requests)? } catch { std.sys.IoError { kind, .. } => fail .Io { during: "send", reason: "$kind" } }
 }
 
-pub fn Connection.request_with(c: Connection, object: u32, opcode: u32, args: std.bytes.Bytes, passed: std.os.Fd) needs { fds.Fds } fails { desktop.Error } {
+pub fn Connection.request_with(c: Connection, object: u32, opcode: u32, args: std.bytes.Bytes, passed: std.os.Fd) needs { fds.Fds } fails { Error } {
     let out = std.bytes.Bytes.new()
     push_request(mut out, object, opcode, args)
-    try { fds.Fds.send(c.fd, out, passed)? } catch { std.sys.IoError { kind, .. } => fail .Unavailable("wayland: $kind") }
+    try { fds.Fds.send(c.fd, out, passed)? } catch { std.sys.IoError { kind, .. } => fail .Io { during: "send", reason: "$kind" } }
 }
 
-pub fn Connection.bind(mut c: Connection, global: Global, version: u32) -> u32 needs { std.sys.Net } fails { desktop.Error } {
+pub fn Connection.bind(mut c: Connection, global: Global, version: u32) -> u32 needs { std.sys.Net } fails { Error } {
     let id = c.new_id()
     let args = std.bytes.Bytes.new()
     args.push_u32_le(global.name)
@@ -76,30 +66,31 @@ pub fn Connection.offered(c: Connection, interface: str) -> Option<Global> {
     .None
 }
 
-pub fn Connection.find(c: Connection, interface: str, version: u32) -> Global fails { desktop.Error } {
-    c.globals.find({ g => g.interface == interface && g.version >= version }) ?? fail .Refused("no $interface version $version")
+pub fn Connection.find(c: Connection, interface: str, version: u32) -> Global fails { Error } {
+    c.globals.find({ g => g.interface == interface && g.version >= version }) ?? fail .Missing { interface: interface.clone(), version }
 }
 
-pub fn Connection.next(mut c: Connection) -> Event needs { std.sys.Net } fails { desktop.Error } {
+pub fn Connection.next(mut c: Connection) -> Event needs { std.sys.Net } fails { Error } {
     loop {
-        let ready = try { take_event(mut c.inbox)? } catch { std.Malformed { .. } => fail .Protocol("bad message size") }
+        let ready = try { take_event(mut c.inbox)? } catch { std.Malformed { .. } => fail .Malformed { what: "message size" } }
         if ready is .Some(event) {
-            if event.object == DISPLAY && event.opcode == 0 { fail .Protocol(error_text(event)) }
+            if event.object == DISPLAY && event.opcode == 0 { fail server_error(event)? }
             return event
         }
         let got = try { std.sys.Net.recv(c.fd, mut c.inbox)? }
-            catch { std.sys.IoError { kind, .. } => fail .Unavailable("wayland: $kind") }
-        if got == 0 { fail .Unavailable("wayland closed the connection") }
+            catch { std.sys.IoError { kind, .. } => fail .Io { during: "receive", reason: "$kind" } }
+        if got == 0 { fail .Closed }
         continue()
     }
 }
 
-priv fn error_text(event: Event) -> str {
+priv fn server_error(event: Event) -> Error fails { Error } {
     let r = std.bytes.Reader.new(event.body)
-    try { let _ = read_u32_le(mut r)?; let _ = read_u32_le(mut r)?; read_string(mut r)? } catch { std.Malformed { .. } => "unreadable wayland error" }
+    try { Error.Server { object: read_u32_le(mut r)?, code: read_u32_le(mut r)?, message: read_string(mut r)? } }
+        catch { std.Malformed { .. } => fail .Malformed { what: "wl_display.error" } }
 }
 
-pub fn Connection.sync(mut c: Connection) -> Vec<Event> needs { std.sys.Net } fails { desktop.Error } {
+pub fn Connection.sync(mut c: Connection) -> Vec<Event> needs { std.sys.Net } fails { Error } {
     let done = c.new_id()
     let args = std.bytes.Bytes.new()
     args.push_u32_le(done)

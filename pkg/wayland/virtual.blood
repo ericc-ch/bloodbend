@@ -1,0 +1,75 @@
+namespace wayland
+
+@derive(Copy, Eq, Show)
+pub enum PointerButton { Left, Right, Middle }
+
+@derive(Copy, Eq, Show)
+pub enum Press { Released, Pressed }
+
+@derive(Copy, Eq, Show)
+pub enum Axis { Vertical, Horizontal }
+
+@derive(Copy, Eq, Show)
+pub struct VirtualPointer { priv id: u32 }
+
+@derive(Copy, Eq, Show)
+pub struct VirtualKeyboard { priv id: u32 }
+
+priv fn button_code(b: PointerButton) -> u32 { match b { .Left => 0x110, .Right => 0x111, .Middle => 0x112 } }
+priv fn state_of(p: Press) -> u32 { match p { .Released => 0, .Pressed => 1 } }
+
+priv fn device(mut c: Connection, manager: str) -> u32 needs { std.sys.Net } fails { Error } {
+    let seat = c.bind(c.find("wl_seat", 1)?, 1)?
+    let bound = c.bind(c.find(manager, 1)?, 1)?
+    let id = c.new_id()
+    let request = Requests.new()
+    request.push(bound, 0, [seat, id])
+    c.send(request.bytes)?
+    id
+}
+
+pub fn VirtualPointer.create(mut c: Connection) -> VirtualPointer needs { std.sys.Net } fails { Error } {
+    VirtualPointer { id: device(mut c, "zwlr_virtual_pointer_manager_v1")? }
+}
+
+pub fn VirtualPointer.motion_absolute(p: VirtualPointer, mut out: Requests, time_ms: u32, x: u32, y: u32, x_extent: u32, y_extent: u32) {
+    out.push(p.id, 1, [time_ms, x, y, x_extent, y_extent])
+}
+
+pub fn VirtualPointer.button(p: VirtualPointer, mut out: Requests, time_ms: u32, button: PointerButton, press: Press) {
+    out.push(p.id, 2, [time_ms, button_code(button), state_of(press)])
+}
+
+pub fn VirtualPointer.wheel(p: VirtualPointer, mut out: Requests, time_ms: u32, axis: Axis, pixels: i32, notches: i32) {
+    let which: u32 = match axis { .Vertical => 0, .Horizontal => 1 }
+    out.push(p.id, 7, [time_ms, which, (pixels * 256).to_u32(), notches.to_u32()])
+    out.push(p.id, 5, [0])
+}
+
+pub fn VirtualPointer.frame(p: VirtualPointer, mut out: Requests) { out.push(p.id, 4, []) }
+
+pub fn VirtualPointer.destroy(p: VirtualPointer, mut out: Requests) { out.push(p.id, 8, []) }
+
+pub fn VirtualKeyboard.create(mut c: Connection) -> VirtualKeyboard needs { std.sys.Net } fails { Error } {
+    VirtualKeyboard { id: device(mut c, "zwp_virtual_keyboard_manager_v1")? }
+}
+
+pub fn VirtualKeyboard.set_keymap(k: VirtualKeyboard, c: Connection, keymap: str) needs { fds.Fds, std.sys.Fs } fails { Error } {
+    let bytes = std.bytes.of_str("$keymap\0")
+    let memory = try { fds.Fds.memory(bytes.len())? } catch { std.sys.IoError { kind, .. } => fail .Io { during: "keymap memory", reason: "$kind" } }
+    defer std.sys.Fs.close_quiet(move memory)
+    std.sys.Fs.write_all(memory, bytes) catch { _ => fail .Io { during: "keymap memory", reason: "can't be written" } }
+    let args = std.bytes.Bytes.new()
+    for v in [1u32, bytes.len().to_u32()] { args.push_u32_le(v) }
+    c.request_with(k.id, 0, args, memory)?
+}
+
+pub fn VirtualKeyboard.key(k: VirtualKeyboard, mut out: Requests, time_ms: u32, evdev_code: u32, press: Press) {
+    out.push(k.id, 1, [time_ms, evdev_code, state_of(press)])
+}
+
+pub fn VirtualKeyboard.modifiers(k: VirtualKeyboard, mut out: Requests, depressed: u32, latched: u32, locked: u32, group: u32) {
+    out.push(k.id, 2, [depressed, latched, locked, group])
+}
+
+pub fn VirtualKeyboard.destroy(k: VirtualKeyboard, mut out: Requests) { out.push(k.id, 3, []) }

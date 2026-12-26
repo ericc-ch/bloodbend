@@ -1,0 +1,34 @@
+namespace wayland
+
+@derive(Eq, Show)
+pub enum Error {
+    NoRuntimeDir
+    BadSocketVariable { value: str }
+    Connect { path: str, reason: str }
+    Io { during: str, reason: str }
+    Closed
+    Server { object: u32, code: u32, message: str }
+    Malformed { what: str }
+    Missing { interface: str, version: u32 }
+    NoSuchOutput { name: str }
+    CaptureFailed
+    NoSharedMemoryBuffer
+    UnsupportedPixelFormat { format: u32 }
+}
+
+pub fn Error.message(e: Error) -> str {
+    match e {
+        .NoRuntimeDir => "XDG_RUNTIME_DIR is not set"
+        .BadSocketVariable { value } => "WAYLAND_SOCKET is not a file descriptor: $value"
+        .Connect { path, reason } => "$path: $reason"
+        .Io { during, reason } => "$during: $reason"
+        .Closed => "the compositor closed the connection"
+        .Server { object, code, message } => "error $code on object $object: $message"
+        .Malformed { what } => "malformed $what"
+        .Missing { interface, version } => "the compositor has no $interface version $version"
+        .NoSuchOutput { name } => "no output named $name"
+        .CaptureFailed => "the compositor could not capture the output"
+        .NoSharedMemoryBuffer => "the compositor offered no shared-memory buffer"
+        .UnsupportedPixelFormat { format } => "unsupported pixel format $format"
+    }
+}
