@@ -1,6 +1,8 @@
 namespace guard
 
 const HUMAN_MS: u64 = 1000
+const PATIENCE_MS: u64 = 10_000
+const IDLE_STEP_MS: i64 = 100
 const KEY_CHUNK: u64 = 24
 const COMMIT_CHUNK: u64 = 1000
 const SHORT_TEXT: u64 = 200
@@ -19,23 +21,46 @@ pub enum Use {
 pub service Gate {
     fn open() fails { desktop.Error };
     fn admit(how: Use, window: u64) -> desktop.Window fails { desktop.Error };
+    fn admit_typing(window: u64, patience_ms: u64) -> Option<u64> fails { desktop.Error };
 }
 
-pub layer Gate.Live(stop_file: str): Gate needs { desktop.Human, desktop.Session, desktop.Windows, std.sys.Fs } {
+pub layer Gate.Live(stop_file: str): Gate needs { desktop.Human, desktop.Session, desktop.Windows, std.sys.Clock, std.sys.Fs } {
     fn open() fails { desktop.Error } { check_open(stop_file)? }
     fn admit(how: Use, window: u64) -> desktop.Window fails { desktop.Error } {
         check_open(stop_file)?
-        let all = desktop.Windows.list()?
-        let target = all.find({ w => w.id == window }) ?? fail .Refused("there is no window $window")
-        if how is .Look | .Background { return target }
-        if desktop.Human.idle_ms()? is .Some(ms) && ms < HUMAN_MS { fail .Blocked("someone is using the mouse or keyboard; wait a moment and try again") }
-        if how is .Focus { return target }
-        if !target.focused {
-            let now = if all.find({ w => w.focused }) is .Some(f) { "window ${f.id} (${f.app_id})" } else { "no window" }
-            fail .Blocked("the focus is on $now, not $window; run `bloodbend window focus --window $window` first")
+        if how is .Focus | .Input {
+            let _ = wait_until_idle(stop_file, PATIENCE_MS)? ?? fail .Blocked("waited 10 seconds, but someone kept using the mouse or keyboard, so nothing was done; try again")
         }
-        target
+        find_target(how, window)?
     }
+    fn admit_typing(window: u64, patience_ms: u64) -> Option<u64> fails { desktop.Error } {
+        check_open(stop_file)?
+        let waited = wait_until_idle(stop_file, patience_ms)? ?? return .None
+        let _ = find_target(.Input, window)?
+        .Some(waited)
+    }
+}
+
+priv fn wait_until_idle(stop_file: str, patience_ms: u64) -> Option<u64> needs { desktop.Human, desktop.Session, std.sys.Clock, std.sys.Fs } fails { desktop.Error } {
+    let started = std.sys.Clock.now() / 1_000_000
+    loop {
+        let waited = std.sys.Clock.now() / 1_000_000 - started
+        let idle = desktop.Human.idle_ms()?
+        if idle.is_none() || idle is .Some(ms) && ms >= HUMAN_MS { break .Some(waited) }
+        if waited >= patience_ms { break .None }
+        std.sys.Clock.sleep(std.time.millis(IDLE_STEP_MS))
+        check_open(stop_file)?
+    }
+}
+
+priv fn find_target(how: Use, window: u64) -> desktop.Window needs { desktop.Windows } fails { desktop.Error } {
+    let all = desktop.Windows.list()?
+    let target = all.find({ w => w.id == window }) ?? fail .Refused("there is no window $window")
+    if how is .Input && !target.focused {
+        let now = if all.find({ w => w.focused }) is .Some(f) { "window ${f.id} (${f.app_id})" } else { "no window" }
+        fail .Blocked("the focus is on $now, not $window; run `bloodbend window focus --window $window` first")
+    }
+    target
 }
 
 priv fn check_open(stop_file: str) needs { desktop.Session, std.sys.Fs } fails { desktop.Error } {
@@ -132,6 +157,7 @@ priv fn type_into(window: u64, text: str) needs { Gate, desktop.Input } fails { 
     }
     let total = text.char_count()
     let typed: u64 = 0
+    let patience = PATIENCE_MS
     let by_keys = text.clone()
     if total > SHORT_TEXT || astral {
         let (body, keys_at_end) = split_keys_at_end(text)
@@ -139,7 +165,7 @@ priv fn type_into(window: u64, text: str) needs { Gate, desktop.Input } fails { 
         let refused = ""
         for part in chunks(body, COMMIT_CHUNK) {
             if committing {
-                try { let _ = Gate.admit(.Input, window)?; committing = desktop.Input.commit_text(part)? } catch { e => fail e.after(typed, total) }
+                try { patience -= admit_part(window, patience, typed)?; committing = desktop.Input.commit_text(part)? } catch { e => fail e.after(typed, total) }
             }
             if committing { typed += part.char_count() } else { refused.push(part) }
         }
@@ -151,9 +177,14 @@ priv fn type_into(window: u64, text: str) needs { Gate, desktop.Input } fails { 
         fail .Invalid("window $window has no text field that takes text in one piece, so type at most $KEY_TEXT_MAX characters at a time")
     }
     for part in chunks(by_keys, KEY_CHUNK) {
-        try { let _ = Gate.admit(.Input, window)?; desktop.Input.type_text(part)? } catch { e => fail e.after(typed, total) }
+        try { patience -= admit_part(window, patience, typed)?; desktop.Input.type_text(part)? } catch { e => fail e.after(typed, total) }
         typed += part.char_count()
     }
+}
+
+priv fn admit_part(window: u64, patience_ms: u64, typed: u64) -> u64 needs { Gate } fails { desktop.Error } {
+    let outcome = if typed == 0 { "nothing was done" } else { "the typing stopped" }
+    Gate.admit_typing(window, patience_ms)? ?? fail .Blocked("waited 10 seconds, but someone kept using the mouse or keyboard, so $outcome; try again")
 }
 
 priv fn split_keys_at_end(text: str) -> (str, str) {

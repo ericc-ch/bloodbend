@@ -30,7 +30,9 @@ HOW TO WORK
 
 BACKGROUND: window (except focus), control click, control fill and launch --background don't disturb
   the user. Prefer them.
-FOREGROUND: mouse, keyboard and control focus use the user's own. Run `window focus` first.
+FOREGROUND: mouse, keyboard and control focus use the user's own. Run `window focus` first. These, and
+  window focus and close, wait until the user's mouse and keyboard have rested for a second, and fail
+  after 10 seconds of waiting.
 POSITIONS are pixels from the top left of the focused monitor.
 
 RULES
