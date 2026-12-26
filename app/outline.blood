@@ -65,7 +65,7 @@ pub fn Outlines.write(mut o: Outlines, window: u64, nodes: Vec<desktop.Node>, co
         }
         whole.push("${write_line(n, id, .Whole)}\n")
         let line = write_line(n, id, .Shown)
-        if (!only_controls || n.control) && std.text.lower(write_line(n, "", .Plain)).contains(wanted) { picked.push("$line\n") }
+        if n.handle.path.is_empty() || (!only_controls || n.control) && std.text.lower(write_line(n, "", .Plain)).contains(wanted) { picked.push("$line\n") }
         shown.push(line)
     }
     let kept: Vec<Ref> = []
