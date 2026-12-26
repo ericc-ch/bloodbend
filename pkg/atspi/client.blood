@@ -1,5 +1,7 @@
 namespace atspi
 
+const CALLS_AT_ONCE: u64 = 128
+
 @derive(Eq, Show)
 pub struct Object { pub bus: dbus.protocol.BusName, pub path: dbus.protocol.ObjectPath }
 
@@ -64,7 +66,7 @@ priv fn names() -> Names fails { Error } {
 pub linear struct Client {
     bus: dbus.Connection
     names: Names
-    deadline: u64
+    timeout: std.time.Duration
 }
 
 priv fn open_bus(address: dbus.Address, timeout: std.time.Duration) -> dbus.Connection needs { std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Unix } fails { Error } {
@@ -95,14 +97,13 @@ priv fn accessibility_address(session: dbus.Address, names: Names, timeout: std.
 
 pub fn Client.open(session: dbus.Address, timeout: std.time.Duration) -> Client needs { std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Unix } fails { Error } {
     let names = names()?
-    let deadline = std.sys.Clock.now() + timeout.ns.to_u64()
     let address = accessibility_address(session, names, timeout)?
     let bus = open_bus(address, timeout)?
-    Client { bus, names, deadline }
+    Client { bus, names, timeout }
 }
 
 pub fn Client.close(move c: Client) needs { std.sys.Net, std.sys.Poll } {
-    let Client { bus, names: _, deadline: _ } = move c
+    let Client { bus, names: _, timeout: _ } = move c
     bus.close()
 }
 
@@ -114,11 +115,7 @@ pub fn enable(session: dbus.Address, timeout: std.time.Duration) needs { std.sys
     let _ = bus.call(set) catch { e => fail from_bus(e) }
 }
 
-fn Client.left(c: Client) -> std.time.Duration needs { std.sys.Clock } {
-    std.time.nanos(c.deadline.saturating_sub(std.sys.Clock.now()))
-}
-
-fn Client.call(c: Client, on: Object, method: Method, move args: Vec<dbus.protocol.Value>, move returns: Vec<dbus.protocol.Type>) -> dbus.Call needs { std.sys.Clock } {
+fn Client.call(c: Client, on: Object, method: Method, move args: Vec<dbus.protocol.Value>, move returns: Vec<dbus.protocol.Type>) -> dbus.Call {
     dbus.Call {
         destination: on.bus.clone()
         path: on.path.clone()
@@ -126,21 +123,23 @@ fn Client.call(c: Client, on: Object, method: Method, move args: Vec<dbus.protoc
         member: method.member.clone()
         args
         returns
-        timeout: c.left()
+        timeout: c.timeout
     }
 }
 
-fn Client.property(c: Client, on: Object, interface: dbus.protocol.InterfaceName, name: str) -> dbus.Call needs { std.sys.Clock } {
-    dbus.Call.get(on.bus, on.path, interface, name, c.left())
+fn Client.property(c: Client, on: Object, interface: dbus.protocol.InterfaceName, name: str) -> dbus.Call {
+    dbus.Call.get(on.bus, on.path, interface, name, c.timeout)
 }
 
 fn Client.ask_all(mut c: Client, calls: Vec<dbus.Call>) -> Vec<Option<dbus.protocol.Value>> needs { std.sys.Clock, std.sys.Net, std.sys.Poll } fails { Error } {
     let out: Vec<Option<dbus.protocol.Value>> = []
-    for result in c.bus.call_all(calls) {
-        match result {
-            .Ok(body) => out.push(.Some(body[0].clone())),
-            .Err(.Remote { .. }) => out.push(.None),
-            .Err(e) => fail from_bus(e),
+    while out.len() < calls.len() {
+        for result in c.bus.call_all(calls[out.len()..std.num.min(out.len() + CALLS_AT_ONCE, calls.len())]) {
+            match result {
+                .Ok(body) => out.push(.Some(body[0].clone())),
+                .Err(.Remote { .. }) => out.push(.None),
+                .Err(e) => fail from_bus(e),
+            }
         }
     }
     out

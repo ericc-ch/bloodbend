@@ -168,7 +168,7 @@ pub fn Connection.call(mut c: Connection, move call: Call) -> Vec<dbus.protocol.
     }
 }
 
-pub fn Connection.call_all(mut c: Connection, calls: Vec<Call>) -> Vec<Result<Vec<dbus.protocol.Value>, Error>> needs { std.sys.Clock, std.sys.Net, std.sys.Poll } {
+pub fn Connection.call_all(mut c: Connection, calls: [Call]) -> Vec<Result<Vec<dbus.protocol.Value>, Error>> needs { std.sys.Clock, std.sys.Net, std.sys.Poll } {
     let started = std.sys.Clock.now()
     let results: Vec<Result<Vec<dbus.protocol.Value>, Error>> = []
     for _ in 0..calls.len() { results.push(.Err(.Refused("not sent"))) }

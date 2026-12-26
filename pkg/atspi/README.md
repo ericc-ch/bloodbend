@@ -16,8 +16,10 @@ blood pkg add github:ericc-ch/bloodbend@COMMIT --path pkg/dbus --caps .Clock,.En
 
 ## Rules
 
-- `Client.open` takes the session bus and a timeout. The timeout is for everything the client does from then
-  on, not for each call. Open a client for one piece of work and `close` it.
+- `Client.open` takes the session bus and a timeout. The timeout is how long the application may take to
+  answer up to 128 questions, not a limit on the whole `read`: a large window on a slow machine takes as long
+  as it needs, and an application that stops answering fails after the timeout. Open a client for one piece
+  of work and `close` it.
 - `enable` sets `org.a11y.Status.IsEnabled`. Applications that were already running may need a restart.
 - An `Object` is a bus name and a path. It is only as alive as the application: a control can be gone by the
   time it is used. `identify` returns the role and name it has now, or `.None` if it doesn't answer.
