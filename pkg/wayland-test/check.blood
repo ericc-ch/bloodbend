@@ -44,7 +44,7 @@ priv fn hold(fd: std.os.Fd) needs { fds.Fds, std.sys.Clock, std.sys.Fs, std.sys.
     std.sys.Clock.sleep(std.time.millis(HOLD_MS))
 }
 
-priv fn act(fd: std.os.Fd, args: Vec<str>) needs { fds.Fds, std.sys.Clock, std.sys.Fs, std.sys.Net } fails { wayland.Error } {
+priv fn act(fd: std.os.Fd, args: Vec<str>) needs { fds.Fds, std.sys.Fs, std.sys.Net } fails { wayland.Error } {
     let c = wayland.Connection.new(fd)
     c.load_globals()?
     let pointer = wayland.VirtualPointer.create(mut c)?
