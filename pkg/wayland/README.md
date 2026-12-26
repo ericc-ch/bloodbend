@@ -2,7 +2,7 @@
 
 A Wayland client for wlroots-style compositors such as sway and niri: take a screenshot
 (`zwlr_screencopy_manager_v1` version 3) and act with a virtual pointer (`zwlr_virtual_pointer_manager_v1`)
-and keyboard (`zwp_virtual_keyboard_manager_v1`). It needs `std`, the official `image` package and `fds`,
+and keyboard (`zwp_virtual_keyboard_manager_v1`), and commits text as an input method. It needs `std`, the official `image` package and `fds`,
 which calls C to pass file descriptors.
 
 ## Screenshot
@@ -92,6 +92,13 @@ pub fn main() -> u8 {
     }
 }
 ```
+
+## Input method
+
+`InputMethod` commits text into the focused text field over `zwp_input_method_manager_v2`, without key events.
+`create` is `.None` when the compositor has no such manager. `activation` waits up to the time you give for a
+focused app that takes text input, and is `.None` when none does or another input method holds the seat.
+`commit` adds the text to your `Requests`: send them and `sync`.
 
 ## Connect
 

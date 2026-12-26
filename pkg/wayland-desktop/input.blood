@@ -2,7 +2,6 @@ namespace wayland_desktop
 
 const INPUT_TIMEOUT_MS: i64 = 3000
 const ACTIVATE_MS: u64 = 1000
-const ACTIVATE_STEP_MS: i64 = 2
 const NOTCH: i32 = 15
 const DRAG_STEPS: i32 = 12
 const DRAG_STEP_MS: i64 = 12
@@ -52,178 +51,112 @@ pub layer Input.Wlr(path: str): desktop.Input needs { fds.Fds, std.sys.Clock, st
 
 priv fn stalled() -> desktop.Error { desktop.Error.Unavailable("the compositor didn't take the input in time") }
 
-priv fn millis_now() -> u64 needs { std.sys.Clock } { std.sys.Clock.now() / 1_000_000 }
 priv fn millis() -> u32 needs { std.sys.Clock } { (std.sys.Clock.now() / 1_000_000 % 0x1_0000_0000).to_u32() }
 
-priv struct Batch { out: std.bytes.Bytes }
-priv fn Batch.push(mut b: Batch, object: u32, opcode: u32, words: [u32]) {
-    let args = std.bytes.Bytes.new()
-    for w in words { args.push_u32_le(w) }
-    wayland.push_request(mut b.out, object, opcode, args)
+priv fn move_to(mut out: wayland.Requests, mouse: wayland.VirtualPointer, desk: desktop.Rect, at: desktop.Point) needs { std.sys.Clock } {
+    mouse.motion_absolute(mut out, millis(), at.x.to_u32(), at.y.to_u32(), desk.w.to_u32(), desk.h.to_u32())
+    mouse.frame(mut out)
+}
+priv fn switch_button(mut out: wayland.Requests, mouse: wayland.VirtualPointer, button: desktop.Button, press: wayland.Press) needs { std.sys.Clock } {
+    let which: wayland.PointerButton = match button { .Left => .Left, .Right => .Right, .Middle => .Middle }
+    mouse.button(mut out, millis(), which, press)
+    mouse.frame(mut out)
 }
 
-priv fn pointer(mut c: wayland.Connection) -> u32 needs { std.sys.Net } fails { wayland.Error } {
+priv fn pointer(mut c: wayland.Connection) -> wayland.VirtualPointer needs { std.sys.Net } fails { wayland.Error } {
     c.load_globals()?
-    let seat = c.bind(c.find("wl_seat", 1)?, 1)?
-    let manager = c.bind(c.find("zwlr_virtual_pointer_manager_v1", 1)?, 1)?
-    let id = c.new_id()
-    let b = Batch { out: std.bytes.Bytes.new() }
-    b.push(manager, 0, [seat, id])
-    c.send(b.out)?
-    id
+    wayland.VirtualPointer.create(mut c)?
 }
-
-priv fn Batch.move_to(mut b: Batch, mouse: u32, desk: desktop.Rect, at: desktop.Point) needs { std.sys.Clock } {
-    b.push(mouse, 1, [millis(), at.x.to_u32(), at.y.to_u32(), desk.w.to_u32(), desk.h.to_u32()])
-    b.push(mouse, 4, [])
-}
-priv fn Batch.button(mut b: Batch, mouse: u32, code: u32, down: bool) needs { std.sys.Clock } {
-    b.push(mouse, 2, [millis(), code, if down { 1 } else { 0 }])
-    b.push(mouse, 4, [])
-}
-priv fn code_of(b: desktop.Button) -> u32 { match b { .Left => 0x110, .Right => 0x111, .Middle => 0x112 } }
 
 priv fn hover_on(conn: std.os.Fd, desk: desktop.Rect, at: desktop.Point) needs { std.sys.Clock, std.sys.Net } fails { wayland.Error } {
     let c = wayland.Connection.new(conn)
     let mouse = pointer(mut c)?
-    let b = Batch { out: std.bytes.Bytes.new() }
-    b.move_to(mouse, desk, at)
-    c.send(b.out)?
+    let out = wayland.Requests.new()
+    move_to(mut out, mouse, desk, at)
+    c.send(out.bytes)?
     let _ = c.sync()?
 }
 
 priv fn click_on(conn: std.os.Fd, desk: desktop.Rect, at: desktop.Point, button: desktop.Button, count: u32, modifiers: u32) needs { fds.Fds, std.sys.Clock, std.sys.Fs, std.sys.Net } fails { wayland.Error } {
     let c = wayland.Connection.new(conn)
     let mouse = pointer(mut c)?
-    let b = Batch { out: std.bytes.Bytes.new() }
-    b.move_to(mouse, desk, at)
-    let board: Option<u32> = if modifiers == 0 { .None } else { .Some(keyboard(mut c)?) }
-    if board is .Some(k) { give_keymap(c, k, keymap([]))?; b.push(k, 2, [modifiers, 0, 0, 0]) }
-    for _ in 0..count { b.button(mouse, code_of(button), true); b.button(mouse, code_of(button), false) }
-    if board is .Some(k) { b.push(k, 2, [0, 0, 0, 0]) }
-    c.send(b.out)?
+    let out = wayland.Requests.new()
+    move_to(mut out, mouse, desk, at)
+    let board: Option<wayland.VirtualKeyboard> = if modifiers == 0 { .None } else { .Some(wayland.VirtualKeyboard.create(mut c)?) }
+    if board is .Some(k) { k.set_keymap(c, keymap([]))?; k.modifiers(mut out, modifiers, 0, 0, 0) }
+    for _ in 0..count {
+        switch_button(mut out, mouse, button, .Pressed)
+        switch_button(mut out, mouse, button, .Released)
+    }
+    if board is .Some(k) { k.modifiers(mut out, 0, 0, 0, 0) }
+    c.send(out.bytes)?
     let _ = c.sync()?
 }
 
 priv fn drag_on(conn: std.os.Fd, desk: desktop.Rect, from_at: desktop.Point, to_at: desktop.Point) needs { std.sys.Clock, std.sys.Net } fails { wayland.Error } {
     let c = wayland.Connection.new(conn)
     let mouse = pointer(mut c)?
-    let grab = Batch { out: std.bytes.Bytes.new() }
-    grab.move_to(mouse, desk, from_at)
-    grab.button(mouse, code_of(.Left), true)
-    c.send(grab.out)?
-    let drop = Batch { out: std.bytes.Bytes.new() }
-    drop.button(mouse, code_of(.Left), false)
-    errdefer c.send(drop.out) ?? ()
+    let grab = wayland.Requests.new()
+    move_to(mut grab, mouse, desk, from_at)
+    switch_button(mut grab, mouse, .Left, .Pressed)
+    c.send(grab.bytes)?
+    let drop = wayland.Requests.new()
+    switch_button(mut drop, mouse, .Left, .Released)
+    errdefer c.send(drop.bytes) ?? ()
     for i in 1..DRAG_STEPS + 1 {
         std.sys.Clock.sleep(std.time.millis(DRAG_STEP_MS))
-        let step = Batch { out: std.bytes.Bytes.new() }
-        step.move_to(mouse, desk, desktop.Point { x: from_at.x + (to_at.x - from_at.x) * i / DRAG_STEPS, y: from_at.y + (to_at.y - from_at.y) * i / DRAG_STEPS })
-        c.send(step.out)?
+        let step = wayland.Requests.new()
+        move_to(mut step, mouse, desk, desktop.Point { x: from_at.x + (to_at.x - from_at.x) * i / DRAG_STEPS, y: from_at.y + (to_at.y - from_at.y) * i / DRAG_STEPS })
+        c.send(step.bytes)?
     }
     std.sys.Clock.sleep(std.time.millis(DRAG_HOLD_MS))
-    c.send(drop.out)?
+    c.send(drop.bytes)?
     let _ = c.sync()?
 }
 
 priv fn scroll_on(conn: std.os.Fd, desk: desktop.Rect, at: desktop.Point, down: i32, right: i32) needs { std.sys.Clock, std.sys.Net } fails { wayland.Error } {
     let c = wayland.Connection.new(conn)
     let mouse = pointer(mut c)?
-    let b = Batch { out: std.bytes.Bytes.new() }
-    b.move_to(mouse, desk, at)
-    for (axis, notches) in [(0u32, down), (1u32, right)] {
+    let out = wayland.Requests.new()
+    move_to(mut out, mouse, desk, at)
+    let axes: [(wayland.Axis, i32); 2] = [(.Vertical, down), (.Horizontal, right)]
+    for (axis, notches) in axes {
         let step: i32 = if notches < 0 { -1 } else { 1 }
         for _ in 0..notches * step {
-            b.push(mouse, 7, [millis(), axis, (step * NOTCH * 256).to_u32(), step.to_u32()])
-            b.push(mouse, 5, [0])
-            b.push(mouse, 4, [])
+            mouse.wheel(mut out, millis(), axis, step * NOTCH, step)
+            mouse.frame(mut out)
         }
     }
-    c.send(b.out)?
+    c.send(out.bytes)?
     let _ = c.sync()?
-}
-
-priv fn keyboard(mut c: wayland.Connection) -> u32 needs { std.sys.Net } fails { wayland.Error } {
-    let seat = c.bind(c.find("wl_seat", 1)?, 1)?
-    let manager = c.bind(c.find("zwp_virtual_keyboard_manager_v1", 1)?, 1)?
-    let id = c.new_id()
-    let b = Batch { out: std.bytes.Bytes.new() }
-    b.push(manager, 0, [seat, id])
-    c.send(b.out)?
-    id
 }
 
 priv fn strike(conn: std.os.Fd, batches: Vec<Typing>) needs { fds.Fds, std.sys.Clock, std.sys.Fs, std.sys.Net } fails { wayland.Error } {
     let c = wayland.Connection.new(conn)
     c.load_globals()?
-    let board = keyboard(mut c)?
+    let board = wayland.VirtualKeyboard.create(mut c)?
     for one in batches {
-        give_keymap(c, board, keymap(one.lent))?
-        let b = Batch { out: std.bytes.Bytes.new() }
+        board.set_keymap(c, keymap(one.lent))?
+        let out = wayland.Requests.new()
         for s in one.strokes {
-            b.push(board, 2, [s.modifiers, 0, 0, 0])
-            b.push(board, 1, [millis(), s.key, 1])
-            b.push(board, 1, [millis(), s.key, 0])
+            board.modifiers(mut out, s.modifiers, 0, 0, 0)
+            board.key(mut out, millis(), s.key, .Pressed)
+            board.key(mut out, millis(), s.key, .Released)
         }
-        b.push(board, 2, [0, 0, 0, 0])
-        c.send(b.out)?
+        board.modifiers(mut out, 0, 0, 0, 0)
+        c.send(out.bytes)?
         let _ = c.sync()?
     }
-}
-
-priv fn give_keymap(c: wayland.Connection, board: u32, text: str) needs { fds.Fds, std.sys.Fs } fails { wayland.Error } {
-    let bytes = std.bytes.of_str("$text\0")
-    let memory = fds.Fds.memory(bytes.len()) catch { std.sys.IoError { kind, .. } => fail wayland.Error.Io { during: "keymap memory", reason: "$kind" } }
-    defer std.sys.Fs.close_quiet(move memory)
-    std.sys.Fs.write_all(memory, bytes) catch { _ => fail wayland.Error.Io { during: "keymap memory", reason: "can't be written" } }
-    let args = std.bytes.Bytes.new()
-    for v in [1u32, bytes.len().to_u32()] { args.push_u32_le(v) }
-    c.request_with(board, 0, args, memory)?
 }
 
 priv fn commit_on(conn: std.os.Fd, text: str) -> bool needs { std.sys.Clock, std.sys.Net } fails { wayland.Error } {
     let c = wayland.Connection.new(conn)
     c.load_globals()?
-    let manager = c.offered("zwp_input_method_manager_v2") ?? return false
-    let method = input_method(mut c, manager)?
-    let serial = activation(mut c, method)? ?? return false
-    let words = std.bytes.Bytes.new()
-    wayland.push_string(mut words, text)
-    let b = Batch { out: std.bytes.Bytes.new() }
-    wayland.push_request(mut b.out, method, 0, words)
-    b.push(method, 3, [serial])
-    c.send(b.out)?
+    let method = wayland.InputMethod.create(mut c)? ?? return false
+    let to = method.activation(mut c, ACTIVATE_MS)? ?? return false
+    let out = wayland.Requests.new()
+    method.commit(mut out, to, text)
+    c.send(out.bytes)?
     let _ = c.sync()?
     true
-}
-
-priv fn input_method(mut c: wayland.Connection, manager: wayland.Global) -> u32 needs { std.sys.Net } fails { wayland.Error } {
-    let seat = c.bind(c.find("wl_seat", 1)?, 1)?
-    let bound = c.bind(manager, 1)?
-    let id = c.new_id()
-    let b = Batch { out: std.bytes.Bytes.new() }
-    b.push(bound, 0, [seat, id])
-    c.send(b.out)?
-    id
-}
-
-priv fn activation(mut c: wayland.Connection, method: u32) -> Option<u32> needs { std.sys.Clock, std.sys.Net } fails { wayland.Error } {
-    let active = false
-    let serial: u32 = 0
-    let deadline = millis_now() + ACTIVATE_MS
-    while millis_now() < deadline {
-        for event in c.sync()? {
-            if event.object != method { continue }
-            match event.opcode {
-                0 => active = true
-                1 => active = false
-                5 => serial += 1
-                6 => return .None
-                _ => ()
-            }
-        }
-        if active && serial > 0 { return .Some(serial) }
-        std.sys.Clock.sleep(std.time.millis(ACTIVATE_STEP_MS))
-    }
-    .None
 }

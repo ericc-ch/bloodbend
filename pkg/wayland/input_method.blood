@@ -1,0 +1,48 @@
+namespace wayland
+
+const ACTIVATE_STEP_MS: i64 = 2
+
+@derive(Copy, Eq, Show)
+pub struct InputMethod { priv id: u32 }
+
+@derive(Copy, Eq, Show)
+pub struct Activation { priv serial: u32 }
+
+pub fn InputMethod.create(mut c: Connection) -> Option<InputMethod> needs { std.sys.Net } fails { Error } {
+    let manager = c.offered("zwp_input_method_manager_v2") ?? return .None
+    let seat = c.bind(c.find("wl_seat", 1)?, 1)?
+    let bound = c.bind(manager, 1)?
+    let id = c.new_id()
+    let request = Requests.new()
+    request.push(bound, 0, [seat, id])
+    c.send(request.bytes)?
+    .Some(InputMethod { id })
+}
+
+pub fn InputMethod.activation(m: InputMethod, mut c: Connection, timeout_ms: u64) -> Option<Activation> needs { std.sys.Clock, std.sys.Net } fails { Error } {
+    let active = false
+    let serial: u32 = 0
+    let deadline = std.sys.Clock.now() / 1_000_000 + timeout_ms
+    while std.sys.Clock.now() / 1_000_000 < deadline {
+        for event in c.sync()? {
+            if event.object != m.id { continue }
+            match event.opcode {
+                0 => active = true
+                1 => active = false
+                5 => serial += 1
+                6 => return .None
+                _ => ()
+            }
+        }
+        if active && serial > 0 { return .Some(Activation { serial }) }
+        std.sys.Clock.sleep(std.time.millis(ACTIVATE_STEP_MS))
+    }
+    .None
+}
+
+pub fn InputMethod.commit(m: InputMethod, mut out: Requests, to: Activation, text: str) {
+    let words = std.bytes.Bytes.new()
+    push_string(mut words, text)
+    push_request(mut out.bytes, m.id, 0, words)
+    out.push(m.id, 3, [to.serial])
+}
