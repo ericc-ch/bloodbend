@@ -29,8 +29,8 @@ priv fn shoot(fd: std.os.Fd, args: Vec<str>) -> image.Image needs { fds.Fds, std
     let screencopy = wayland.Screencopy.bind(mut c)?
     let output = screencopy.output(args[1])?
     let part: Option<wayland.Region> = if args.len() > 3 { .Some(wayland.Region { x: number(args[3]), y: number(args[4]), w: number(args[5]), h: number(args[6]) }) } else { .None }
-    let picture = screencopy.capture(mut c, output.clone(), part, .Hidden)?
-    for _ in 1..CAPTURES { picture = screencopy.capture(mut c, output.clone(), part, .Hidden)? }
+    let picture = screencopy.capture(mut c, output, part, .Hidden)?
+    for _ in 1..CAPTURES { picture = screencopy.capture(mut c, output, part, .Hidden)? }
     picture
 }
 
