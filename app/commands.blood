@@ -126,6 +126,7 @@ pub enum Cmd {
     Fails when the program can't run, when it exits with an error before it opens a window, or when no
     window opens in 10 seconds. An app that was already running may open a window that can't be told
     apart, or use an old one. The error then says which windows are new and which has the focus.
+    An X11 app's window can't be matched to its program, so the only new X11 window is taken to be it.
 
     Examples:
       bloodbend launch -- gnome-calculator --mode=basic

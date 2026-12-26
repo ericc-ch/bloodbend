@@ -44,6 +44,7 @@ priv fn launch(command: Vec<str>, directory: str, paths: Paths) -> Launched need
     let had_focus = focused_in(open)
     let others: Vec<desktop.Window> = []
     let exited = ""
+    let failed = false
     let deadline = now_ms() + LAUNCH_MS
     while now_ms() < deadline {
         let all = desktop.Windows.list()?
@@ -55,6 +56,7 @@ priv fn launch(command: Vec<str>, directory: str, paths: Paths) -> Launched need
             .Exited { status } => {
                 if status != 0 && new.is_empty() { fail .Refused("$program exited with status $status without opening a window; run it in a shell to see why") }
                 exited = ", which exited with status $status"
+                failed = status != 0
             }
             .Missing => fail .Refused("there is no program $program")
             .Unrunnable => fail .Refused("$program isn't an executable file")
@@ -64,9 +66,16 @@ priv fn launch(command: Vec<str>, directory: str, paths: Paths) -> Launched need
         others = move new
         std.sys.Clock.sleep(std.time.millis(LAUNCH_STEP_MS))
     }
+    if !failed && others.len() == 1 && is_x11(others[0]) { return Launched { window: others[0].clone(), had_focus } }
     if others.is_empty() { fail .Refused("started $program$exited, but no window opened in 10 seconds; it may have used a window that was already open. ${focus_now(desktop.Windows.list()?)}") }
     let list = std.text.join(others.map { w => described(w) }, ", ")
     fail .Refused("started $program$exited, but can't tell which window it opened, probably because the app was already running. New windows: $list. ${focus_now(desktop.Windows.list()?)}")
+}
+
+priv fn is_x11(window: desktop.Window) -> bool needs { std.sys.Fs } {
+    let pid = window.pid ?? return false
+    let command = std.sys.Fs.read_text("/proc/$pid/cmdline") catch { std.sys.IoError { .. } | std.Malformed { .. } => return false }
+    command.split("\0")[0].ends_with("xwayland-satellite")
 }
 
 priv fn bring_forward(window: desktop.Window) -> str needs { guard.Hands } {

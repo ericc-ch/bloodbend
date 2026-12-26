@@ -75,6 +75,7 @@
             pkgs.niri
             pkgs.mako
             pkgs.wev
+            pkgs.xwayland-satellite
             pkgs.zenity
           ];
           excludeShellChecks = [ "SC1091" ];
