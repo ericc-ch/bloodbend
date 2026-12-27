@@ -67,7 +67,7 @@ pub enum Cmd {
         // arguments. Other exit codes than 0 don't throw. Throws if the program can't start, is killed, or runs
         // longer than timeoutMs: 10000 by default, at most 600000
       tools.sleep({ ms: number }): Promise<void>   // at most 60000. Only when there is no text to wait for
-      tools.status(): Promise<{ pid: number, daemonVersion: string, commandVersion: string, locked: boolean, stopped: boolean }>
+      tools.status(): Promise<{ pid: number, daemonVersion: string, commandVersion: string, locked: boolean, stopped: boolean, cannotRead: { compositor: string, why: string }[] }>
 
     The --help of each command says what its function does.
 
@@ -116,15 +116,19 @@ pub enum Cmd {
     @cli.Command(help: """
     Show whether bloodbend works right now
 
-    Prints { "pid", "daemonVersion", "commandVersion", "locked", "stopped" }.
+    Prints { "pid", "daemonVersion", "commandVersion", "locked", "stopped", "cannotRead" }.
     daemonVersion, commandVersion: if they differ, bloodbend was updated and the user has to restart the daemon.
     locked: whether the user's screen is locked.
     stopped: whether the user pressed stop.
+    cannotRead: the compositors where no window can be read, each { "compositor", "why" }. Empty when all is well.
 
     While the screen is locked, nothing can act or read a window on the user's desktop. Compositors that bloodbend
     started still work.
     After a stop, nothing can act or read a window in any compositor.
     `window list`, `screen screenshot` and `status` always work.
+
+    If the accessibility service isn't running, the user has to restart it and then reopen the apps to read. With
+    systemd: systemctl --user restart at-spi-dbus-bus
     """)
     Status
     @cli.Command(help: """

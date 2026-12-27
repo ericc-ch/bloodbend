@@ -38,6 +38,7 @@ priv fn answer_to(request: Request, desk: Desk, conn: std.os.Fd, caller: Caller)
             version: build()
             locked: !desk.compositors.attached(desk.paths.runtime)?.is_empty() && provide { session.Lock.Logind(desk.sockets.system_bus) } { desktop.Lock.locked()? }
             stopped: std.sys.Fs.exists(desk.paths.stop_file())?
+            cannot_read: unreadable(desk)?
         })
         .ListCompositors {} => .Compositors(Overview {
             compositors: every_compositor(desk, conn, caller)?
@@ -74,6 +75,14 @@ priv fn answer_to(request: Request, desk: Desk, conn: std.os.Fd, caller: Caller)
             match where { .Ok(name) => answer_on(name, .Answer(request.clone()), desk, conn, caller)?, .Err(e) => fail e.clone() }
         }
     }
+}
+
+priv fn unreadable(desk: Desk) -> Vec<Unreadable> needs { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Unix } fails { std.sys.IoError } {
+    let out: Vec<Unreadable> = []
+    for name in desk.running()? {
+        accessibility.check(desk.sockets.session_bus) catch { e => out.push(Unreadable { compositor: name.clone(), why: e.message() }) }
+    }
+    out
 }
 
 priv fn check_not_stopped(desk: Desk) needs { std.sys.Fs } fails { desktop.Error, std.sys.IoError } {

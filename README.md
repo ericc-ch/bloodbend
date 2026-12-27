@@ -39,6 +39,8 @@ Every desktop has one. On a server, put `dbus-run-session` before your shell.
   GTK, as `at-spi2-core`.
 - X11 apps need `xwayland-satellite`.
 - Restart the Chromium and Electron apps that were open before the daemon started. They only check for AT-SPI at startup.
+- If `bloodbend status` lists your desktop under `cannotRead`, AT-SPI isn't running. Restart it with
+  `systemctl --user restart at-spi-dbus-bus`, then reopen the apps you want an agent to read.
 
 ### NixOS
 

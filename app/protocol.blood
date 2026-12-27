@@ -79,7 +79,11 @@ pub struct Status {
     pub version: str
     pub locked: bool
     pub stopped: bool
+    pub cannot_read: Vec<Unreadable>
 }
+
+@derive(Eq, Show, std.Json)
+pub struct Unreadable { pub compositor: str, pub why: str }
 
 @derive(Eq, Show, std.Json)
 pub struct Shot {

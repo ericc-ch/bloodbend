@@ -9,6 +9,11 @@ pub fn enable(session: dbus.Address) needs { std.sys.Clock, std.sys.Net, std.sys
     atspi.enable(session, std.time.millis(ACT_TIMEOUT_MS)) catch { e => fail failed(e) }
 }
 
+pub fn check(session: dbus.Address) needs { std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Unix } fails { desktop.Error } {
+    let client = open(session, ACT_TIMEOUT_MS)?
+    client.close()
+}
+
 pub layer Tree.Live(session: dbus.Address, display: Option<str>): desktop.Tree needs { desktop.Windows, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Unix } {
     fn read(of: desktop.Window) -> Vec<desktop.Node> fails { desktop.Error } {
         let client = open(session, READ_TIMEOUT_MS)?
@@ -61,7 +66,10 @@ fn failed(e: atspi.Error) -> desktop.Error {
 }
 
 priv fn open(session: dbus.Address, timeout_ms: i64) -> atspi.Client needs { std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Unix } fails { desktop.Error } {
-    atspi.Client.open(session, std.time.millis(timeout_ms)) catch { e => fail failed(e) }
+    atspi.Client.open(session, std.time.millis(timeout_ms)) catch {
+        atspi.Error.Timeout | atspi.Error.Bus(_) => fail .Unavailable("the accessibility service isn't running, so no window can be read here. Screenshots, the mouse and the keyboard still work. `bloodbend status --help` says how to fix it")
+        e => fail failed(e)
+    }
 }
 
 priv fn object(at: desktop.Handle) -> atspi.Object fails { desktop.Error } {

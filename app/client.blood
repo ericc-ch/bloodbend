@@ -65,11 +65,12 @@ priv struct ShownStatus {
     command_version: str
     locked: bool
     stopped: bool
+    cannot_read: Vec<Unreadable>
 }
 
 pub fn Response.to_json(response: Response) -> str {
     match response {
-        .Status(s) => std.json.encode(ShownStatus { pid: s.pid, daemon_version: s.version.clone(), command_version: build(), locked: s.locked, stopped: s.stopped })
+        .Status(s) => std.json.encode(ShownStatus { pid: s.pid, daemon_version: s.version.clone(), command_version: build(), locked: s.locked, stopped: s.stopped, cannot_read: s.cannot_read.clone() })
         .Compositors(c) => "{\"compositors\":${line_by_line(c.compositors.map { one => std.json.encode(one) })},\"canStart\":${std.json.encode(c.can_start)},\"x11Apps\":${c.x11_apps},\"cannotControl\":${std.json.encode(c.cannot_control)}}"
         .Windows(w) => line_by_line(w.map { one => std.json.encode(one) })
         .Read(r) => {

@@ -25,3 +25,12 @@ for signal in TERM INT HUP; do
   [ ! -e "$work/run/bloodbend/daemon.sock" ] || fail "SIG$signal leaves cleanly" ""
   checks=$((checks + 1))
 done
+
+has "a daemon in a niri session" '{"pid":' env BLOODBEND_DESKTOP="$work/run" XDG_CURRENT_DESKTOP=niri XDG_SESSION_DESKTOP=niri DESKTOP_SESSION=niri bloodbend daemon start --background
+does compositor start --name plain --type wland --size 800x600
+plain=$(opened_on plain sh -c "env > '$work/told'; exec zenity --info --text=told")
+if grep -E '^(XDG_CURRENT_DESKTOP|XDG_SESSION_DESKTOP|DESKTOP_SESSION)=' "$work/told"; then fail "apps in a wland aren't told that it's niri" "$(cat "$work/told")"; fi
+has "windows can be read" '"cannotRead":[]' b status
+rm "$XDG_RUNTIME_DIR"/at-spi/bus*
+has "the status says where windows can't be read" '"cannotRead":[{"compositor":"niri","why":"the accessibility service' b status
+no "reading without the accessibility service" "status --help" b window read --window "$plain"
