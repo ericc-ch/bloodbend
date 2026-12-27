@@ -19,4 +19,4 @@ no "a character no key has" "is not on the US keyboard" b keyboard press --windo
 no "plus written as +" "as in ctrl+plus" b keyboard press --window "$viewer" --keys ctrl++
 no "two shortcuts at once" "press one per call" b keyboard press --window "$viewer" --keys 'ctrl+a ctrl+c'
 has "other names for keys" "pressed ArrowDown" b keyboard press --window "$viewer" --keys ArrowDown
-no "a carriage return" 'replace \r\n with \n' b keyboard type --window "$viewer" --text $'a\r\nb'
+no "a carriage return" 'replace \\r\\n with \\n' b keyboard type --window "$viewer" --text $'a\r\nb'

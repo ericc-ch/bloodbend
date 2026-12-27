@@ -97,7 +97,7 @@ priv fn read_tree(of: desktop.Window) -> Vec<desktop.Node> needs { desktop.Tree,
     } }
 }
 
-pub fn read_window(window: desktop.WindowId, containing: Option<str>, only_controls: bool, state: std.sync.Mutex<State>) -> str needs { desktop.Tree, desktop.Windows, guard.Gate } fails { desktop.Error } {
+pub fn read_window(window: desktop.WindowId, containing: Option<str>, only_controls: bool, state: std.sync.Mutex<State>) -> Reading needs { desktop.Tree, desktop.Windows, guard.Gate } fails { desktop.Error } {
     let target = guard.Gate.admit(window)?
     let nodes = read_tree(target)?
     state.with({ mut s => s.outlines.write(window, nodes.clone(), containing.clone() ?? "", only_controls) })
@@ -113,9 +113,16 @@ pub fn read_control(id: str, state: std.sync.Mutex<State>) -> Control needs { de
 
 priv fn check_timeout(timeout_ms: u64) fails { desktop.Error } { if timeout_ms > MAX_WAIT_MS { fail .Invalid("wait at most $MAX_WAIT_MS milliseconds") } }
 
-pub fn wait_for_text(window: desktop.WindowId, text: str, present: bool, timeout_ms: u64) -> str needs { desktop.Tree, desktop.Windows, guard.Gate, std.sys.Clock, std.tasks.Tasks } fails { desktop.Error } {
+priv fn control_in(window: desktop.WindowId, id: str, state: std.sync.Mutex<State>) -> desktop.Handle fails { desktop.Error } {
+    let r = found(state, id)?
+    if r.window != window { fail .Invalid("$id is in window ${r.window}, not in $window") }
+    r.handle
+}
+
+pub fn wait_for_text(window: desktop.WindowId, id: Option<str>, text: str, present: bool, timeout_ms: u64, state: std.sync.Mutex<State>) -> Waited needs { desktop.Tree, desktop.Windows, guard.Gate, std.sys.Clock, std.tasks.Tasks } fails { desktop.Error } {
     check_timeout(timeout_ms)?
     if text.is_empty() { fail .Invalid("the text to wait for is empty") }
+    let only: Option<desktop.Handle> = if id is .Some(one) { .Some(control_in(window, one, state)?) } else { .None }
     let started = now_ms()
     let wanted = std.text.lower(text)
     loop {
@@ -128,11 +135,15 @@ pub fn wait_for_text(window: desktop.WindowId, text: str, present: bool, timeout
             }
             e => fail e
         }
-        let there = std.text.lower(target.title).contains(wanted)
-            || std.slice.any(nodes, { n => std.text.lower(n.name).contains(wanted) || std.text.lower(n.text).contains(wanted) })
-        if !there && !present && std.slice.any(nodes, { n => n.is_notice() }) { fail .Refused("window $window holds more than can be read, so its text may still be there; check it another way") }
-        if there == present { break "waited ${now_ms() - started} ms" }
-        if now_ms() >= started + timeout_ms { fail .Refused("window $window ${if present { "didn't show" } else { "still showed" }} ${std.json.encode(text)} after $timeout_ms ms") }
+        let searched = if only is .Some(handle) { nodes.filter { n => n.handle == handle } } else { nodes.clone() }
+        let there = only.is_none() && std.text.lower(target.title).contains(wanted)
+            || searched.any({ n => std.text.lower(n.name).contains(wanted) || std.text.lower(n.text).contains(wanted) })
+        if !there && !present && (only.is_none() || searched.is_empty()) && nodes.any({ n => n.is_notice() }) { fail .Refused("window $window holds more than can be read, so its text may still be there; check it another way") }
+        if there == present { break Waited { waited_ms: now_ms() - started } }
+        if now_ms() >= started + timeout_ms {
+            let where = if id is .Some(one) { if searched.is_empty() { "window $window no longer has $one, so it" } else { one.clone() } } else { "window $window" }
+            fail .Refused("$where ${if present { "didn't show" } else { "still showed" }} ${std.json.encode(text)} after $timeout_ms ms")
+        }
         pause(TREE_STEP_MS)?
     }
 }

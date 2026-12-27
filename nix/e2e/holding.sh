@@ -4,7 +4,7 @@ shift_is() { local name=$1 want=$2; for _ in $(seq 100); do [ "$(seen | grep -oE
 
 holding_in() {
   local on=$1 events=$work/held-$1 window over size x y
-  size=$(b compositor list | grep "^$on " | grep -oE '[0-9]+x[0-9]+ ')
+  size=$(size_of "$on")
   x=$((${size%x*} / 4)) y=$((${size#*x} * 3 / 4))
   window=$(opened_on "$on" sh -c "exec stdbuf -oL wev > $events")
   [ "$on" = held ] || { niri msg action move-window-to-tiling --id "${window#niri:}"; niri msg action set-window-width --id "${window#niri:}" 100%; }

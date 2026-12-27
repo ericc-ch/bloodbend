@@ -6,7 +6,7 @@ own=$(opened ./own.sh)
 [ "$(cat started-in)" = "$work/here" ] || fail "launch starts the program in the caller's directory" "$(cat started-in)"
 does window close --window "$own"
 rm started-in
-own=$(b execute --code "return (await tools.launch({ compositor: 'niri', command: ['./own.sh'] })).window")
+own=$(b execute --code "return (await tools.launch({ compositor: 'niri', command: ['./own.sh'] })).window" | grep -o 'niri:[0-9]*')
 [ "$(cat started-in)" = "$work/here" ] || fail "so does a program's launch" "$(cat started-in)"
 does window close --window "$own"
 no "a file that can't run" "./started-in isn't an executable file" b launch --compositor niri -- ./started-in
@@ -18,6 +18,6 @@ does window close --window "$left"
 (sleep 0.3; exec zenity --info --text=unrelated) > /dev/null 2>&1 &
 unrelated=$!
 slow=$(opened sh -c 'sleep 2.5; exec zenity --info --text=slow')
-has "an unrelated window doesn't end the wait for a slow program" 'label "slow"' b window read --window "$slow"
+has "an unrelated window doesn't end the wait for a slow program" '"role":"label","name":"slow"' b window read --window "$slow"
 does window close --window "$slow"
 kill $unrelated

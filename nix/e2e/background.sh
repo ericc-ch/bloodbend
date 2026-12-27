@@ -10,23 +10,23 @@ does window wait-for-text --window "$page" --text "Save me"
 does window focus --window "$calc"
 does control click --ref "$(ref "$page" "Save me")"
 does window wait-for-text --window "$page" --text pressed
-has "Chromium needs no flag, and keeps to the background" "$calc org.gnome.Calculator" sh -c "bloodbend window list | grep focused"
+has "Chromium needs no flag, and keeps to the background" "\"id\":\"$calc\",\"app_id\":\"org.gnome.Calculator\"" sh -c "bloodbend window list | grep '\"focused\":true'"
 
 hidden=$(opened zenity --entry --title=Quiet --text=x)
 niri msg action move-window-to-workspace --window-id "${hidden#niri:}" --focus false 9
 does window focus --window "$calc"
-has "a window on another workspace is hidden" "hidden" sh -c "bloodbend window list | grep '^$hidden '"
+has "a window on another workspace is hidden" '"visible":false' sh -c "bloodbend window list | grep '\"$hidden\"'"
 does window wait-for-text --window "$hidden" --text Cancel
 does window screenshot --window "$hidden" --save-to "$work/before.png"
-does control fill --ref "$(ref "$hidden" "text box")" --text changed
+does control fill --ref "$(ref "$hidden" '"role":"text box"')" --text changed
 has "a picture of a hidden window" "hidden.png" b window screenshot --window "$hidden" --save-to "$work/hidden.png"
 [ "$(head -c 4 "$work/hidden.png" | tail -c 3)" = PNG ] || fail "the picture is a PNG" ""
 if cmp -s "$work/before.png" "$work/hidden.png"; then fail "the picture is up to date" ""; fi
 no "a picture of no window" "there is no window niri:999999" b window screenshot --window niri:999999
 does window close --window "$hidden"
-has "looking at it and closing it leave the focus" "$calc org.gnome.Calculator" sh -c "bloodbend window list | grep focused"
+has "looking at it and closing it leave the focus" "\"id\":\"$calc\",\"app_id\":\"org.gnome.Calculator\"" sh -c "bloodbend window list | grep '\"focused\":true'"
 does window focus --window "$page"
 no "a program that does not exist" "there is no program nothing-here" b launch --compositor niri -- nothing-here
 no "launch only vouches for its own window" "can't tell which window" b launch --compositor niri -- chromium --user-data-dir="$work/chromium" --ozone-platform=wayland --new-window about:blank
-does window close --window "$(b window list | grep about:blank | cut -d' ' -f1)"
+does window close --window "$(b window list | grep about:blank | identified)"
 

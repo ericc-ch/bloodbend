@@ -29,8 +29,8 @@ priv fn outline_of(tree: atspi.Tree) -> Vec<desktop.Node> {
 
 priv fn notice(cut: atspi.Cut) -> desktop.Node {
     let what = match cut {
-        .Nodes => "cut: the window holds more than $MAX_NODES elements, and the rest is not listed"
-        .Depth => "cut: elements nested deeper than $MAX_DEPTH levels are not listed"
+        .Nodes => "the window holds more than $MAX_NODES elements, and the rest is not listed"
+        .Depth => "elements nested deeper than $MAX_DEPTH levels are not listed"
     }
     desktop.Node { depth: 0, role: what, name: "", text: "", states: [], control: false, handle: desktop.Handle { bus: "", path: "" } }
 }

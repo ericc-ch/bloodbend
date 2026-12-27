@@ -23,81 +23,32 @@ pub fn ask(request: Request, paths: Paths) -> Response needs { std.sys.Net, std.
 
 @derive(std.Json)
 priv struct Failure { error: str }
+
 @derive(std.Json)
-priv struct TextReply { text: str }
+priv struct ShownStatus {
+    pid: u32
+    daemon_version: str
+    command_version: str
+    locked: bool
+    stopped: bool
+}
 
 pub fn Response.to_json(response: Response) -> str {
     match response {
-        .Status(s) => std.json.encode(s)
-        .Compositors(c) => std.json.encode(c)
-        .Windows(w) => std.json.encode(w)
+        .Status(s) => std.json.encode(ShownStatus { pid: s.pid, daemon_version: s.version.clone(), command_version: build(), locked: s.locked, stopped: s.stopped })
+        .Compositors(c) => "{\"compositors\":${line_by_line(c.compositors.map { one => std.json.encode(one) })},\"can_start\":${std.json.encode(c.can_start)},\"x11_apps\":${c.x11_apps},\"cannot_control\":${std.json.encode(c.cannot_control)}}"
+        .Windows(w) => line_by_line(w.map { one => std.json.encode(one) })
+        .Read(r) => {
+            let incomplete = if r.incomplete.is_empty() { "" } else { ",\"incomplete\":${std.json.encode(r.incomplete)}" }
+            "{\"controls\":${line_by_line(r.controls.map { one => std.json.encode(one) })}$incomplete}"
+        }
+        .Control(c) => std.json.encode(c)
         .Screenshot(s) => std.json.encode(s)
         .WindowScreenshot(p) => std.json.encode(p)
-        .Control(c) => std.json.encode(c)
-        .Read(t) | .Text(t) => std.json.encode(TextReply { text: t.clone() })
+        .Waited(w) => std.json.encode(w)
         .Done(d) => std.json.encode(d)
         .Failed(m) => std.json.encode(Failure { error: m.clone() })
     }
 }
 
-pub fn Response.failed(response: Response) -> bool {
-    response is .Failed(_)
-}
-
-pub fn Response.render(response: Response) -> str {
-    match response {
-        .Status(s) => {
-            let lock = if s.locked { "locked" } else { "unlocked" }
-            let stopped = if s.stopped { ", stopped by the user" } else { "" }
-            let other = if s.version == build() { "" } else { ", but this command is ${build()}: restart the daemon" }
-            "running (pid ${s.pid})\nversion ${s.version}$other\n$lock$stopped\n"
-        }
-        .Compositors(all) => render_overview(all)
-        .Windows(windows) => {
-            let out = ""
-            for w in windows {
-                let place = if w.workspace is .Some(n) { " workspace-id $n" } else { "" }
-                let marks = "${if w.focused { " focused" } else { "" }}${if w.floating { " floating" } else { "" }}${if w.visible { "" } else { " hidden" }}"
-                out.push("${w.id} ${w.app_id} ${std.json.encode(w.title)}$place$marks\n")
-            }
-            if out.is_empty() { "no windows\n" } else { out }
-        }
-        .Read(t) => if t.is_empty() { "nothing matches\n" } else { t.clone() }
-        .Screenshot(s) => "monitor: ${s.monitor}\n${s.path} ${s.w}x${s.h}\n"
-        .WindowScreenshot(p) => "${p.path} ${p.w}x${p.h}\n"
-        .Control(c) => render_control(c)
-        .Text(t) => "$t\n"
-        .Done(d) => "${d.text}\n"
-        .Failed(m) => "bloodbend: $m\n"
-    }
-}
-
-priv fn render_overview(all: Overview) -> str {
-    let running = if all.compositors.is_empty() { "no compositors\n" } else { render_compositors(all.compositors) }
-    let x11 = if all.x11_apps { "" } else { "; no X11 apps there, because xwayland-satellite isn't installed" }
-    let others = if all.cannot_control.is_empty() { "" } else { "can't control yet: ${std.text.join(all.cannot_control, ", ")}\n" }
-    "$running\ncan start: ${std.text.join(all.can_start.map { s => s.version.clone() }, ", ")}$x11\n$others"
-}
-
-priv fn render_compositors(all: Vec<Compositor>) -> str {
-    let rows: Vec<Vec<str>> = []
-    for c in all {
-        if c.gone is .Some(why) { rows.push([c.name.clone(), "gone: $why"]) }
-        else { rows.push([c.name.clone(), c.version.clone(), "${c.w}x${c.h}", if c.started_by_bloodbend { "started by bloodbend" } else { "attached" }, c.wayland_display.clone()]) }
-    }
-    aligned(rows)
-}
-
-priv fn aligned(rows: Vec<Vec<str>>) -> str {
-    let widths = std.text.column_widths(rows)
-    let out = ""
-    for row in rows { std.text.push_row(mut out, row, widths) }
-    out
-}
-
-priv fn render_control(c: Control) -> str {
-    let out = "${c.r#ref} ${c.role}${if c.states.is_empty() { "" } else { " (${std.text.join(c.states, ", ")})" }}\n"
-    if !c.name.is_empty() { out.push("name: ${c.name}\n") }
-    if !c.text.is_empty() { out.push("text:\n${c.text}\n") }
-    out
-}
+priv fn line_by_line(items: Vec<str>) -> str { if items.is_empty() { "[]" } else { "[\n${std.text.join(items, ",\n")}\n]" } }

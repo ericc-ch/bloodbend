@@ -11,16 +11,16 @@ comes "a daemon that stops lets go first" '^25down 25up $'
 no "a daemon that stopped" "daemon start --background" b window list
 no "stopping it twice" "isn't running" b daemon stop
 no "a daemon that can't start" "DBUS_SESSION_BUS_ADDRESS" env -u DBUS_SESSION_BUS_ADDRESS bloodbend daemon start --background
-has "starting it again" "running in the background" env BLOODBEND_DESKTOP="$work/run" bloodbend daemon start --background
-has "a compositor ends with the daemon" 0 sh -c "bloodbend compositor list | grep -c 'started by bloodbend' || true"
+has "starting it again" '{"pid":' env BLOODBEND_DESKTOP="$work/run" bloodbend daemon start --background
+has "a compositor ends with the daemon" 0 sh -c "bloodbend compositor list | grep -c '\"started_by_bloodbend\":true' || true"
 
 does daemon stop
-has "a restart with the same state folder" "running in the background" env BLOODBEND_DESKTOP="$work/run" bloodbend daemon start --background
+has "a restart with the same state folder" '{"pid":' env BLOODBEND_DESKTOP="$work/run" bloodbend daemon start --background
 no "a ref from before a restart" "the daemon restarted since it gave $cancel; read the window again" b control click --ref "$cancel"
 
 for signal in TERM INT HUP; do
   [ $signal = TERM ] || does daemon start --background
-  kill -$signal "$(b status | sed -n 's/.*pid \([0-9]*\).*/\1/p')"
+  kill -$signal "$(b status | sed -n 's/.*"pid":\([0-9]*\).*/\1/p')"
   for _ in $(seq 100); do [ -e "$work/run/bloodbend/daemon.sock" ] || break; sleep 0.05; done
   [ ! -e "$work/run/bloodbend/daemon.sock" ] || fail "SIG$signal leaves cleanly" ""
   checks=$((checks + 1))

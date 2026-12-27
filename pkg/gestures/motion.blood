@@ -113,4 +113,4 @@ priv fn glide(desk: desktop.Rect, from_at: desktop.Point, to_at: desktop.Point, 
     out
 }
 
-priv fn within(at: f64, size: i32) -> i32 { std.num.max(0, std.num.min(size - 1, std.f64.round(at).to_i32())) }
+priv fn within(at: f64, size: i32) -> i32 { std.num.clamp(std.f64.round(at).to_i32(), 0, size - 1) }

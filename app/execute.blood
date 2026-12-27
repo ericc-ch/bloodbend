@@ -68,7 +68,6 @@ priv layer Tools(runtime: str, program: str): ps.Host needs { std.sys.Fs, std.sy
         let response = ask(request, Paths.under(runtime))
         match response {
             .Failed(why) => refuse(why)
-            .Read(text) | .Text(text) => .Value { value: ps.str(text) }
             _ => .Value { value: from_json(std.json.decode<std.json.Value>(response.to_json()) catch { std.json.Bad { .. } => return refuse("the daemon's answer makes no sense") }) }
         }
     }

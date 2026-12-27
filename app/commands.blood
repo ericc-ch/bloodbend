@@ -1,10 +1,5 @@
 namespace bloodbend
 
-@derive(Copy, cli.Command)
-pub struct Acting {
-    @cli.Command(help: "Print JSON: { text, window }") json: bool
-}
-
 @derive(cli.Command)
 @cli.Command(about: "Lets an agent see and use apps on Wayland.")
 pub enum Cmd {
@@ -14,10 +9,10 @@ pub enum Cmd {
     Every command is a function here, as tools.GROUP.COMMAND({ ... }), except stop, resume and daemon.
     tools.run and tools.sleep are functions only.
 
-    Output: first what the program logs with console.log, then what the program returns. Text is printed as it
-    is, everything else as JSON. The returned value must have a JSON form: returning a BigInt, Map, Set,
-    function or Promise is an error.
-    Errors: a tool that fails throws an Error. An Error that nothing catches ends the program with exit code 1.
+    Output: { "logs": [what the program logs with console.log], "value": what the program returns, "error": null }.
+    The returned value must have a JSON form: returning a BigInt, Map, Set, function or Promise is an error.
+    Errors: a tool that fails throws an Error. An Error that nothing catches ends the program. The output then has
+    the message in "error", and the exit code is 1.
     Await every promise. The error of a promise that you don't await can get lost.
     Between programs: variables are gone when the program ends. Window ids stay valid, and refs too, until the
     daemon restarts. Keys and mouse buttons that the program still holds are let go when it ends or fails.
@@ -31,17 +26,19 @@ pub enum Cmd {
       type Point = { x: number, y: number }
       type Window = { id: string, app_id: string, title: string, pid: number | null,
         workspace: number | null, focused: boolean, floating: boolean, visible: boolean }
-      type Done = { text: string, window: string | null }
+      type Control = { depth: number, role: string, name?: string, name_cut_from?: number, ref?: string,
+        text?: string, text_cut_from?: number, states?: string[] }   // a field that would be empty is left out
+      type Done = { text: string }
       type Compositor = { name: string, version: string, w: number, h: number, started_by_bloodbend: boolean, wayland_display: string, gone: string | null }
       type Startable = { type: "wland" | "niri", version: string }
 
       tools.compositor.list(): Promise<{ compositors: Compositor[], can_start: Startable[], x11_apps: boolean, cannot_control: string[] }>
-      tools.compositor.start({ name: string, type: "wland", size: { w: number, h: number } } | { name: string, type: "niri" }): Promise<string>
-      tools.compositor.stop({ name: string }): Promise<string>
+      tools.compositor.start({ name: string, type: "wland", size: { w: number, h: number } } | { name: string, type: "niri" }): Promise<Done>
+      tools.compositor.stop({ name: string }): Promise<Done>
       tools.window.list(): Promise<Window[]>
-      tools.window.read({ window: string, containing?: string, only_controls?: boolean }): Promise<string>
-      tools.window.wait_for_text({ window: string, text: string, timeout_ms?: number }): Promise<string>
-      tools.window.wait_for_text_gone({ window: string, text: string, timeout_ms?: number }): Promise<string>
+      tools.window.read({ window: string, containing?: string, only_controls?: boolean }): Promise<{ controls: Control[], incomplete?: string }>
+      tools.window.wait_for_text({ window: string, ref?: string, text: string, timeout_ms?: number }): Promise<{ waited_ms: number }>
+      tools.window.wait_for_text_gone({ window: string, ref?: string, text: string, timeout_ms?: number }): Promise<{ waited_ms: number }>
       tools.window.screenshot({ window: string, save_to?: string }): Promise<{ path: string, w: number, h: number }>
       tools.window.focus({ window: string }): Promise<Done>
       tools.window.close({ window: string }): Promise<Done>
@@ -61,13 +58,13 @@ pub enum Cmd {
       tools.keyboard.down({ window: string, keys: string, release_after_ms: number }): Promise<Done>
       tools.keyboard.up({ window: string, keys: string }): Promise<Done>
       tools.screen.screenshot({ compositor: string, region?: Rect, save_to?: string }): Promise<{ monitor: string, path: string, w: number, h: number }>
-      tools.launch({ compositor: string, command: string[] }): Promise<Done>   // window is the id of the new window
+      tools.launch({ compositor: string, command: string[] }): Promise<{ window: string, text: string }>   // window is the id of the new window
       tools.run({ command: string[], stdin?: string, timeout_ms?: number }): Promise<{ exit_code: number, stdout: string, stderr: string }>
         // Runs a program in your directory, with your environment and without a shell. command is the program and its
         // arguments. Other exit codes than 0 don't throw. Throws if the program can't start, is killed, or runs
         // longer than timeout_ms: 10000 by default, at most 600000
       tools.sleep({ ms: number }): Promise<void>   // at most 60000. Only when there is no text to wait for
-      tools.status(): Promise<{ pid: number, version: string, locked: boolean, stopped: boolean }>
+      tools.status(): Promise<{ pid: number, daemon_version: string, command_version: string, locked: boolean, stopped: boolean }>
 
     The --help of each command says what its function does.
 
@@ -77,7 +74,6 @@ pub enum Cmd {
         @cli.Command(help: "The program", value_name: "JS", conflicts: "file") code: Option<str>
         @cli.Command(help: "Read the program from this file, or from standard input with -", value_name: "PATH") file: Option<str>
         @cli.Command(help: "Stop the program after this many milliseconds. A tool that is running finishes first", value_name: "MS", default: "60000") timeout_ms: u64
-        @cli.Command(help: "Print JSON: { logs, value, error }") json: bool
     }
     @cli.Command(help: "List compositors, and start and stop your own")
     Compositor(CompositorCmd)
@@ -94,8 +90,8 @@ pub enum Cmd {
     @cli.Command(help: """
     Start a program and wait for its window
 
-    Prints the id of the new window. The new window opens in front and gets the focus. To leave the user's
-    desktop alone, launch in a compositor that you started: see `bloodbend compositor start`.
+    Prints { "window": "work:1", "text": what happened }. The new window opens in front and gets the focus. To leave
+    the user's desktop alone, launch in a compositor that you started: see `bloodbend compositor start`.
     The program starts in your working directory, so relative paths work. Its environment variables come from the
     compositor, not from you. In every compositor, it uses the user's files, settings and logins.
 
@@ -113,19 +109,21 @@ pub enum Cmd {
     Launch {
         @cli.Command(positional: true, help: "The program and its arguments, after --", trailing_var_arg: true) command: Vec<str>
         @cli.Command(help: "The compositor to open it in: a name from `bloodbend compositor list`", value_name: "NAME") compositor: str
-        acting: Acting
     }
     @cli.Command(help: """
     Show whether bloodbend works right now
 
-    Prints the daemon's process id and version, whether the user's screen is locked, and whether the user pressed
-    stop.
+    Prints { "pid", "daemon_version", "command_version", "locked", "stopped" }.
+    daemon_version, command_version: if they differ, bloodbend was updated and the user has to restart the daemon.
+    locked: whether the user's screen is locked.
+    stopped: whether the user pressed stop.
+
     While the screen is locked, nothing can act or read a window on the user's desktop. Compositors that bloodbend
     started still work.
     After a stop, nothing can act or read a window in any compositor.
     `window list`, `screen screenshot` and `status` always work.
     """)
-    Status { @cli.Command(help: "Print JSON: { pid, version, locked, stopped }") json: bool }
+    Status
     @cli.Command(help: """
     For the user: stop every agent at once, until `resume`
 
@@ -143,7 +141,8 @@ pub enum DaemonCmd {
     @cli.Command(help: """
     Start the daemon
 
-    Runs in this terminal until Ctrl+C, unless you add --background.
+    Runs in this terminal until Ctrl+C, and writes problems as text to standard error. With --background, prints
+    { "pid" } once the daemon is ready.
     """)
     Start {
         @cli.Command(help: "Return once the daemon is ready, and leave it running") background: bool
@@ -162,28 +161,25 @@ pub enum CompositorCmd {
     @cli.Command(help: """
     List the compositors that run and the compositors that you can start
 
-    Prints a line for each running compositor: NAME VERSION WIDTHxHEIGHT, whether bloodbend started it or attached
-    to it, and its WAYLAND_DISPLAY. For example:
-      niri  niri 26.04   1920x1080  attached              /run/user/1000/wayland-1
-      work  wland 0.1.0  1600x1000  started by bloodbend  /run/user/1000/bloodbend/work.wayland
+    Prints, for example:
+      {"compositors":[
+      {"name":"niri","version":"niri 26.04","w":1920,"h":1080,"started_by_bloodbend":false,"wayland_display":"/run/user/1000/wayland-1","gone":null},
+      {"name":"work","version":"wland 0.1.0","w":1600,"h":1000,"started_by_bloodbend":true,"wayland_display":"/run/user/1000/bloodbend/work.wayland","gone":null}
+      ],"can_start":[{"type":"wland","version":"wland 0.1.0"}],"x11_apps":true,"cannot_control":["cage"]}
 
-      can start: wland 0.1.0, niri 26.04
-      can't control yet: cage, plasma
+    started_by_bloodbend: true if you or another agent started it with `compositor start`. false if the compositor
+      was already running, such as the user's desktop. bloodbend never stops those.
+    gone: why a compositor that bloodbend started has ended by itself, or null while it runs. It stays in the list
+      until you run `compositor stop`.
+    can_start: the types that `compositor start --type` can start here now.
+    x11_apps: whether X11 apps run in a compositor that you start. They need xwayland-satellite to be installed.
+    cannot_control: compositors that run or are installed here, but that bloodbend doesn't support.
 
-    attached: the compositor was already running, such as the user's desktop. bloodbend never stops it.
-    started by bloodbend: you or another agent started it with `compositor start`.
-    gone: a compositor that bloodbend started has ended by itself. It stays in the list, with the reason, until
-      you run `compositor stop`.
-    can start: the types that `compositor start --type` can start here now.
-    can't control yet: compositors that run or are installed here, but that bloodbend doesn't support.
-
-    An attached niri is named niri. A second one is named after its display, such as niri-wayland-2.
-    To run another Wayland program in a compositor, set WAYLAND_DISPLAY to the value in the list:
+    A niri that was already running is named niri. A second one is named after its display, such as niri-wayland-2.
+    To run another Wayland program in a compositor, set WAYLAND_DISPLAY to its wayland_display:
       WAYLAND_DISPLAY=/run/user/1000/bloodbend/work.wayland wl-paste
-    X11 apps only run in a compositor that you start if xwayland-satellite is installed. The list says so if it's
-    missing.
     """)
-    List { @cli.Command(help: "Print JSON: { compositors: [{ name, version, w, h, started_by_bloodbend, wayland_display, gone }], can_start: [{ type, version }], x11_apps, cannot_control }") json: bool }
+    List
     @cli.Command(help: """
     Start a compositor of your own
 
@@ -191,7 +187,9 @@ pub enum CompositorCmd {
 
     --type wland: invisible to the user. Look at it with `screen screenshot`. Built in, so it always works, also on a
       computer without a desktop. Needs a --size. Each app fills the whole screen, and `window focus` picks the app
-      in front. Apps draw without the graphics card, so 3D games are slow.
+      in front.
+      wland has no GPU. Apps draw with the CPU, so 3D games are slow. If an app stays blank, turn off its use of the
+      GPU. For example, Chromium and Electron apps have the option --disable-gpu for that.
     --type niri: visible to the user, as a window on the user's desktop. That window takes the focus when it opens.
       Only works if niri is installed and a desktop is running. The screen is as large as the window, so there is
       no --size. Apps are side by side, in workspaces. The user's niri settings and key bindings don't apply.
@@ -205,6 +203,7 @@ pub enum CompositorCmd {
     Examples:
       bloodbend compositor start --name work --type wland --size 1600x1000
       bloodbend launch --compositor work -- gnome-calculator
+      bloodbend launch --compositor work -- chromium --disable-gpu --user-data-dir=/tmp/profile
       bloodbend window read --window work:1
 
       bloodbend compositor start --name tiles --type niri
@@ -213,7 +212,6 @@ pub enum CompositorCmd {
         @cli.Command(help: "A name for the new compositor. Its window ids start with it. Lowercase letters, digits and -", value_name: "NAME") name: str
         @cli.Command(help: "Which compositor to start. `bloodbend compositor list` shows which types work here") r#type: CompositorType
         @cli.Command(help: "The width and height of the screen in pixels. Required for wland, not allowed for niri", value_name: "WxH") size: Option<Size>
-        @cli.Command(help: "Print JSON: { text }") json: bool
     }
     @cli.Command(help: """
     Stop a compositor that bloodbend started
@@ -225,7 +223,6 @@ pub enum CompositorCmd {
     """)
     Stop {
         @cli.Command(help: "The name of the compositor, from `bloodbend compositor list`", value_name: "NAME") name: str
-        @cli.Command(help: "Print JSON: { text }") json: bool
     }
 }
 
@@ -234,25 +231,37 @@ pub enum WindowCmd {
     @cli.Command(help: """
     List the open windows and their ids
 
-    Prints a line for each window in every compositor:
-    ID APP "TITLE" [workspace-id N] [focused] [floating] [hidden]. For example:
-      niri:12 zen "Inbox" workspace-id 1 focused
-      work:1 gnome-calculator "Calculator" focused
+    Prints the windows of every compositor, one on each line. For example:
+      [
+      {"id":"niri:12","app_id":"zen","title":"Inbox","pid":812,"workspace":1,"focused":true,"floating":false,"visible":true},
+      {"id":"work:1","app_id":"gnome-calculator","title":"Calculator","pid":954,"workspace":null,"focused":true,"floating":false,"visible":true}
+      ]
 
     focused: each compositor has its own focused window.
-    hidden: the window is on another workspace or behind another window. You can still read it, and click and fill
-      its controls by ref.
+    visible: false if the window is on another workspace or behind another window. You can still read it, and click
+      and fill its controls by ref.
+    pid: null if the compositor doesn't know it.
     """)
-    List { @cli.Command(help: "Print JSON: [{ id, app_id, title, pid, workspace, focused, floating, visible }]") json: bool }
+    List
     @cli.Command(help: """
-    Read a window as text, with a ref for each control
+    List the contents of a window, with a ref for each control
 
-    This is the cheapest way to look at a window. It works in the background. Prints a tree:
-      - button "Save" [ref=e1-7]
-      - entry "Name" [ref=e1-8] text="Zoe" (focused)
+    This is the cheapest way to look at a window. It works in the background. Prints what the window shows, from top
+    to bottom, one thing on each line. For example:
+      {"controls":[
+      {"depth":0,"role":"window","name":"Order"},
+      {"depth":1,"role":"label","name":"Who is it for?"},
+      {"depth":1,"role":"text box","name":"Name","ref":"e1-8","text":"Zoe","states":["focused"]},
+      {"depth":1,"role":"button","name":"Save","ref":"e1-7"}
+      ]}
 
-    A long name or text is cut: "Dear…" [cut, 1500 characters]. `bloodbend control read --ref REF` prints all of
-    it. --containing also searches the part that was cut.
+    depth: how deep it is nested. Something is inside the nearest line above it with a smaller depth.
+    ref: what `control click`, `control fill` and `control focus` need. Things you can't click or fill have none,
+      apart from a long text that was cut.
+    name, ref, text, states: left out when empty. text is left out too when it's the same as the name.
+    name_cut_from, text_cut_from: the name or text was longer than 200 characters, and this is how long it is.
+      `bloodbend control read --ref REF` prints all of it. --containing also searches the part that was cut.
+    incomplete: only there if the window holds more than can be read, with the reason.
 
     A ref stays valid as long as the control exists in the app, even if a later read doesn't show the control. If a
     web page removes an element and adds it again, the element gets a new ref.
@@ -265,43 +274,44 @@ pub enum WindowCmd {
     """)
     Read {
         @cli.Command(help: "The window's id, from `bloodbend window list`", value_name: "ID") window: desktop.WindowId
-        @cli.Command(help: "Print only the lines whose role, name, text or state contains this. Ignores upper and lower case", value_name: "TEXT") containing: Option<str>
+        @cli.Command(help: "Print only what has this in its role, name, text or a state. Ignores upper and lower case", value_name: "TEXT") containing: Option<str>
         @cli.Command(help: "Print only controls you can click or fill") only_controls: bool
-        @cli.Command(help: "Print JSON: { text }") json: bool
     }
     @cli.Command(help: """
     Wait until a window shows a text
 
-    Searches the title and the contents of the window. Ignores upper and lower case. Fails when the time runs out.
-    Use this instead of sleeping.
+    Searches the title and the contents of the window, or only one control with --ref. Ignores upper and lower case.
+    Fails when the time runs out. Prints { "waited_ms" }. Use this instead of sleeping.
 
-    Example:
+    Examples:
       bloodbend window wait-for-text --window work:1 --text "Saved"
+      bloodbend window wait-for-text --window work:1 --ref e1-8 --text "42"
     """)
     WaitForText {
         @cli.Command(help: "The window's id", value_name: "ID") window: desktop.WindowId
+        @cli.Command(help: "Only search the name and text of this control, from `bloodbend window read`", value_name: "REF") r#ref: Option<str>
         @cli.Command(help: "The text to wait for", value_name: "TEXT") text: str
         @cli.Command(help: "Fail after this many milliseconds, at most 60000", value_name: "MS", default: "10000") timeout_ms: u64
-        @cli.Command(help: "Print JSON: { text }") json: bool
     }
     @cli.Command(help: """
     Wait until a window no longer shows a text
 
-    Searches the title and the contents of the window. Ignores upper and lower case. Fails when the time runs out.
+    Searches the title and the contents of the window, or only one control with --ref. Ignores upper and lower case.
+    Fails when the time runs out. Prints { "waited_ms" }.
 
     Example:
       bloodbend window wait-for-text-gone --window work:1 --text "Loading" --timeout-ms 30000
     """)
     WaitForTextGone {
         @cli.Command(help: "The window's id", value_name: "ID") window: desktop.WindowId
+        @cli.Command(help: "Only search the name and text of this control, from `bloodbend window read`", value_name: "REF") r#ref: Option<str>
         @cli.Command(help: "The text that has to disappear", value_name: "TEXT") text: str
         @cli.Command(help: "Fail after this many milliseconds, at most 60000", value_name: "MS", default: "10000") timeout_ms: u64
-        @cli.Command(help: "Print JSON: { text }") json: bool
     }
     @cli.Command(help: """
     Save a picture of one window, even a hidden one
 
-    For windows that `window read` can't describe. Prints the path and size of the PNG. Open the file to see it.
+    For windows that `window read` can't describe. Prints { "path", "w", "h" } of the PNG. Open the file to see it.
     Don't use positions in this picture for the mouse. Mouse positions count from the corner of the screen, as in
     `screen screenshot`.
 
@@ -314,7 +324,6 @@ pub enum WindowCmd {
     Screenshot {
         @cli.Command(help: "The window's id, from `bloodbend window list`", value_name: "ID") window: desktop.WindowId
         @cli.Command(help: "Where to save it. By default a new file, of which the last 20 are kept", value_name: "PATH") save_to: Option<str>
-        @cli.Command(help: "Print JSON: { path, w, h }") json: bool
     }
     @cli.Command(help: """
     Bring a window to the front and give it the focus
@@ -326,7 +335,7 @@ pub enum WindowCmd {
     Example:
       bloodbend window focus --window work:1
     """)
-    Focus { @cli.Command(help: "The window's id", value_name: "ID") window: desktop.WindowId, acting: Acting }
+    Focus { @cli.Command(help: "The window's id", value_name: "ID") window: desktop.WindowId }
     @cli.Command(help: """
     Ask a window to close, as its close button does
 
@@ -335,7 +344,7 @@ pub enum WindowCmd {
     Example:
       bloodbend window close --window work:1
     """)
-    Close { @cli.Command(help: "The window's id", value_name: "ID") window: desktop.WindowId, acting: Acting }
+    Close { @cli.Command(help: "The window's id", value_name: "ID") window: desktop.WindowId }
 }
 
 @derive(cli.Command)
@@ -343,15 +352,13 @@ pub enum ControlCmd {
     @cli.Command(help: """
     Print the whole name and text of one control
 
-    For a name or text that `window read` cut. Prints the ref, role and states, then "name: ...", then "text:" with
-    the text on the lines below.
+    For a name or text that `window read` cut. Prints { "ref", "role", "name", "text", "states" }.
 
     Example:
       bloodbend control read --ref e1-8
     """)
     Read {
         @cli.Command(help: "The ref, from `bloodbend window read`", value_name: "REF") r#ref: str
-        @cli.Command(help: "Print JSON: { ref, role, name, text, states }") json: bool
     }
     @cli.Command(help: """
     Click a control in the background
@@ -366,7 +373,7 @@ pub enum ControlCmd {
     Example:
       bloodbend control click --ref e1-7
     """)
-    Click { @cli.Command(help: "The control's ref, from `bloodbend window read`", value_name: "REF") r#ref: str, acting: Acting }
+    Click { @cli.Command(help: "The control's ref, from `bloodbend window read`", value_name: "REF") r#ref: str }
     @cli.Command(help: """
     Replace the text in a text field, in the background
 
@@ -382,19 +389,18 @@ pub enum ControlCmd {
     Fill {
         @cli.Command(help: "The field's ref, from `bloodbend window read`", value_name: "REF") r#ref: str
         @cli.Command(help: "The new text. It replaces the old text", value_name: "TEXT") text: str
-        acting: Acting
     }
     @cli.Command(help: """
     Give a control the focus, so that `keyboard type` goes there
 
     The window of the control must have the focus: run `window focus` first. This doesn't click or select anything.
     GTK 4 apps don't allow it. In those, use `mouse click`, or `keyboard press --keys Tab` until `window read` shows
-    the control as (focused).
+    the control with the state "focused".
 
     Example:
       bloodbend control focus --ref e1-8
     """)
-    Focus { @cli.Command(help: "The control's ref, from `bloodbend window read`", value_name: "REF") r#ref: str, acting: Acting }
+    Focus { @cli.Command(help: "The control's ref, from `bloodbend window read`", value_name: "REF") r#ref: str }
 }
 
 @derive(cli.Command)
@@ -420,7 +426,6 @@ pub enum MouseCmd {
         @cli.Command(help: "2 for a double click, 3 for a triple click", default: "1") count: u32
         @cli.Command(help: "Keys to hold down during the click: ctrl, shift, alt or super, joined with +", value_name: "KEYS") holding: Option<str>
         @cli.Command(help: "Jump to the position, without human-like movement and pauses. Some apps, such as games, miss input that fast") instant: bool
-        acting: Acting
     }
     @cli.Command(help: """
     Press a mouse button at a position and keep it down
@@ -449,7 +454,6 @@ pub enum MouseCmd {
         @cli.Command(help: "Which button", default: "left") button: desktop.Button
         @cli.Command(help: "Let go after this many milliseconds, 1 to 60000", value_name: "MS") release_after_ms: u64
         @cli.Command(help: "Jump to the position, without human-like movement and pauses. Some apps, such as games, miss input that fast") instant: bool
-        acting: Acting
     }
     @cli.Command(help: """
     Let go of a mouse button that `mouse down` holds
@@ -463,7 +467,6 @@ pub enum MouseCmd {
     Up {
         @cli.Command(help: "The window where you pressed it", value_name: "ID") window: desktop.WindowId
         @cli.Command(help: "Which button", default: "left") button: desktop.Button
-        acting: Acting
     }
     @cli.Command(help: """
     Move the mouse to a position without clicking
@@ -479,7 +482,6 @@ pub enum MouseCmd {
         @cli.Command(help: "Pixels from the left of the screen") x: i32
         @cli.Command(help: "Pixels from the top of the screen") y: i32
         @cli.Command(help: "Jump to the position, without human-like movement and pauses. Some apps, such as games, miss input that fast") instant: bool
-        acting: Acting
     }
     @cli.Command(help: """
     Turn the mouse wheel at a position
@@ -498,7 +500,6 @@ pub enum MouseCmd {
         @cli.Command(help: "Wheel notches down, or up when negative. At most 50", default: "0") down: i32
         @cli.Command(help: "Wheel notches right, or left when negative. At most 50", default: "0") right: i32
         @cli.Command(help: "Jump to the position, without human-like movement and pauses. Some apps, such as games, miss input that fast") instant: bool
-        acting: Acting
     }
     @cli.Command(help: """
     Drag with the left button from one position to another
@@ -515,7 +516,6 @@ pub enum MouseCmd {
         @cli.Command(help: "Where to press", value_name: "X,Y") from: Position
         @cli.Command(help: "Where to let go", value_name: "X,Y") to: Position
         @cli.Command(help: "Jump to the position, without human-like movement and pauses. Some apps, such as games, miss input that fast") instant: bool
-        acting: Acting
     }
 }
 
@@ -543,7 +543,6 @@ pub enum KeyboardCmd {
         @cli.Command(help: "The window you mean. Fails if this window doesn't have the focus", value_name: "ID") window: desktop.WindowId
         @cli.Command(help: "What to type", value_name: "TEXT") text: str
         @cli.Command(help: "Type without pauses, up to 10000 characters in a call") instant: bool
-        acting: Acting
     }
     @cli.Command(help: """
     Put text into the focused text field in one piece, as a paste does
@@ -561,7 +560,6 @@ pub enum KeyboardCmd {
     Insert {
         @cli.Command(help: "The window you mean. Fails if this window doesn't have the focus", value_name: "ID") window: desktop.WindowId
         @cli.Command(help: "What to insert", value_name: "TEXT") text: str
-        acting: Acting
     }
     @cli.Command(help: """
     Press a key or a shortcut once
@@ -576,7 +574,6 @@ pub enum KeyboardCmd {
         @cli.Command(help: "The window you mean. Fails if this window doesn't have the focus", value_name: "ID") window: desktop.WindowId
         @cli.Command(help: "One key: a character of the US keyboard, or a name such as Enter, Tab, Escape, Backspace, Delete, Up, PageDown, F5 or plus (for +). Put ctrl+, shift+, alt+ or super+ before it for a shortcut", value_name: "KEYS") keys: str
         @cli.Command(help: "Let go of the key at once. Some apps, such as games, miss a key press that short") instant: bool
-        acting: Acting
     }
     @cli.Command(help: """
     Press a key and keep it down
@@ -604,7 +601,6 @@ pub enum KeyboardCmd {
         @cli.Command(help: "The window you mean. Fails if this window doesn't have the focus", value_name: "ID") window: desktop.WindowId
         @cli.Command(help: "A key as for `keyboard press`, or only modifiers, such as shift or ctrl+alt. To hold two other keys, run the command twice", value_name: "KEYS") keys: str
         @cli.Command(help: "Let go after this many milliseconds, 1 to 60000", value_name: "MS") release_after_ms: u64
-        acting: Acting
     }
     @cli.Command(help: """
     Let go of a key that `keyboard down` holds
@@ -617,7 +613,6 @@ pub enum KeyboardCmd {
     Up {
         @cli.Command(help: "The window where you pressed it", value_name: "ID") window: desktop.WindowId
         @cli.Command(help: "The same keys as for `keyboard down`", value_name: "KEYS") keys: str
-        acting: Acting
     }
 }
 
@@ -626,8 +621,8 @@ pub enum ScreenCmd {
     @cli.Command(help: """
     Save a picture of a compositor's screen
 
-    Prints the name of the monitor, and the path and size of the PNG. Open the file to see it. If the compositor has
-    several monitors, the picture shows the monitor that has the focus.
+    Prints { "monitor", "path", "w", "h" } of the PNG. Open the file to see it. If the compositor has several
+    monitors, the picture shows the monitor that has the focus.
     Positions for the mouse are positions in this picture, as long as you don't use --region.
 
     Examples:
@@ -638,7 +633,6 @@ pub enum ScreenCmd {
         @cli.Command(help: "The name of the compositor, from `bloodbend compositor list`", value_name: "NAME") compositor: str
         @cli.Command(help: "Only this part of the screen, in pixels", value_name: "X,Y,W,H") r#region: Option<Area>
         @cli.Command(help: "Where to save it. By default a new file, of which the last 20 are kept", value_name: "PATH") save_to: Option<str>
-        @cli.Command(help: "Print JSON: { monitor, path, w, h }") json: bool
     }
 }
 
@@ -657,9 +651,11 @@ You act, wait and check in one call, and get back only what the program returns:
     await tools.keyboard.type({ window, text: "Zoe" });
     await tools.window.wait_for_text({ window, text: "Zoe" });
 
-    const controls = await tools.window.read({ window, only_controls: true });
-    const refOf = (name) => controls.split("\\n").find((line) => line.includes(`"$${name}"`)).match(/ref=(e[\\d-]+)/)[1];
-    await tools.control.fill({ ref: refOf("City"), text: "Oslo" });
+    const { controls } = await tools.window.read({ window, only_controls: true });
+    const city = controls.find((one) => one.role === "text box" && one.name === "City");
+    const ok = controls.find((one) => one.role === "button" && one.name === "OK");
+    await tools.control.fill({ ref: city.ref, text: "Oslo" });
+    await tools.window.wait_for_text({ window, ref: city.ref, text: "Oslo" });
     const filled = await tools.window.read({ window, containing: "text box" });
 
     const picture = await tools.screen.screenshot({ compositor: "demo" });
@@ -667,8 +663,8 @@ You act, wait and check in one call, and get back only what the program returns:
     const file = await tools.run({ command: ["stat", "--format=%s", picture.path] });
     console.log(`The picture has $${file.stdout.trim()} bytes`);
 
-    await tools.control.click({ ref: refOf("OK") });
-    return filled;
+    await tools.control.click({ ref: ok.ref });
+    return filled.controls;
   } finally {
     await tools.compositor.stop({ name: "demo" });
   }
@@ -679,10 +675,13 @@ EXAMPLES to copy, with one idea each: reading and clicking controls, waiting, st
   https://github.com/ericc-ch/bloodbend/tree/v$VERSION/examples
 
 COMPOSITORS: a compositor runs windows, and has its own screen, mouse, keyboard and focus. For example, the
-  user's desktop (if there is any) is a compositor. `compositor list` shows it as attached. You can also start
-  new compositors, to work without disturbing the user or on a computer without a desktop.
-  wland is built in. Other supported compositors: niri.
+  user's desktop (if there is any) is a compositor. `compositor list` shows it with "started_by_bloodbend": false.
+  You can also start new compositors, to work without disturbing the user or on a computer without a desktop.
+  wland is built in. It has no GPU: see `compositor start --help`. Other supported compositors: niri.
   Every command works the same in every compositor. Window ids start with the compositor's name: work:1.
+
+OUTPUT is always JSON, except for --help and --version. A command that fails prints {"error": "..."} and has an
+  exit code other than 0.
 
 HOW TO WORK
   1. Pick a compositor: `compositor list` shows what runs and what you can start. `compositor start` starts a

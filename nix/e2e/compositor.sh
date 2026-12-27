@@ -1,10 +1,10 @@
 does compositor start --name pob --type wland --size 1000x700
-has "a compositor in the list" "1000x700  started by bloodbend" b compositor list
-has "its WAYLAND_DISPLAY" "started by bloodbend  $XDG_RUNTIME_DIR/bloodbend/pob.wayland" b compositor list
-has "niri's WAYLAND_DISPLAY" "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" sh -c "bloodbend compositor list | grep '^niri '"
-has "niri is attached" "  attached" sh -c "bloodbend compositor list | grep '^niri '"
-has "what can be started" ", niri 26" b compositor list
-has "the cage around niri is found too" "can't control yet: cage" b compositor list
+has "a compositor in the list" '"w":1000,"h":700,"started_by_bloodbend":true' b compositor list
+has "its WAYLAND_DISPLAY" "\"wayland_display\":\"$XDG_RUNTIME_DIR/bloodbend/pob.wayland\"" b compositor list
+has "niri's WAYLAND_DISPLAY" "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" compositor niri
+has "niri is attached" '"started_by_bloodbend":false' compositor niri
+has "what can be started" '{"type":"niri","version":"niri 26' b compositor list
+has "the cage around niri is found too" '"cannot_control":["cage"]' b compositor list
 no "a name that's taken" "there already is a compositor pob" b compositor start --name pob --type wland --size 1000x700
 no "niri's name is for niri" "for compositors that bloodbend finds running" b compositor start --name niri --type wland --size 1000x700
 no "a name with a space" "lowercase letters, digits and - only" b compositor start --name "a b" --type wland --size 1000x700
@@ -20,40 +20,40 @@ does window focus --window "$calc"
 sums=$(opened_on pob gnome-calculator)
 [ "$sums" = pob:1 ] || fail "each compositor numbers its windows from 1" "$sums"
 does window wait-for-text --window "$sums" --text Undo
-has "a launch elsewhere leaves niri's focus" "$calc org.gnome.Calculator" sh -c "bloodbend window list | grep '^niri.*focused'"
+has "a launch elsewhere leaves niri's focus" "\"id\":\"$calc\",\"app_id\":\"org.gnome.Calculator\"" sh -c "bloodbend window list | grep '\"niri:.*\"focused\":true'"
 does keyboard type --window "$sums" --text "12+30"
 does keyboard press --window "$sums" --keys Return
-has "typing on a started compositor" 'text="42"' b window read --window "$sums" --containing "text box"
-if b window read --window "$calc" | grep -qF '"42"'; then fail "the two calculators are read apart" ""; fi
-has "its whole screen" "pob.png 1000x700" b screen screenshot --compositor pob --save-to "$work/pob.png"
-does control click --ref "$(ref "$sums" 'toggle button "Main Menu"')"
+has "typing on a started compositor" '"text":"42"' b window read --window "$sums" --containing "text box"
+if b window read --window "$calc" | grep -qF '"name":"42"'; then fail "the two calculators are read apart" ""; fi
+has "its whole screen" "$(picture pob.png 1000x700)" b screen screenshot --compositor pob --save-to "$work/pob.png"
+does control click --ref "$(ref "$sums" '"role":"toggle button","name":"Main Menu"')"
 does window wait-for-text --window "$sums" --text "Result Format"
 does mouse click --window "$sums" --x 30 --y 400
 does window wait-for-text-gone --window "$sums" --text "Result Format"
 
-display=$(b execute --code 'return (await tools.compositor.list()).compositors.find((c) => c.name === "pob").wayland_display')
+display=$(b execute --code 'return (await tools.compositor.list()).compositors.find((c) => c.name === "pob").wayland_display' | grep -o '/[^"]*')
 WAYLAND_DISPLAY=$display zenity --entry --title=Alone --text=x &
 alone=$!
-for _ in $(seq 100); do b window list | grep -q '^pob:.*Alone' && break; sleep 0.05; done
-has "a program started without bloodbend opens there" "Alone" sh -c "bloodbend window list | grep '^pob:'"
+for _ in $(seq 100); do b window list | grep -q '"pob:.*Alone' && break; sleep 0.05; done
+has "a program started without bloodbend opens there" "Alone" sh -c "bloodbend window list | grep '\"pob:'"
 kill $alone; wait $alone 2> /dev/null || true
 for _ in $(seq 100); do b window list | grep -q Alone || break; sleep 0.05; done
 
 quiet=$(opened_on pob zenity --entry --title=Quiet --text=x)
 does window focus --window "$sums"
-has "a window behind another one is hidden" "hidden" sh -c "bloodbend window list | grep '^$quiet '"
+has "a window behind another one is hidden" '"visible":false' sh -c "bloodbend window list | grep '\"$quiet\"'"
 no "a window behind gets no keys" "the focus is on window $sums" b keyboard type --window "$quiet" --text x
 does window focus --window "$quiet"
 does keyboard type --window "$quiet" --text 'né{<|>}~ ñ 日本 😀'
-has "typing any character there" 'text="né{<|>}~ ñ 日本 😀"' b window read --window "$quiet"
+has "typing any character there" '"text":"né{<|>}~ ñ 日本 😀"' b window read --window "$quiet"
 does window close --window "$quiet"
-for _ in $(seq 100); do b window list | grep -q "^$quiet " || break; sleep 0.05; done
-has "closing one brings back the one behind" "focused" sh -c "bloodbend window list | grep '^$sums '"
+waits closed "$quiet"
+has "closing one brings back the one behind" '"focused":true' sh -c "bloodbend window list | grep '\"$sums\"'"
 
 old=$(opened_on pob env GDK_BACKEND=x11 zenity --entry --title=Old --text=x)
 does window wait-for-text --window "$old" --text Cancel
 does keyboard type --window "$old" --text 'é日 ok' --instant
-has "typing any character into an X11 window" 'text="é日 ok"' b window read --window "$old"
+has "typing any character into an X11 window" '"text":"é日 ok"' b window read --window "$old"
 does window close --window "$old"
 
 cat > "$work/drop.html" <<'X'
@@ -86,7 +86,7 @@ const use = async (name) => {
 return await Promise.all(["one", "two"].map(use));
 X
 does compositor stop --name one
-has "stopping one leaves the other" "two:1 zenity" b window list
+has "stopping one leaves the other" '"id":"two:1","app_id":"zenity"' b window list
 
 has "stopping one whose app never rests" "stopped pob" timeout 5 bloodbend compositor stop --name pob
 no "its windows are gone" "there is no compositor pob" b window focus --window "$sums"
@@ -95,7 +95,7 @@ for _ in $(seq 100); do [ -z "$(of_pob)" ] && break; sleep 0.05; done
 [ -z "$(of_pob)" ] || fail "its apps end with it" "$(of_pob)"
 
 crash "$(pgrep -f '^[^ ]*wlandr .*two.wayland')"
-for _ in $(seq 100); do b compositor list | grep -q '^two .*gone' && break; sleep 0.05; done
+waits ended two
 no "a compositor that died says so" "compositor two is gone" b window focus --window two:1
 does compositor stop --name two
 has "and can be started again" "started two" b compositor start --name two --type wland --size 800x600

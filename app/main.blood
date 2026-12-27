@@ -47,9 +47,8 @@ impl cli.Value for Size {
     fn read(move texts: Vec<str>) -> Self fails { cli.ValueError } {
         let expected = "a width and height, such as 1600x1000"
         let text = std.text.join(texts, " ")
-        let parts = text.split("x")
-        if parts.len() != 2 { fail cli.ValueError { text: text.clone(), expected } }
-        let n = coordinates(2, [std.text.join(parts, ",")], expected)?
+        let parts = std.text.split_once(text, "x") ?? fail cli.ValueError { text: text.clone(), expected }
+        let n = coordinates(2, ["${parts.before},${parts.after}"], expected)?
         Size { w: n[0], h: n[1] }
     }
     fn choices() -> Vec<str> { [] }
@@ -60,44 +59,29 @@ priv fn absolute(path: str) -> str needs { std.sys.Fs } fails { desktop.Error, s
     std.path.join(std.path.resolve(".")?, path)
 }
 
-priv fn asked_for_json() -> bool needs { std.sys.Env } {
-    for word in std.os.args_bytes() {
-        if std.bytes.eq(word.view_of(), std.bytes.of_str("--")) { return false }
-        if std.bytes.eq(word.view_of(), std.bytes.of_str("--json")) { return true }
-    }
-    false
-}
+priv fn print_line(line: str) needs { std.sys.Stdio } fails { std.sys.IoError } { std.sys.Stdio.write_out("$line\n")? }
 
-priv fn print_failure_json(why: str) needs { std.sys.Stdio } { std.sys.Stdio.write_out("${Response.Failed(why.clone()).to_json()}\n") ?? () }
+priv fn print_done(text: str) needs { std.sys.Stdio } fails { std.sys.IoError } { print_line(Response.Done(Done.of(text)).to_json())? }
 
-priv fn complain(why: str) needs { std.sys.Env, std.sys.Stdio } {
-    if asked_for_json() { print_failure_json(why) } else { std.sys.Stdio.eprintln("bloodbend: $why") }
-}
+priv fn print_failure(why: str) needs { std.sys.Stdio } { print_line(Response.Failed(why.clone()).to_json()) ?? () }
 
-priv fn send(request: Request, json: bool) -> u8 needs { std.sys.Env, std.sys.Net, std.sys.Stdio, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, std.sys.IoError } {
+priv fn send(request: Request) -> u8 needs { std.sys.Env, std.sys.Net, std.sys.Stdio, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, std.sys.IoError } {
     let response = ask(request, Paths.from_env()?)
-    let text = if json { "${response.to_json()}\n" } else { response.render() }
-    if !json && response is .Failed(_) { std.sys.Stdio.eprintln(text.trim()) } else { std.sys.Stdio.write_out(text)? }
-    if response.failed() { 1 } else { 0 }
+    print_line(response.to_json())?
+    if response is .Failed(_) { 1 } else { 0 }
 }
 
-priv fn send_step(step: Step, a: Acting) -> u8 needs { std.sys.Env, std.sys.Net, std.sys.Stdio, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, std.sys.IoError } {
-    send(.Act { step: step.clone(), program: .None }, a.json)?
+priv fn send_step(step: Step) -> u8 needs { std.sys.Env, std.sys.Net, std.sys.Stdio, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, std.sys.IoError } {
+    send(.Act { step: step.clone(), program: .None })?
 }
 
 priv fn read_program(file: str) -> str needs { std.sys.Fs } fails { desktop.Error, std.sys.IoError } {
     std.sys.Fs.read_text(if file == "-" { "/dev/stdin" } else { file }) catch { std.sys.IoError { path, kind } => fail std.sys.IoError { path, kind }, std.Malformed { .. } => fail .Invalid("the program isn't UTF-8") }
 }
 
-priv fn report(ran: Ran, json: bool) -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
-    let out = ""
-    if json { out = "${std.json.encode(ran)}\n" } else {
-        for line in ran.logs { out.push("$line\n") }
-        if ran.value is .Some(v) && !(v is .Null) { out.push("${v.as_str() ?? v.encode()}\n") }
-    }
-    std.sys.Stdio.write_out(out)?
-    if ran.error is .Some(why) { if !json { std.sys.Stdio.eprintln("bloodbend: $why") }; return 1 }
-    0
+priv fn report(ran: Ran) -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
+    print_line(std.json.encode(ran))?
+    if ran.error.is_some() { 1 } else { 0 }
 }
 
 priv fn state_folder() -> str needs { std.sys.Env } fails { desktop.Error } {
@@ -116,13 +100,22 @@ priv fn run_daemon() needs { fds.Fds, std.sys.Clock, std.sys.Env, std.sys.Fs, st
     provide { std.Log.Null } { provide { log.File(log.File.Config { path: log_path, max_bytes: 5_000_000, keep: 2, create_parent_dir: true }), std.sys.Env.Snapshot } { serve(paths, sockets, state)? } }
 }
 
+@derive(Copy, std.Json)
+priv struct StartedDaemon { pid: u32 }
+
 priv fn daemon(cmd: DaemonCmd) -> u8 needs { fds.Fds, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Signals, std.sys.Stdio, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, std.sys.IoError } {
     match cmd {
-        .Start { background: true } => std.sys.Stdio.write_out("running in the background (pid ${start_in_background(Paths.from_env()?)?})\n")?
-        .Start { background: false } => run_daemon()?
+        .Start { background: true } => {
+            let pid = start_in_background(Paths.from_env()?)?
+            print_line(std.json.encode(StartedDaemon { pid }))?
+        }
+        .Start { background: false } => run_daemon() catch {
+            std.sys.IoError { path, kind } => { std.sys.Stdio.eprintln("bloodbend: $path: $kind"); return 1 }
+            e => { std.sys.Stdio.eprintln("bloodbend: ${e.message()}"); return 1 }
+        }
         .Stop => {
             stop_daemon(Paths.from_env()?)?
-            std.sys.Stdio.write_out("stopped the daemon\n")?
+            print_done("stopped the daemon")?
         }
     }
     0
@@ -130,44 +123,44 @@ priv fn daemon(cmd: DaemonCmd) -> u8 needs { fds.Fds, std.sys.Clock, std.sys.Env
 
 priv fn window(cmd: WindowCmd) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Stdio, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, std.sys.IoError } {
     match cmd {
-        .List { json } => send(.ListWindows {}, json)?
-        .Read { window, containing, only_controls, json } => send(.ReadWindow { window: window.clone(), containing: containing.clone(), only_controls }, json)?
-        .WaitForText { window, text, timeout_ms, json } => send(.WaitForText { window: window.clone(), text: text.clone(), timeout_ms }, json)?
-        .WaitForTextGone { window, text, timeout_ms, json } => send(.WaitForTextGone { window: window.clone(), text: text.clone(), timeout_ms }, json)?
-        .Screenshot { window, save_to, json } => {
+        .List => send(.ListWindows {})?
+        .Read { window, containing, only_controls } => send(.ReadWindow { window: window.clone(), containing: containing.clone(), only_controls })?
+        .WaitForText { window, r#ref, text, timeout_ms } => send(.WaitForText { window: window.clone(), r#ref: r#ref.clone(), text: text.clone(), timeout_ms })?
+        .WaitForTextGone { window, r#ref, text, timeout_ms } => send(.WaitForTextGone { window: window.clone(), r#ref: r#ref.clone(), text: text.clone(), timeout_ms })?
+        .Screenshot { window, save_to } => {
             let path = save_to.clone().map({ move p => absolute(p)? })
-            send(.ScreenshotWindow { window: window.clone(), save_to: path }, json)?
+            send(.ScreenshotWindow { window: window.clone(), save_to: path })?
         }
-        .Focus { window, acting } => send_step(.FocusWindow { window: window.clone() }, acting)?
-        .Close { window, acting } => send_step(.CloseWindow { window: window.clone() }, acting)?
+        .Focus { window } => send_step(.FocusWindow { window: window.clone() })?
+        .Close { window } => send_step(.CloseWindow { window: window.clone() })?
     }
 }
 
 priv fn control(cmd: ControlCmd) -> u8 needs { std.sys.Env, std.sys.Net, std.sys.Stdio, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, std.sys.IoError } {
     match cmd {
-        .Read { r#ref, json } => send(.ReadControl { r#ref: r#ref.clone() }, json)?
-        .Click { r#ref, acting } => send_step(.ClickControl { r#ref: r#ref.clone() }, acting)?
-        .Fill { r#ref, text, acting } => send_step(.FillControl { r#ref: r#ref.clone(), text: text.clone() }, acting)?
-        .Focus { r#ref, acting } => send_step(.FocusControl { r#ref: r#ref.clone() }, acting)?
+        .Read { r#ref } => send(.ReadControl { r#ref: r#ref.clone() })?
+        .Click { r#ref } => send_step(.ClickControl { r#ref: r#ref.clone() })?
+        .Fill { r#ref, text } => send_step(.FillControl { r#ref: r#ref.clone(), text: text.clone() })?
+        .Focus { r#ref } => send_step(.FocusControl { r#ref: r#ref.clone() })?
     }
 }
 
 priv fn mouse(cmd: MouseCmd) -> u8 needs { std.sys.Env, std.sys.Net, std.sys.Stdio, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, std.sys.IoError } {
     match cmd {
-        .Click { window, x, y, button, count, holding, instant, acting } => send_step(.ClickMouse { window: window.clone(), x, y, button, count, holding: holding.clone() ?? "", instant }, acting)?
-        .Down { window, x, y, button, release_after_ms, instant, acting } => send_step(.HoldButton { window: window.clone(), x, y, button, release_after_ms, instant }, acting)?
-        .Up { window, button, acting } => send_step(.ReleaseButton { window: window.clone(), button }, acting)?
-        .Move { window, x, y, instant, acting } => send_step(.MoveMouse { window: window.clone(), x, y, instant }, acting)?
-        .Scroll { window, x, y, down, right, instant, acting } => send_step(.ScrollMouse { window: window.clone(), x, y, down, right, instant }, acting)?
-        .Drag { window, from, to, instant, acting } => send_step(.DragMouse { window: window.clone(), from: from.point, to: to.point, instant }, acting)?
+        .Click { window, x, y, button, count, holding, instant } => send_step(.ClickMouse { window: window.clone(), x, y, button, count, holding: holding.clone() ?? "", instant })?
+        .Down { window, x, y, button, release_after_ms, instant } => send_step(.HoldButton { window: window.clone(), x, y, button, release_after_ms, instant })?
+        .Up { window, button } => send_step(.ReleaseButton { window: window.clone(), button })?
+        .Move { window, x, y, instant } => send_step(.MoveMouse { window: window.clone(), x, y, instant })?
+        .Scroll { window, x, y, down, right, instant } => send_step(.ScrollMouse { window: window.clone(), x, y, down, right, instant })?
+        .Drag { window, from, to, instant } => send_step(.DragMouse { window: window.clone(), from: from.point, to: to.point, instant })?
     }
 }
 
 priv fn screen(cmd: ScreenCmd) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Stdio, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, std.sys.IoError } {
     match cmd {
-        .Screenshot { compositor, r#region, save_to, json } => {
+        .Screenshot { compositor, r#region, save_to } => {
             let path = save_to.clone().map({ move p => absolute(p)? })
-            send(.Screenshot { compositor: compositor.clone(), save_to: path, r#region: r#region.map { move r => r.rect } }, json)?
+            send(.Screenshot { compositor: compositor.clone(), save_to: path, r#region: r#region.map { move r => r.rect } })?
         }
     }
 }
@@ -176,58 +169,60 @@ priv fn run(cmd: Cmd) -> u8 needs { fds.Fds, std.sys.Clock, std.sys.Env, std.sys
     try {
         match cmd {
             .Daemon(c) => daemon(c)?
-            .Status { json } => send(.Status {}, json)?
+            .Status => send(.Status {})?
             .Compositor(c) => match c {
-                .List { json } => send(.ListCompositors {}, json)?
-                .Start { name, r#type, size, json } => send(.StartCompositor { name: name.clone(), r#type, size }, json)?
-                .Stop { name, json } => send(.StopCompositor { name: name.clone() }, json)?
+                .List => send(.ListCompositors {})?
+                .Start { name, r#type, size } => send(.StartCompositor { name: name.clone(), r#type, size })?
+                .Stop { name } => send(.StopCompositor { name: name.clone() })?
             }
             .Window(c) => window(c)?
             .Control(c) => control(c)?
             .Mouse(c) => mouse(c)?
             .Keyboard(c) => match c {
-                .Type { window, text, instant, acting } => send_step(.TypeText { window: window.clone(), text: text.clone(), instant }, acting)?
-                .Insert { window, text, acting } => send_step(.InsertText { window: window.clone(), text: text.clone() }, acting)?
-                .Press { window, keys, instant, acting } => send_step(.PressKeys { window: window.clone(), keys: keys.clone(), instant }, acting)?
-                .Down { window, keys, release_after_ms, acting } => send_step(.HoldKeys { window: window.clone(), keys: keys.clone(), release_after_ms }, acting)?
-                .Up { window, keys, acting } => send_step(.ReleaseKeys { window: window.clone(), keys: keys.clone() }, acting)?
+                .Type { window, text, instant } => send_step(.TypeText { window: window.clone(), text: text.clone(), instant })?
+                .Insert { window, text } => send_step(.InsertText { window: window.clone(), text: text.clone() })?
+                .Press { window, keys, instant } => send_step(.PressKeys { window: window.clone(), keys: keys.clone(), instant })?
+                .Down { window, keys, release_after_ms } => send_step(.HoldKeys { window: window.clone(), keys: keys.clone(), release_after_ms })?
+                .Up { window, keys } => send_step(.ReleaseKeys { window: window.clone(), keys: keys.clone() })?
             }
             .Screen(c) => screen(c)?
-            .Launch { command, compositor, acting } => send_step(.Launch { compositor: compositor.clone(), command: command.clone(), directory: std.path.resolve(".")? }, acting)?
-            .Execute { code, file, timeout_ms, json } => {
+            .Launch { command, compositor } => send_step(.Launch { compositor: compositor.clone(), command: command.clone(), directory: std.path.resolve(".")? })?
+            .Execute { code, file, timeout_ms } => {
                 let program = match (code, file) {
                     (.Some(c), .None) => c.clone()
                     (.None, .Some(f)) => read_program(f)?
                     _ => fail desktop.Error.Invalid("execute takes either --code or --file")
                 }
-                report(execute(program, timeout_ms, Paths.from_env()?), json)?
+                report(execute(program, timeout_ms, Paths.from_env()?))?
             }
             .Stop => {
                 let paths = Paths.from_env()?
                 paths.create_root()?
                 std.sys.write_text(paths.last_stop(), "${std.sys.Clock.wall().ns}")?
                 std.sys.write_text(paths.stop_file(), "")?
-                std.sys.Stdio.write_out("stopped\n")?
+                print_done("stopped every agent")?
                 0
             }
             .Resume => {
                 let paths = Paths.from_env()?
                 if std.sys.Fs.exists(paths.stop_file())? { std.sys.Fs.remove(paths.stop_file())? }
-                std.sys.Stdio.write_out("agents may act again\n")?
+                print_done("agents may act again")?
                 0
             }
         }
     } catch {
-        std.sys.IoError { path, kind } => { complain("$path: $kind"); 1 }
-        e => { complain(e.message()); 1 }
+        std.sys.IoError { path, kind } => { print_failure("$path: $kind"); 1 }
+        e => { print_failure(e.message()); 1 }
     }
 }
 
 pub fn main() -> u8 {
     provide { std.sys.Host, std.tasks.PoolTasks, fds.Sys, fds.Fds.Live } {
-        try { run(cli.Command.decode<Cmd>(cli.match_env_bytes(command_line())?, cli.ROOT_CMD)?) } catch { u => if u.code != 0 && asked_for_json() {
-            print_failure_json(u.message.trim())
+        try { run(cli.Command.decode<Cmd>(cli.match_env_bytes(command_line())?, cli.ROOT_CMD)?) } catch { u => {
+            if u.kind is .Help { .. } { return cli.report(cli.Usage { message: help_page(u), ..u }) }
+            if u.code == 0 { return cli.report(u) }
+            print_failure(u.message.trim())
             u.code
-        } else { cli.report(cli.Usage { message: if u.kind is .Help { .. } { help_page(u) } else { u.message.clone() }, ..u }) } }
+        } }
     }
 }

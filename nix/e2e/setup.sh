@@ -17,7 +17,13 @@ has() { local name=$1 text=$2 out; shift 2; out=$("$@" 2>&1) || fail "$name" "$o
 no() { local name=$1 text=$2 out; shift 2; if out=$("$@" 2>&1); then fail "$name (it worked)" "$out"; fi; grep -qF -- "$text" <<< "$out" || fail "$name" "$out"; checks=$((checks + 1)); }
 b() { bloodbend "$@"; }
 waits() { for _ in $(seq 100); do "$@" && return; sleep 0.05; done; fail "5 s went by without: $*" ""; }
-closed() { ! b window list | grep "^$1 " > /dev/null; }
+listed() { b window list | grep -F "\"id\":\"$1\"" > /dev/null; }
+closed() { ! listed "$1"; }
+identified() { grep -oE '"(id|window)":"[^"]*"' | head -1 | cut -d'"' -f4; }
+compositor() { b compositor list | grep -F "\"name\":\"$1\""; }
+ended() { compositor "$1" | grep -F '"gone":"' > /dev/null; }
+size_of() { compositor "$1" | grep -oE '"w":[0-9]+,"h":[0-9]+' | tr -dc '0-9,' | tr , x; }
+picture() { echo "$1\",\"w\":${2%x*},\"h\":${2#*x}"; }
 crash() {
   local lock
   kill -9 "$1"
@@ -25,8 +31,8 @@ crash() {
   for lock in /tmp/.X*-lock; do [ "$(tr -dc 0-9 < "$lock")" != "$1" ] || rm -f "$lock"; done
 }
 does() { local out; out=$(bloodbend "$@" 2>&1) || fail "$*" "$out"; }
-ref() { b window read --window "$1" --containing "$2" --only-controls | grep -o 'ref=e[0-9-]*' | head -1 | cut -c5-; }
-opened_on() { local out on=$1; shift; out=$(b launch --compositor "$on" -- "$@" 2>&1) || fail "launch $*" "$out"; grep -o "window $on:[0-9]*" <<< "$out" | cut -d' ' -f2 | grep . || fail "launch $* (no window)" "$out"; }
+ref() { b window read --window "$1" --only-controls | grep -F -- "$2" | grep -oE '"ref":"e[0-9-]+"' | head -1 | cut -d'"' -f4; }
+opened_on() { local out on=$1; shift; out=$(b launch --compositor "$on" -- "$@" 2>&1) || fail "launch $*" "$out"; identified <<< "$out" | grep . || fail "launch $* (no window)" "$out"; }
 opened() { opened_on niri "$@"; }
 
 calc=$(opened gnome-calculator)

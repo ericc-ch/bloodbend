@@ -2,7 +2,7 @@ connected() { [ "$(grep -c " 03 .* $work/run/bloodbend/" /proc/net/unix)" -ge "$
 (waits connected 1; b stop) > /dev/null &
 no "stop ends a wait" "the user pressed stop" b window wait-for-text --window "$calc" --text never
 no "a stopped agent can't act" "the user pressed stop" b window focus --window "$calc"
-has "the status says so" "stopped by the user" b status
+has "the status says so" '"stopped":true' b status
 does resume
 does window focus --window "$calc"
 
@@ -16,7 +16,7 @@ does window close --window "$calc"
 
 held=$(opened zenity --entry --title=Held --text=held)
 does window wait-for-text --window "$held" --text Cancel
-field=$(ref "$held" "text box")
+field=$(ref "$held" '"role":"text box"')
 b window wait-for-text --window "$held" --text never --timeout-ms 30000 > "$work/waiting" 2>&1 &
 declare -A dropped
 dropped[waiting]=$!
@@ -26,7 +26,7 @@ waits test -e "$work/busy"
 b control fill --ref "$field" --text QUEUED > "$work/queued" 2>&1 &
 dropped[queued]=$!
 waits connected 3
-has "the status waits for nothing" "running" timeout 1 bloodbend status
+has "the status waits for nothing" '"pid":' timeout 1 bloodbend status
 does stop
 does resume
 for one in "${!dropped[@]}"; do
@@ -42,7 +42,7 @@ waits connected 2
 kill $ghost
 touch "$work/go"
 wait $turn || fail "the launch ahead of a killed command" "$(cat "$work/turn")"
-does window close --window "$(grep -o 'window niri:[0-9]*' "$work/turn" | cut -d' ' -f2)"
+does window close --window "$(identified < "$work/turn")"
 out=$(b window read --window "$held")
 if grep -qE 'QUEUED|GHOST' <<< "$out"; then fail "a command that was dropped never acts" "$out"; fi
 checks=$((checks + 1))

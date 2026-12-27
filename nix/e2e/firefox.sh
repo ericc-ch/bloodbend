@@ -5,6 +5,6 @@
 mkdir "$work/firefox"
 fox=$(opened firefox --no-remote --profile "$work/firefox" "file://$work/prose.html")
 does window wait-for-text --window "$fox" --text "secret code is QZ-4471 today"
-has "Firefox paragraphs and status lines are read" 'text="Submitted fine"' b window read --window "$fox"
-has "a table cell has a ref" 'table cell "Cell one" [ref=' b window read --window "$fox"
+has "Firefox paragraphs and status lines are read" '"text":"Submitted fine"' b window read --window "$fox"
+has "a table cell has a ref" '"role":"table cell","name":"Cell one","ref":' b window read --window "$fox"
 does window close --window "$fox"

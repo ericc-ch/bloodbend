@@ -13,10 +13,10 @@ const WINDOW_ID: str = "a window id, such as niri:12"
 pub struct WindowId { pub compositor: str, pub number: u64 }
 
 pub fn WindowId.parse(text: str) -> Option<WindowId> {
-    let parts = text.split(":")
-    if parts.len() != 2 || parts[0].is_empty() { return .None }
-    let number = std.num.parse_u64(parts[1]) catch { std.Overflow { .. } | std.Malformed { .. } => return .None }
-    .Some(WindowId { compositor: parts[0].clone(), number })
+    let parts = std.text.split_once(text, ":") ?? return .None
+    if parts.before.is_empty() { return .None }
+    let number = std.num.parse_u64(parts.after) catch { std.Overflow { .. } | std.Malformed { .. } => return .None }
+    .Some(WindowId { compositor: parts.before.clone(), number })
 }
 
 impl std.Show for WindowId {

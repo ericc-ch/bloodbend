@@ -54,17 +54,17 @@ priv fn answer_to(request: Request, desk: Desk, conn: std.os.Fd, caller: Caller)
             }
             let what = "start compositor $name"
             std.Log.info("done", [.Str("action", what)])
-            .Text("started $name$shown")
+            .Done(Done.of("started $name$shown"))
         }
         .StopCompositor { name } => {
             check_not_stopped(desk)?
             desk.compositors.stop(name)?
             let what = "stop compositor $name"
             std.Log.info("done", [.Str("action", what)])
-            .Text("stopped $name")
+            .Done(Done.of("stopped $name"))
         }
-        .StopDaemon {} => .Text("stopped the daemon")
-        .EndProgram { program } => { desk.holds.end_program(program)?; .Text("let go of what it held") }
+        .StopDaemon {} => .Done(Done.of("stopped the daemon"))
+        .EndProgram { program } => { desk.holds.end_program(program)?; .Done(Done.of("let go of what it held")) }
         .Screenshot { compositor, .. } => answer_on(compositor, .Answer(request.clone()), desk, conn, caller)?
         .ReadWindow { window, .. } | .ScreenshotWindow { window, .. } | .WaitForText { window, .. } | .WaitForTextGone { window, .. } => answer_on(window.compositor, .Answer(request.clone()), desk, conn, caller)?
         .ReadControl { r#ref } => answer_on(found(desk.state, r#ref)?.window.compositor, .Answer(request.clone()), desk, conn, caller)?
@@ -121,7 +121,7 @@ priv fn answer_here(place: Place, errand: Errand, desk: Desk, conn: std.os.Fd, c
     provide { guard.Gate.Live(desk.paths.stop_file()), guard.Hands.Guarded } {
         match errand {
             .Answer(request) => respond(place, request, desk, conn, caller)?
-            .Keep(_) => .Text(keep(caller.ticket, desk.holds, desk.paths)?)
+            .Keep(_) => .Done(Done.of(keep(caller.ticket, desk.holds, desk.paths)?))
         }
     }
 }
@@ -146,8 +146,8 @@ priv fn respond(place: Place, request: Request, desk: Desk, conn: std.os.Fd, cal
             desk.lines.wait(line, turn)?
             .WindowScreenshot(screenshot_window(window, save_to, desk.paths)?)
         }
-        .WaitForText { window, text, timeout_ms } => .Text(wait_for_text(window, text, true, timeout_ms)?)
-        .WaitForTextGone { window, text, timeout_ms } => .Text(wait_for_text(window, text, false, timeout_ms)?)
+        .WaitForText { window, r#ref, text, timeout_ms } => .Waited(wait_for_text(window, r#ref, text, true, timeout_ms, desk.state)?)
+        .WaitForTextGone { window, r#ref, text, timeout_ms } => .Waited(wait_for_text(window, r#ref, text, false, timeout_ms, desk.state)?)
         .Act { step, program } => {
             let turn = desk.lines.join(place.name)
             defer desk.lines.leave(place.name, turn)

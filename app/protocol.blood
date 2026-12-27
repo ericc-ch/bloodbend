@@ -20,8 +20,8 @@ pub enum Request {
     ReadControl { r#ref: str }
     Screenshot { compositor: str, save_to: Option<str>, r#region: Option<desktop.Rect> }
     ScreenshotWindow { window: desktop.WindowId, save_to: Option<str> }
-    WaitForText { window: desktop.WindowId, text: str, timeout_ms: u64 = 10000 }
-    WaitForTextGone { window: desktop.WindowId, text: str, timeout_ms: u64 = 10000 }
+    WaitForText { window: desktop.WindowId, r#ref: Option<str>, text: str, timeout_ms: u64 = 10000 }
+    WaitForTextGone { window: desktop.WindowId, r#ref: Option<str>, text: str, timeout_ms: u64 = 10000 }
     Act { step: Step, program: Option<str> }
     EndProgram { program: str }
     StopDaemon {}
@@ -104,21 +104,44 @@ pub struct Control {
 }
 
 @derive(Eq, Show, std.Json)
-pub struct Done {
-    pub text: str
-    pub window: Option<desktop.WindowId>
+pub struct Listed {
+    pub depth: u32
+    pub role: str
+    @std.Json(omit_empty: true) pub name: str
+    @std.Json(omit_empty: true) pub name_cut_from: Option<u64>
+    @std.Json(omit_empty: true) pub r#ref: str
+    @std.Json(omit_empty: true) pub text: str
+    @std.Json(omit_empty: true) pub text_cut_from: Option<u64>
+    @std.Json(omit_empty: true) pub states: Vec<str>
 }
+
+@derive(Eq, Show, std.Json)
+pub struct Reading {
+    pub controls: Vec<Listed>
+    pub incomplete: str
+}
+
+@derive(Copy, Eq, Show, std.Json)
+pub struct Waited { pub waited_ms: u64 }
+
+@derive(Eq, Show, std.Json)
+pub struct Done {
+    @std.Json(omit_empty: true) pub window: Option<desktop.WindowId>
+    pub text: str
+}
+
+pub fn Done.of(text: str) -> Done { Done { window: .None, text: text.clone() } }
 
 @derive(Eq, Show, std.Json)
 pub enum Response {
     Status(Status)
     Compositors(Overview)
     Windows(Vec<desktop.Window>)
-    Read(str)
+    Read(Reading)
     Control(Control)
     Screenshot(Shot)
     WindowScreenshot(Picture)
-    Text(str)
+    Waited(Waited)
     Done(Done)
     Failed(str)
 }

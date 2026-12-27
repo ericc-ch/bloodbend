@@ -45,7 +45,7 @@ pub layer Tree.Live(session: dbus.Address, display: Option<str>): desktop.Tree n
         defer client.close()
         let target = object(at)?
         client.focus(target) catch {
-            atspi.Error.CannotFocus => fail .Refused("this app can't move the keyboard to a control by ref, as GTK 4 apps don't; use `mouse click` on it, or `keyboard press --keys Tab` until `window read` shows it (focused)"),
+            atspi.Error.CannotFocus => fail .Refused("this app can't move the keyboard to a control by ref, as GTK 4 apps don't; use `mouse click` on it, or `keyboard press --keys Tab` until `window read` shows it with the state \"focused\""),
             e => fail failed(e)
         }
     }

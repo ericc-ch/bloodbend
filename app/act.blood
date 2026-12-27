@@ -121,7 +121,7 @@ priv fn perform(step: Step, paths: Paths, state: std.sync.Mutex<State>, holds: H
             "dragged to ${to.x},${to.y}"
         }
     }
-    Done { text, window: opened }
+    Done { window: opened, text }
 }
 
 priv fn check_hold(holds: Holds, window: desktop.WindowId, grip: desktop.Grip, release_after_ms: u64) fails { desktop.Error } {

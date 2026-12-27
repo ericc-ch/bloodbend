@@ -1,5 +1,32 @@
 # bloodbend
 
+[CONTRIBUTING.md](CONTRIBUTING.md) says how to build, test and release. The README is only for users: what bloodbend is and how
+to use it.
+
+## Packages
+
+One Blood workspace:
+
+| Package | Holds |
+|---|---|
+| `app` | the command, the daemon and what they say to each other |
+| `pkg/desktop` | the services that a compositor needs: `Windows`, `Screen`, `Input` and `Lock` |
+| `pkg/guard` | whether an agent may act. The only way to the mouse and keyboard |
+| `pkg/niri` | `Windows` for a niri, the user's or a started one, and starting one; see [its README](pkg/niri/README.md) |
+| `pkg/wland` | `Windows`, `Screen` and `Input` for a wland, and starting one, over the protocol of `wlandr` |
+| `pkg/gestures` | which mouse moves and key presses make a click, a drag or a text |
+| `pkg/wayland` | a Wayland client library for screenshots and virtual input; see [its README](pkg/wayland/README.md) |
+| `pkg/wayland-desktop` | `Screen` and `Input` over standard Wayland protocols, on top of `pkg/wayland`. For niri |
+| `pkg/child` | a program that ends when the daemon does |
+| `pkg/atspi` | a typed AT-SPI client library; see [its README](pkg/atspi/README.md) |
+| `pkg/accessibility` | reading and pressing an app's controls, on top of it |
+| `pkg/session` | `Lock`: whether the screen is locked |
+| `pkg/dbus` | a typed D-Bus client library; see [its README](pkg/dbus/README.md) |
+| `pkg/socket` | reading one line from a socket |
+| `pkg/fds` | descriptor passing, the only package here that calls C |
+
+`examples/` holds the programs that `bloodbend --help` links to, and the e2e tests run them.
+
 ## Checks
 
 While you iterate, run only the fast checks, in `nix develop`:
@@ -39,8 +66,17 @@ goes away once someone else fixes their code, on one line with a GitHub link:
 
 `lint-comments` refuses everything else.
 
+## Output
+
+Every command prints JSON, and a tool in `execute` returns the same JSON as the command. Only `--help` and `--version` are text.
+Fields say what they hold: `waited_ms`, `started_by_bloodbend`.
+
+## Built in
+
+Before you write a helper, look for it in Blood's `std` and in the packages that come with Blood. Don't write what they already
+have.
+
 ## Versions
 
-- bloodbend stays at 0.0.x: raise only the last number, until the owner says to raise the minor one. The owner is its only user, so nothing has to stay compatible.
-- A new Blood version goes into the `blood-src` tag in `flake.nix`, `nix/blood.nix` and `toolchain` in `workspace.blood`.
-- After `package.lock` changes, set `outputHash` in `nix/bloodbend.nix` to `lib.fakeHash` and copy the hash that the next build prints.
+bloodbend stays at 0.0.x: raise only the last number, until the owner says to raise the minor one. The owner is its only user, so
+nothing has to stay compatible.
