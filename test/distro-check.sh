@@ -13,8 +13,8 @@ opened() { local out on=$1; shift; out=$(bloodbend launch --compositor "$on" -- 
 has '{"pid":' daemon start --background
 trap 'bloodbend daemon stop > /dev/null 2>&1 || true' EXIT
 has '"compositors":[]' compositor list
-has '"can_start":[{"type":"wland"' compositor list
-command -v xwayland-satellite > /dev/null || has '"x11_apps":false' compositor list
+has '"canStart":[{"type":"wland"' compositor list
+command -v xwayland-satellite > /dev/null || has '"x11Apps":false' compositor list
 
 for type in "$@"; do
   size=()
@@ -24,12 +24,12 @@ for type in "$@"; do
       install -d -m 1777 /tmp/.X11-unix
       WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=pixman cage -- sleep infinity > "$XDG_RUNTIME_DIR/cage.log" 2>&1 & cage=$!
       trap 'bloodbend daemon stop > /dev/null 2>&1 || true; kill $cage' EXIT
-      for _ in $(seq 100); do bloodbend compositor list | grep -q '"can_start":.*"type":"niri"' && break; sleep 0.1; done
+      for _ in $(seq 100); do bloodbend compositor list | grep -q '"canStart":.*"type":"niri"' && break; sleep 0.1; done
       ;;
   esac
   has "\"type\":\"$type\"" compositor list
   does compositor start --name "$type-one" --type "$type" "${size[@]}"
-  [ "$type" != wland ] || has '"w":1000,"h":700,"started_by_bloodbend":true' compositor list
+  [ "$type" != wland ] || has '"w":1000,"h":700,"startedByBloodbend":true' compositor list
   window=$(opened "$type-one" zenity --entry --title=Ask --text=Name)
   does window wait-for-text --window "$window" --text Cancel
   does keyboard type --window "$window" --text 'né 日本'
