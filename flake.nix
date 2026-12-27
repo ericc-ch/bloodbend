@@ -4,7 +4,7 @@
   inputs = {
     nixpkgs.url = "github:nixos/nixpkgs/23bf3288d87fd6d46b0f2ef6e7050b770839f5d6";
     blood-src = {
-      url = "github:anomalyco/blood/v0.0.23";
+      url = "github:anomalyco/blood/v0.0.25";
       flake = false;
     };
     psychoscript-src = {

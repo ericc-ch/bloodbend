@@ -3,16 +3,16 @@
     "blood-src": {
       "flake": false,
       "locked": {
-        "lastModified": 1798184699,
-        "narHash": "sha256-C40fsI6Ntp9S4sW0sI/bCtBG4T1dXuRvnLr0YodxAQE=",
+        "lastModified": 1798335802,
+        "narHash": "sha256-2u4qny62ikTgKrgdQzO0ZXVj7nXwHL4GJCtEB6c1bFE=",
         "owner": "anomalyco",
         "repo": "blood",
-        "rev": "f3fc22cb0beab5bef698feaf274a7d472deb61af",
+        "rev": "427981f4d5a53da52eaa1f70b75170bd23c2de46",
         "type": "github"
       },
       "original": {
         "owner": "anomalyco",
-        "ref": "v0.0.23",
+        "ref": "v0.0.25",
         "repo": "blood",
         "type": "github"
       }
