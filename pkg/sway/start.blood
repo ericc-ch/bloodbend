@@ -6,7 +6,7 @@ const START_STEP_MS: i64 = 20
 @derive(Eq, Show)
 pub enum Place { NoScreen { w: i32, h: i32 }, Inside { display: str } }
 
-pub struct Setup { pub folder: str, pub runtime: str, pub place: Place }
+pub struct Setup { pub folder: str, pub runtime: str, pub place: Place, pub isolated_bus: Option<str> }
 
 pub fn version() -> Option<str> needs { std.sys.Process } {
     let ask = std.sys.command("sway")
@@ -30,7 +30,9 @@ priv fn host(name: str, setup: Setup, up: |Instance, wayland_desktop.Devices| ->
     let told = "${setup.folder}/$name.display"
     std.sys.write_text(told, "")?
     std.sys.write_text(config, config_for(setup.place, told))?
-    let words: Vec<str> = ["env", "-u", "SWAYSOCK", "-u", "I3SOCK", "-u", "NIRI_SOCKET", "-u", "DISPLAY", "-u", "WAYLAND_DISPLAY", "-u", "XDG_SESSION_DESKTOP", "-u", "DESKTOP_SESSION", "XDG_CURRENT_DESKTOP=sway", "XDG_SESSION_TYPE=wayland"]
+    let words: Vec<str> = ["env", "-u", "SWAYSOCK", "-u", "I3SOCK", "-u", "NIRI_SOCKET", "-u", "DISPLAY", "-u", "WAYLAND_DISPLAY", "-u", "XDG_SESSION_DESKTOP", "-u", "DESKTOP_SESSION"]
+    if setup.isolated_bus is .Some(bus) { for word in ["-u", "AT_SPI_BUS_ADDRESS", "DBUS_SESSION_BUS_ADDRESS=$bus"] { words.push(word.clone()) } }
+    for word in ["XDG_CURRENT_DESKTOP=sway", "XDG_SESSION_TYPE=wayland"] { words.push(word.clone()) }
     match setup.place {
         .NoScreen { .. } => for word in ["WLR_BACKENDS=headless", "WLR_LIBINPUT_NO_DEVICES=1"] { words.push(word.clone()) }
         .Inside { display } => { words.push("WLR_BACKENDS=wayland"); words.push("WAYLAND_DISPLAY=$display") }

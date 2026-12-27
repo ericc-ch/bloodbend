@@ -120,8 +120,8 @@ $ bloodbend compositor start --name pob --type wland --size 1600x1000
 {"text":"started pob"}
 $ bloodbend compositor list
 {"compositors":[
-{"name":"niri","version":"niri 26.04 (Nixpkgs)","w":1920,"h":1080,"startedByBloodbend":false,"waylandDisplay":"/run/user/1000/wayland-1","gone":null},
-{"name":"pob","version":"wland 0.1.0-e72f4c9","w":1600,"h":1000,"startedByBloodbend":true,"waylandDisplay":"/run/user/1000/bloodbend/pob.wayland","gone":null}
+{"name":"niri","version":"niri 26.04 (Nixpkgs)","w":1920,"h":1080,"startedByBloodbend":false,"waylandDisplay":"/run/user/1000/wayland-1","isolatedDbus":null,"gone":null},
+{"name":"pob","version":"wland 0.1.0-e72f4c9","w":1600,"h":1000,"startedByBloodbend":true,"waylandDisplay":"/run/user/1000/bloodbend/pob.wayland","isolatedDbus":null,"gone":null}
 ],"canStart":[{"type":"wland","version":"wland 0.1.0-e72f4c9"},{"type":"sway","version":"sway 1.12"},{"type":"niri","version":"niri 26.04 (Nixpkgs)"}],"x11Apps":true,"cannotControl":["cage"]}
 $ bloodbend launch --compositor pob -- rusty-path-of-building poe2
 {"window":"pob:1","text":"opened window pob:1 (rusty-path-of-building-2)"}
@@ -148,7 +148,9 @@ you or another agent.
   apps have `--disable-gpu` for that.
 - Apps use your files, settings and logins in every compositor.
 - An app that is already open may open its new window where it already runs. `launch` then fails and says so. Give a
-  browser its own `--user-data-dir`.
+  browser its own `--user-data-dir`, and start a compositor with `--isolated-dbus` for other apps.
+- `--isolated-dbus` gives a compositor its own D-Bus. It needs `dbus-daemon`. Apps there can't reach your keyring, so never
+  open your own Chromium profile in one: Chromium deletes the logins that it can't decrypt, for good.
 - `compositor stop` ends a compositor and its apps, and so does `daemon stop`. bloodbend never stops your desktop.
 - Your own niri or sway settings and key bindings don't apply in one that an agent starts.
 

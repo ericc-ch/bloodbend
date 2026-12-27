@@ -1,6 +1,6 @@
 namespace bloodbend
 
-priv struct Plan { name: str, how: How }
+priv struct Plan { name: str, how: How, isolated_bus: Option<str> }
 
 @derive(Eq, Show)
 priv enum How { Wland, Niri { inside: str }, Sway { place: sway.Place } }
@@ -22,17 +22,32 @@ priv fn host_one(all: Compositors, plan: Plan, paths: Paths) needs { fds.Fds, st
 }
 
 priv fn run_one(all: Compositors, plan: Plan, life: desktop.Life, paths: Paths) -> str needs { fds.Fds, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Unix, std.tasks.Tasks } {
+    let bus = plan.isolated_bus ?? return run_compositor(all, plan, life, paths)
+    try {
+        let address = dbus.Address.parse(bus) catch { e => return e.message() }
+        let server = start_bus(plan.name, paths)?
+        defer child.end(move server)
+        if !bus_answers(mut server, plan.name, paths)? { return "$BUS didn't start; see ${bus_log(plan.name, paths)}" }
+        accessibility.enable(address) ?? ()
+        run_compositor(all, plan, life, paths)
+    } catch {
+        std.sys.IoError { path, kind } => "$path: $kind"
+        std.tasks.Cancelled => "it was stopped"
+    }
+}
+
+priv fn run_compositor(all: Compositors, plan: Plan, life: desktop.Life, paths: Paths) -> str needs { fds.Fds, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Unix, std.tasks.Tasks } {
     match plan.how {
         .Wland => {
             let .Some(reach) = all.reach(plan.name) else { return "it was stopped" }
             defer Reach.release(move reach)
             if reach is .Wland(link) { link.run(paths.wland()) } else { "it was stopped" }
         }
-        .Niri { inside } => niri.run(plan.name, niri.Setup { folder: paths.root.clone(), runtime: paths.runtime.clone(), inside: inside.clone() }) { found =>
+        .Niri { inside } => niri.run(plan.name, niri.Setup { folder: paths.root.clone(), runtime: paths.runtime.clone(), inside: inside.clone(), isolated_bus: plan.isolated_bus.clone() }) { found =>
             all.note(plan.name, .Niri { at: found.clone(), devices: wayland_desktop.Devices.new(found.display) })
             life.begin()
         }
-        .Sway { place } => sway.run(plan.name, sway.Setup { folder: paths.root.clone(), runtime: paths.runtime.clone(), place: place.clone() }) { found, devices =>
+        .Sway { place } => sway.run(plan.name, sway.Setup { folder: paths.root.clone(), runtime: paths.runtime.clone(), place: place.clone(), isolated_bus: plan.isolated_bus.clone() }) { found, devices =>
             all.note(plan.name, .Sway { at: found.clone(), devices: devices.share() })
             life.begin()
         }

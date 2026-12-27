@@ -70,6 +70,10 @@
               </busconfig>
             '';
             NIRI_CONFIG = ./nix/desktop.kdl;
+            XDG_DATA_DIRS = pkgs.lib.makeSearchPath "share" [
+              pkgs.at-spi2-core
+              pkgs.gnome-text-editor
+            ];
           };
           excludeShellChecks = [ "SC2329" ];
           text = builtins.readFile ./nix/desktop.sh;
@@ -86,7 +90,9 @@
                 (desktopWith bloodbend)
                 pkgs.chromium
                 pkgs.firefox
+                pkgs.glib
                 pkgs.gnome-calculator
+                pkgs.gnome-text-editor
                 pkgs.mesa-demos
                 pkgs.niri
                 pkgs.sway-unwrapped
@@ -127,7 +133,10 @@
             "stop"
             "daemon"
           ];
-          niri = [ "niri" ];
+          niri = [
+            "niri"
+            "isolated"
+          ];
           sway = [ "sway" ];
         };
       e2e = pkgs.writeShellApplication {

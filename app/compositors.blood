@@ -3,10 +3,10 @@ namespace bloodbend
 const MAX_NAME: u64 = 32
 const MAX_SIDE: i32 = 8192
 
-priv struct Started { name: str, stops_with: Option<str>, life: desktop.Life, reach: Option<Reach> }
+priv struct Started { name: str, stops_with: Option<str>, life: desktop.Life, reach: Option<Reach>, isolated_bus: Option<str> }
 
 priv fn Started.release(move one: Started) needs { std.sys.Net } {
-    let Started { name: _, stops_with: _, life, reach } = one
+    let Started { name: _, stops_with: _, life, reach, isolated_bus: _ } = one
     desktop.Life.release(move life)
     drop_reach(move reach)
 }
@@ -25,7 +25,7 @@ pub struct Compositors {
     priv programs: std.sync.Mutex<Vec<str>>
 }
 
-pub struct Connected { pub started: bool, pub reach: Reach }
+pub struct Connected { pub started: bool, pub reach: Reach, pub isolated_bus: Option<str> }
 
 pub fn Compositors.new() -> Compositors {
     Compositors { started: std.sync.Mutex.new<Vec<Started>>(Vec.new_linear<Started>()), starts: std.sync.Channel.unbounded<Plan>(), found: std.sync.Mutex.new<Vec<Attached>>(Vec.new_linear<Attached>()), programs: std.sync.Mutex.new<Vec<str>>([]) }
@@ -69,6 +69,13 @@ fn Compositors.reach(all: Compositors, name: str) -> Option<Reach> {
     }
 }
 
+pub fn Compositors.isolated_bus(all: Compositors, name: str) -> Option<str> {
+    all.started.with { mut started =>
+        let i = started.find_index({ one => one.name == name }) ?? return Option<str>.None
+        started[i].isolated_bus.clone()
+    }
+}
+
 fn Compositors.note(all: Compositors, name: str, move reach: Reach) needs { std.sys.Net } {
     let left = all.started.with { mut started =>
         let i = started.find_index({ one => one.name == name }) ?? return Option<Reach>.Some(move reach)
@@ -83,10 +90,10 @@ pub fn Compositors.connected(all: Compositors, name: str, runtime: str) -> Conne
         let i = known.find_index({ one => one.name == name }) ?? return Option<Reach>.None
         Option<Reach>.Some(known[i].reach.share())
     }
-    if move found is .Some(reach) { return Connected { started: false, reach } }
+    if move found is .Some(reach) { return Connected { started: false, reach, isolated_bus: .None } }
     all.check_running(name)?
     let .Some(reach) = all.reach(name) else { fail desktop.Error.Unavailable("compositor $name was stopped") }
-    Connected { started: true, reach }
+    Connected { started: true, reach, isolated_bus: all.isolated_bus(name) }
 }
 
 pub fn Compositors.check_running(all: Compositors, name: str) fails { desktop.Error } {
@@ -138,24 +145,24 @@ priv fn check_new(all: Compositors, name: str) fails { desktop.Error } {
     if all.started.with({ mut started => started.any({ one => one.name == name }) }) { fail .Invalid("there already is a compositor $name") }
 }
 
-pub fn Compositors.start_wland(all: Compositors, name: str, size: Option<Size>, inside: Option<str>, stops_with: Option<str>) needs { std.sys.Net } fails { desktop.Error } {
+pub fn Compositors.start_wland(all: Compositors, name: str, size: Option<Size>, inside: Option<str>, stops_with: Option<str>, isolated_bus: Option<str>) needs { std.sys.Net } fails { desktop.Error } {
     check_new(all, name)?
     if inside.is_some() { fail .Invalid("a wland is never a window, so leave `in` out") }
     let screen = checked(size ?? fail .Invalid("a wland needs the size of its screen, such as 1600x1000"))?
     let life = desktop.Life.new()
     let link = wland.Link.new(name, life, screen.w, screen.h)
-    all.start(move life, .Some(.Wland(move link)), stops_with, Plan { name: name.clone(), how: .Wland })?
+    all.start(move life, .Some(.Wland(move link)), stops_with, Plan { name: name.clone(), how: .Wland, isolated_bus: isolated_bus.clone() })?
 }
 
-pub fn Compositors.start_niri(all: Compositors, name: str, size: Option<Size>, inside: Option<str>, stops_with: Option<str>, paths: Paths) needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Unix } fails { desktop.Error, std.sys.IoError } {
+pub fn Compositors.start_niri(all: Compositors, name: str, size: Option<Size>, inside: Option<str>, stops_with: Option<str>, isolated_bus: Option<str>, paths: Paths) needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Unix } fails { desktop.Error, std.sys.IoError } {
     check_new(all, name)?
     if size.is_some() { fail desktop.Error.Invalid("a niri is a window in another compositor and has that window's size, so leave the size out") }
     if !is_installed(NIRI) { fail desktop.Error.Unavailable("niri isn't installed") }
     let host = inside ?? fail desktop.Error.Invalid("a niri is a window in another compositor, so it needs `in`: the name of that compositor in `bloodbend compositor list`")
-    all.start(desktop.Life.new(), .None, stops_with, Plan { name: name.clone(), how: .Niri { inside: all.display_of(host, paths)? } })?
+    all.start(desktop.Life.new(), .None, stops_with, Plan { name: name.clone(), how: .Niri { inside: all.display_of(host, paths)? }, isolated_bus: isolated_bus.clone() })?
 }
 
-pub fn Compositors.start_sway(all: Compositors, name: str, size: Option<Size>, inside: Option<str>, stops_with: Option<str>, paths: Paths) needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Unix } fails { desktop.Error, std.sys.IoError } {
+pub fn Compositors.start_sway(all: Compositors, name: str, size: Option<Size>, inside: Option<str>, stops_with: Option<str>, isolated_bus: Option<str>, paths: Paths) needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Unix } fails { desktop.Error, std.sys.IoError } {
     check_new(all, name)?
     if !is_installed(SWAY) { fail desktop.Error.Unavailable("sway isn't installed") }
     let place: sway.Place = match (size, inside) {
@@ -163,7 +170,7 @@ pub fn Compositors.start_sway(all: Compositors, name: str, size: Option<Size>, i
         (.None, .Some(host)) => .Inside { display: all.display_of(host, paths)? }
         _ => fail desktop.Error.Invalid("a sway needs either the size of its screen, such as 1600x1000, or `in` to open as a window: the name of a compositor in `bloodbend compositor list`")
     }
-    all.start(desktop.Life.new(), .None, stops_with, Plan { name: name.clone(), how: .Sway { place } })?
+    all.start(desktop.Life.new(), .None, stops_with, Plan { name: name.clone(), how: .Sway { place }, isolated_bus: isolated_bus.clone() })?
 }
 
 priv fn checked(screen: Size) -> Size fails { desktop.Error } {
@@ -171,16 +178,16 @@ priv fn checked(screen: Size) -> Size fails { desktop.Error } {
     screen
 }
 
-priv fn Compositors.display_of(all: Compositors, name: str, paths: Paths) -> str needs { std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Unix } fails { desktop.Error, std.sys.IoError } {
+pub fn Compositors.display_of(all: Compositors, name: str, paths: Paths) -> str needs { std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Unix } fails { desktop.Error, std.sys.IoError } {
     if uncontrolled_display(name, paths.runtime)? is .Some(display) { return display.clone() }
-    let Connected { started: _, reach } = all.connected(name, paths.runtime)?
+    let Connected { started: _, reach, isolated_bus: _ } = all.connected(name, paths.runtime)?
     defer Reach.release(move reach)
     reach.display(paths)
 }
 
 priv fn Compositors.start(all: Compositors, move life: desktop.Life, move reach: Option<Reach>, stops_with: Option<str>, plan: Plan) needs { std.sys.Net } fails { desktop.Error } {
     defer desktop.Life.release(move life)
-    let one = Started { name: plan.name.clone(), stops_with: stops_with.clone(), life: life.share(), reach: move reach }
+    let one = Started { name: plan.name.clone(), stops_with: stops_with.clone(), life: life.share(), reach: move reach, isolated_bus: plan.isolated_bus.clone() }
     let refused = all.started.with { mut started =>
         if all.is_over(stops_with) { return Option<Started>.Some(move one) }
         started.push_linear(move one)

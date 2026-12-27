@@ -30,11 +30,11 @@ pub enum Cmd {
       type Control = { depth: number, role: string, name?: string, nameCutFrom?: number, ref?: string,
         text?: string, textCutFrom?: number, states?: string[] }   // a field that would be empty is left out
       type Done = { text: string }
-      type Compositor = { name: string, version: string, w: number, h: number, startedByBloodbend: boolean, waylandDisplay: string, gone: string | null }
+      type Compositor = { name: string, version: string, w: number, h: number, startedByBloodbend: boolean, waylandDisplay: string, isolatedDbus: string | null, gone: string | null }
       type Startable = { type: "wland" | "sway" | "niri", version: string }
 
       tools.compositor.list(): Promise<{ compositors: Compositor[], canStart: Startable[], x11Apps: boolean, cannotControl: string[] }>
-      tools.compositor.start({ name: string, type: "wland" | "sway" | "niri", size?: { w: number, h: number }, in?: string, stopWithProgram?: boolean }): Promise<Done>
+      tools.compositor.start({ name: string, type: "wland" | "sway" | "niri", size?: { w: number, h: number }, in?: string, isolatedDbus?: boolean, stopWithProgram?: boolean }): Promise<Done>
         // wland needs size, niri needs in, and sway needs exactly one of them
         // stopWithProgram: true stops the compositor and its apps when this program ends, fails, runs out of time or
         // is killed. By default, they keep running after the program
@@ -104,7 +104,8 @@ pub enum Cmd {
     - the program can't run, or exits with an error before it opens a window
     - no window opens within 10 seconds
     - the app was already running and didn't open a new window here. Browsers and many GNOME apps do that: they
-      use an old window, or open the new one in the compositor where they already run.
+      use an old window, or open the new one in the compositor where they already run. Give a browser a new
+      profile with --user-data-dir. For other apps, use a compositor started with --isolated-dbus.
     The error says which windows are new in this compositor and which window has the focus.
     X11 windows can't be matched to a program: if exactly one new X11 window opens, it counts as the program's.
 
@@ -173,12 +174,13 @@ pub enum CompositorCmd {
 
     Prints, for example:
       {"compositors":[
-      {"name":"niri","version":"niri 26.04","w":1920,"h":1080,"startedByBloodbend":false,"waylandDisplay":"/run/user/1000/wayland-1","gone":null},
-      {"name":"work","version":"wland 0.1.0","w":1600,"h":1000,"startedByBloodbend":true,"waylandDisplay":"/run/user/1000/bloodbend/work.wayland","gone":null}
+      {"name":"niri","version":"niri 26.04","w":1920,"h":1080,"startedByBloodbend":false,"waylandDisplay":"/run/user/1000/wayland-1","isolatedDbus":null,"gone":null},
+      {"name":"work","version":"wland 0.1.0","w":1600,"h":1000,"startedByBloodbend":true,"waylandDisplay":"/run/user/1000/bloodbend/work.wayland","isolatedDbus":null,"gone":null}
       ],"canStart":[{"type":"wland","version":"wland 0.1.0"}],"x11Apps":true,"cannotControl":["cage"]}
 
     startedByBloodbend: true if you or another agent started it with `compositor start`. false if the compositor
       was already running, such as the user's desktop. bloodbend never stops those.
+    isolatedDbus: the address of its own D-Bus, if it was started with --isolated-dbus. null otherwise.
     gone: why a compositor that bloodbend started has ended by itself, or null while it runs. It stays in the list
       until you run `compositor stop`.
     canStart: the types that `compositor start --type` can start here now.
@@ -189,6 +191,7 @@ pub enum CompositorCmd {
     niri-wayland-2.
     To run another Wayland program in a compositor, set WAYLAND_DISPLAY to its waylandDisplay:
       WAYLAND_DISPLAY=/run/user/1000/bloodbend/work.wayland wl-paste
+    If isolatedDbus isn't null, also set DBUS_SESSION_BUS_ADDRESS to it.
     """)
     List
     @cli.Command(help: """
@@ -212,6 +215,13 @@ pub enum CompositorCmd {
 
     The user's own sway or niri settings and key bindings don't apply in one that you start.
 
+    By default, apps in the new compositor use the user's D-Bus, through which apps find each other. --isolated-dbus
+    gives the compositor its own. Use it if an app opens its window in another compositor because it already runs
+    there, as many GNOME apps do.
+    With --isolated-dbus, apps can't reach the user's keyring, which holds the keys of saved logins. Never open the
+    user's own profile of Chromium, Chrome or an Electron app there: Chromium then deletes its logins for good. Give
+    it a new profile with --user-data-dir. Browsers need that anyway to run twice.
+
     Prefer wland. Use sway if an app needs the GPU, or if you need to see several windows at once. Use a window when
     the user wants to watch.
 
@@ -227,12 +237,14 @@ pub enum CompositorCmd {
 
       bloodbend compositor start --name fast --type sway --size 1600x1000
       bloodbend compositor start --name shown --type sway --in niri
+      bloodbend compositor start --name apart --type wland --size 1600x1000 --isolated-dbus
     """)
     Start {
         @cli.Command(help: "A name for the new compositor. Its window ids start with it. Lowercase letters, digits and -", value_name: "NAME") name: str
         @cli.Command(help: "Which compositor to start. `bloodbend compositor list` shows which types work here") r#type: CompositorType
         @cli.Command(help: "The width and height of the screen in pixels. Required for wland, not allowed for niri. A sway needs either this or --in", value_name: "WxH") size: Option<Size>
         @cli.Command(help: "Open as a window in this compositor: a name from `bloodbend compositor list`, also one under cannotControl. Required for niri, not allowed for wland", value_name: "NAME") r#in: Option<str>
+        @cli.Command(help: "Give the compositor a D-Bus of its own, instead of the user's. Needs dbus-daemon to be installed") isolated_dbus: bool
     }
     @cli.Command(help: """
     Stop a compositor that bloodbend started

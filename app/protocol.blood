@@ -13,7 +13,7 @@ pub struct Size { pub w: i32, pub h: i32 }
 pub enum Request {
     Status {}
     ListCompositors {}
-    StartCompositor { name: str, r#type: CompositorType, size: Option<Size>, r#in: Option<str>, stop_with_program: bool = false, program: Option<str> }
+    StartCompositor { name: str, r#type: CompositorType, size: Option<Size>, r#in: Option<str>, isolated_dbus: bool = false, stop_with_program: bool = false, program: Option<str> }
     StopCompositor { name: str }
     ListWindows {}
     ReadWindow { window: desktop.WindowId, containing: Option<str>, only_controls: bool = false }
@@ -58,6 +58,7 @@ pub struct Compositor {
     pub h: i32
     pub started_by_bloodbend: bool
     pub wayland_display: str
+    pub isolated_dbus: Option<str>
     pub gone: Option<str>
 }
 

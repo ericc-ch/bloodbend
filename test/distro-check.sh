@@ -46,4 +46,10 @@ for type in "$@"; do
   does compositor stop --name "$type-one"
 done
 
+does compositor start --name apart --type wland --size 1000x700 --isolated-dbus
+window=$(opened apart zenity --entry --title=Ask --text=Name)
+does window wait-for-text --window "$window" --text Cancel
+has '"cannotRead":[]' status
+does compositor stop --name apart
+
 echo "ok: $checks checks"
