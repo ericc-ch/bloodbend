@@ -1,14 +1,10 @@
 Package {
     name: "niri"
-    caps: [.Clock, .Env, .Fs, .Net, .Process, .Scheduler]
+    caps: [.Clock, .Fs, .Net, .Process, .Scheduler]
     deps: [
         Dep { name: "child", caps: [.Process] }
-        Dep { name: "dbus", caps: [.Clock, .Env, .Net] }
         Dep { name: "desktop", caps: [] }
-        Dep { name: "fds", caps: [.Fs, .Net], allow_ffi: true }
         Dep { name: "image", source: .Blood, caps: [] }
-        Dep { name: "session", caps: [.Clock, .Env, .Net] }
         Dep { name: "socket", caps: [.Net] }
-        Dep { name: "wayland_desktop", caps: [.Clock, .Env, .Fs, .Net, .Scheduler], allow_ffi: true }
     ]
 }

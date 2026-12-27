@@ -34,10 +34,10 @@ priv enum Progress {
 
 priv struct Launched { window: desktop.Window, had_focus: Option<desktop.WindowId> }
 
-priv fn launch(command: Vec<str>, directory: str, background: bool, paths: Paths) -> Launched needs { desktop.Compositor, guard.Hands, std.Log, std.sys.Clock, std.sys.Fs, std.tasks.Tasks } fails { desktop.Error } {
+priv fn launch(command: Vec<str>, directory: str, background: bool, paths: Paths) -> Launched needs { desktop.Windows, guard.Hands, std.Log, std.sys.Clock, std.sys.Fs, std.tasks.Tasks } fails { desktop.Error } {
     if command.is_empty() { fail .Invalid("launch needs a command") }
     let program = command[0].clone()
-    let open = desktop.Compositor.windows()?
+    let open = desktop.Windows.list()?
     let before = open.map { w => w.id.clone() }
     let note = "${paths.root}/launch-${std.sys.Clock.now()}"
     std.sys.write_text(note, "") catch { std.sys.IoError { kind, .. } => fail .Unavailable("$note: $kind") }
@@ -53,7 +53,7 @@ priv fn launch(command: Vec<str>, directory: str, background: bool, paths: Paths
     let shell: Option<i64> = .None
     let deadline = now_ms() + LAUNCH_MS
     while now_ms() < deadline {
-        let all = desktop.Compositor.windows()?
+        let all = desktop.Windows.list()?
         let new = all.filter { w => !before.contains(w.id) }
         if !new.any({ w => w.focused }) { had_focus = focused_in(all) }
         match progress_in(note) {
@@ -80,14 +80,14 @@ priv fn launch(command: Vec<str>, directory: str, background: bool, paths: Paths
         pause(LAUNCH_STEP_MS)?
     }
     if !failed && others.len() == 1 && is_untraceable(others[0]) { return Launched { window: others[0].clone(), had_focus } }
-    if others.is_empty() { fail .Refused("started $program$exited, but no window opened here in 10 seconds; if it was already running, it may have used an old window, also one of another compositor. ${focus_now(desktop.Compositor.windows()?)}") }
+    if others.is_empty() { fail .Refused("started $program$exited, but no window opened here in 10 seconds; if it was already running, it may have used an old window, also one of another compositor. ${focus_now(desktop.Windows.list()?)}") }
     let list = std.text.join(others.map { w => described(w) }, ", ")
-    fail .Refused("started $program$exited, but can't tell which window it opened, probably because the app was already running. New windows: $list. ${focus_now(desktop.Compositor.windows()?)}")
+    fail .Refused("started $program$exited, but can't tell which window it opened, probably because the app was already running. New windows: $list. ${focus_now(desktop.Windows.list()?)}")
 }
 
 priv fn is_untraceable(window: desktop.Window) -> bool needs { std.sys.Fs } { if window.pid is .Some(pid) { accessibility.is_x11(pid) } else { true } }
 
-priv fn from_launch(window: desktop.Window) -> bool needs { desktop.Compositor } fails { desktop.Error } { desktop.Compositor.is_from_launch(window.id) catch { desktop.Error.Refused(_) => false, e => fail e } }
+priv fn from_launch(window: desktop.Window) -> bool needs { desktop.Windows } fails { desktop.Error } { desktop.Windows.is_from_launch(window.id) catch { desktop.Error.Refused(_) => false, e => fail e } }
 
 priv fn bring_forward(window: desktop.Window) -> str needs { guard.Hands } {
     if window.focused { return "" }

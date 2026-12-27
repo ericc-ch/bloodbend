@@ -150,17 +150,17 @@ One Blood workspace. `nix develop` puts Psychoscript in `vendor/`, because Blood
 | Package | Holds |
 |---|---|
 | `app` | the command, the daemon and what they say to each other |
-| `pkg/desktop` | the `Compositor` service: what a command can ask of any compositor |
+| `pkg/desktop` | the services that a compositor needs: `Windows`, `Screen`, `Input` and `Lock` |
 | `pkg/guard` | whether an agent may act. The only way to the mouse and keyboard |
-| `pkg/niri` | `niri.Compositor`: that service for a niri, the user's or a started one, and starting one; see [its README](pkg/niri/README.md) |
-| `pkg/wland` | `wland.Compositor`: that service for a wland, and starting one, over the protocol of `wlandr` |
+| `pkg/niri` | `Windows` for a niri, the user's or a started one, and starting one; see [its README](pkg/niri/README.md) |
+| `pkg/wland` | `Windows`, `Screen` and `Input` for a wland, and starting one, over the protocol of `wlandr` |
 | `pkg/gestures` | which mouse moves and key presses make a click, a drag or a text |
 | `pkg/wayland` | a Wayland client library for screenshots and virtual input; see [its README](pkg/wayland/README.md) |
-| `pkg/wayland-desktop` | screenshots, mouse and keyboard over standard Wayland protocols, on top of `pkg/wayland`. niri uses it |
+| `pkg/wayland-desktop` | `Screen` and `Input` over standard Wayland protocols, on top of `pkg/wayland`. For niri |
 | `pkg/child` | a program that ends when the daemon does |
 | `pkg/atspi` | a typed AT-SPI client library; see [its README](pkg/atspi/README.md) |
 | `pkg/accessibility` | reading and pressing an app's controls, on top of it |
-| `pkg/session` | the screen lock and notifications |
+| `pkg/session` | `Lock`, and notifications |
 | `pkg/dbus` | a typed D-Bus client library; see [its README](pkg/dbus/README.md) |
 | `pkg/socket` | reading one line from a socket |
 | `pkg/fds` | descriptor passing, the only package here that calls C |

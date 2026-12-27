@@ -76,14 +76,12 @@ pub fn screen(at: Instance) -> desktop.Output needs { std.sys.Net, std.sys.Unix,
     desktop.Output { name: output.name, x: logical.x, y: logical.y, w: logical.width, h: logical.height, scale: logical.scale }
 }
 
-pub layer Compositor(at: Instance, origin: Origin, system_bus: dbus.Address, picture_file: str): desktop.Compositor needs { fds.Fds, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Unix, std.tasks.Tasks } {
+pub layer Windows.Niri(at: Instance, origin: Origin, picture_file: str): desktop.Windows needs { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Unix, std.tasks.Tasks } {
     fn version() -> str fails { desktop.Error } {
         let r: VersionReply = query(at.socket, "\"Version\"")?
         "niri ${r.version}"
     }
-    fn locked() -> bool fails { desktop.Error } { origin == .TheUsers && session.locked(system_bus)? }
-    fn apps_display() -> Option<str> { .None }
-    fn windows() -> Vec<desktop.Window> fails { desktop.Error } {
+    fn list() -> Vec<desktop.Window> fails { desktop.Error } {
         let r: WindowsReply = query(at.socket, "\"Windows\"")?
         let on_screen: Vec<u64> = []
         let all: WorkspacesReply = query(at.socket, "\"Workspaces\"")?
@@ -109,15 +107,9 @@ pub layer Compositor(at: Instance, origin: Origin, system_bus: dbus.Address, pic
         if x0 > x1 { fail .Refused("every output is off") }
         desktop.Rect { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }
     }
-    fn focus_window(id: desktop.WindowId) fails { desktop.Error } { act(at, .FocusWindow { id: id.number })? }
+    fn focus(id: desktop.WindowId) fails { desktop.Error } { act(at, .FocusWindow { id: id.number })? }
     fn focus_slides() -> bool { origin == .TheUsers }
-    fn capture(output: str) -> image.Image fails { desktop.Error } {
-        wayland_desktop.capture(at.display, output) catch {
-            desktop.Error.Unavailable(why) if origin == .Started => fail .Unavailable("$why; ${at.name} is a window on the user's desktop, and draws slowly while it's out of sight"),
-            e => fail e
-        }
-    }
-    fn window_picture(id: desktop.WindowId) -> image.Image fails { desktop.Error } {
+    fn picture(id: desktop.WindowId) -> image.Image fails { desktop.Error } {
         let r: WindowsReply = query(at.socket, "\"Windows\"")?
         if r.windows.any({ w => w.id == id.number && !w.is_focused }) { std.sys.Clock.sleep(std.time.millis(UNFOCUSED_REDRAW_MS)) }
         try { std.sys.Fs.write(picture_file, [])? } catch { std.sys.IoError { kind, .. } => fail .Unavailable("$picture_file: $kind") }
@@ -130,20 +122,13 @@ pub layer Compositor(at: Instance, origin: Origin, system_bus: dbus.Address, pic
         }
         fail .Unavailable("niri didn't take a picture of window $id in time")
     }
-    fn hide_window(id: desktop.WindowId) fails { desktop.Error } {
+    fn hide(id: desktop.WindowId) fails { desktop.Error } {
         let empty = last_workspace(at, id)?
         act(at, .MoveWindowToWorkspace { window_id: id.number, reference: WorkspaceRef { id: empty }, focus: false })?
     }
-    fn close_window(id: desktop.WindowId) fails { desktop.Error } { act(at, .CloseWindow { id: id.number })? }
+    fn close(id: desktop.WindowId) fails { desktop.Error } { act(at, .CloseWindow { id: id.number })? }
     fn launch(command: Vec<str>) fails { desktop.Error } { act(at, .Spawn { command: command.clone() })? }
     fn is_from_launch(_id: desktop.WindowId) -> bool { false }
-    fn click(desk: desktop.Rect, to: desktop.Point, button: desktop.Button, count: u32, holding: str, pace: desktop.Pace) fails { desktop.Error } { wayland_desktop.click(at.display, desk, to, button, count, holding, pace)? }
-    fn hover(desk: desktop.Rect, to: desktop.Point, pace: desktop.Pace) fails { desktop.Error } { wayland_desktop.hover(at.display, desk, to, pace)? }
-    fn drag(desk: desktop.Rect, from_at: desktop.Point, to_at: desktop.Point, pace: desktop.Pace) fails { desktop.Error } { wayland_desktop.drag(at.display, desk, from_at, to_at, pace)? }
-    fn scroll(desk: desktop.Rect, to: desktop.Point, down: i32, right: i32, pace: desktop.Pace) fails { desktop.Error } { wayland_desktop.scroll(at.display, desk, to, down, right, pace)? }
-    fn type_text(text: str, instant: bool) fails { desktop.Error } { wayland_desktop.type_text(at.display, text, instant)? }
-    fn commit_text(text: str) -> bool fails { desktop.Error } { wayland_desktop.commit_text(at.display, text)? }
-    fn press(keys: str, instant: bool) fails { desktop.Error } { wayland_desktop.press(at.display, keys, instant)? }
 }
 
 const PNG_END: str = "IEND"

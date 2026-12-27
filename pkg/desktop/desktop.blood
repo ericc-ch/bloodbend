@@ -73,8 +73,26 @@ pub fn Error.message(e: Error) -> str {
     }
 }
 
-pub fn find_window(id: WindowId) -> Window needs { Compositor } fails { Error } {
-    Compositor.windows()?.find({ w => w.id == id }) ?? fail .Refused("there is no window $id")
+pub service Windows {
+    fn version() -> str fails { Error };
+    fn list() -> Vec<Window> fails { Error };
+    fn focused_output() -> Output fails { Error };
+    fn bounds() -> Rect fails { Error };
+    fn focus(id: WindowId) fails { Error };
+    fn focus_slides() -> bool;
+    fn picture(id: WindowId) -> image.Image fails { Error };
+    fn hide(id: WindowId) fails { Error };
+    fn close(id: WindowId) fails { Error };
+    fn launch(command: Vec<str>) fails { Error };
+    fn is_from_launch(id: WindowId) -> bool fails { Error };
+}
+
+pub fn find_window(id: WindowId) -> Window needs { Windows } fails { Error } {
+    Windows.list()?.find({ w => w.id == id }) ?? fail .Refused("there is no window $id")
+}
+
+pub service Screen {
+    fn capture(output: str) -> image.Image fails { Error };
 }
 
 @derive(Copy, Eq, Show, std.Json)
@@ -92,21 +110,7 @@ pub enum Pace {
     HumanLike { mouse_at: Option<Point> }
 }
 
-pub service Compositor {
-    fn version() -> str fails { Error };
-    fn locked() -> bool fails { Error };
-    fn windows() -> Vec<Window> fails { Error };
-    fn apps_display() -> Option<str>;
-    fn focused_output() -> Output fails { Error };
-    fn bounds() -> Rect fails { Error };
-    fn capture(output: str) -> image.Image fails { Error };
-    fn window_picture(id: WindowId) -> image.Image fails { Error };
-    fn focus_window(id: WindowId) fails { Error };
-    fn focus_slides() -> bool;
-    fn hide_window(id: WindowId) fails { Error };
-    fn close_window(id: WindowId) fails { Error };
-    fn launch(command: Vec<str>) fails { Error };
-    fn is_from_launch(id: WindowId) -> bool fails { Error };
+pub service Input {
     fn click(desk: Rect, at: Point, button: Button, count: u32, holding: str, pace: Pace) fails { Error };
     fn hover(desk: Rect, at: Point, pace: Pace) fails { Error };
     fn drag(desk: Rect, from_at: Point, to_at: Point, pace: Pace) fails { Error };
@@ -115,6 +119,8 @@ pub service Compositor {
     fn commit_text(text: str) -> bool fails { Error };
     fn press(keys: str, instant: bool) fails { Error };
 }
+
+pub service Lock { fn locked() -> bool fails { Error }; }
 
 pub service Notices { fn notify(title: str, body: str) fails { Error }; }
 
