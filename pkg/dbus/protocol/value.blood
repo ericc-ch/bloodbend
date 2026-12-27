@@ -153,11 +153,6 @@ pub fn Value.as_signature(value: Value) -> Signature fails { WrongType } {
     signature.clone()
 }
 
-pub fn Value.as_unix_fd(value: Value) -> u32 fails { WrongType } {
-    let .UnixFd(index) = value else { fail mismatch(.UnixFd, value) }
-    index
-}
-
 pub fn Value.as_bytes(value: Value) -> Vec<u8> fails { WrongType } {
     let .Bytes(bytes) = value else { fail mismatch(.Array(.Byte), value) }
     bytes.clone()

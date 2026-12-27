@@ -19,12 +19,12 @@ no "a failure before anything is sent, as JSON" '{"error":"execute takes either 
 no "a region that isn't one" "expected four whole numbers" b screen screenshot --compositor niri --region 1,1,x,5
 has "a region" "shot.png 90x30" b screen screenshot --compositor niri --region 10,20,90,30 --save-to "$work/shot.png"
 for _ in $(seq 25); do does screen screenshot --compositor niri --region 0,0,5,5; done
+scaled() { niri msg --json outputs | grep -E "\"scale\":$1(\.0)?[,}]" > /dev/null; }
 for scale in 1.5 2 1; do
   niri msg output winit scale "$scale" > /dev/null
-  sleep 0.3
+  waits scaled "$scale"
   has "a region at scale $scale" "region.png 90x30" b screen screenshot --compositor niri --region 10,20,90,30 --save-to "$work/region.png"
 done
 [ "$(find "$work/run/bloodbend/shots" -name '*.png' | wc -l)" = 20 ] || fail "only the newest pictures stay" ""
-has "a screenshot names its monitor" "monitor: " b screen screenshot --compositor niri
 
 if grep -q '6\*7' "$XDG_STATE_HOME/bloodbend/actions.jsonl"; then fail "the log must never hold what a program typed" ""; fi

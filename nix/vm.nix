@@ -109,7 +109,6 @@ testers.runNixOSTest {
         refused(f"bloodbend window focus --window {ask}", "the screen is locked")
         machine.send_chars("secret\n")
         machine.wait_until_succeeds("loginctl show-session $(loginctl show-user alice -P Display) -P LockedHint | grep no")
-        machine.sleep(2)
         alice(f"bloodbend keyboard type --window {ask} --text c")
         out = alice(f"bloodbend window read --window {ask}")
         assert 'text="c"' in out, out

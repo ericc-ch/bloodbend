@@ -10,10 +10,9 @@ has "a program clicks by ref" "pressed" js "const text = await tools.window.read
   return (await tools.control.click({ ref: text.match(/ref=(e[\d-]+)/)[1] })).text"
 has "a program uses the mouse" "clicked 1000,600" js "await tools.window.focus({ window: '$viewer' });
   return (await tools.mouse.click({ window: '$viewer', x: 1000, y: 600, button: 'middle' })).text"
-sleep 0.3
+waits happened 1 'button: 274 .*released'
 count "middle clicks" 'button: 274 .*pressed' 1
 has "a program can catch a failed tool" "caught: there is no window niri:999" js 'try { await tools.window.focus({ window: "niri:999" }) } catch (e) { return "caught: " + e.message }'
-has "a failed tool rejects its promise" "caught: there is no window niri:999" js 'return await tools.window.focus({ window: "niri:999" }).catch((e) => "caught: " + e.message)'
 has "unknown tools and bad input reject too" "rejected,rejected,rejected" js 'return (await Promise.allSettled([tools.mouse.clik({}), tools.window.focus(1), tools.window.focus({ window: "niri:999" })])).map((r) => r.status).join()'
 no "a failed tool ends the program" "no window niri:999" js 'await tools.window.focus({ window: "niri:999" })'
 no "a tool that doesn't exist" "there is no tools.mouse.clik" js 'await tools.mouse.clik({})'

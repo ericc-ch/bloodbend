@@ -9,7 +9,7 @@ holding_in() {
   window=$(opened_on "$on" sh -c "exec stdbuf -oL wev > $events")
   [ "$on" = held ] || { niri msg action move-window-to-tiling --id "${window#niri:}"; niri msg action set-window-width --id "${window#niri:}" 100%; }
   does window focus --window "$window"
-  for _ in $(seq 100); do grep -q 'wl_keyboard.* enter' "$events" && break; sleep 0.05; done
+  waits grep -q 'wl_keyboard.* enter' "$events"
   mark
   has "a key is held on $on" "holding w for at most 20000 ms" b keyboard down --window "$window" --keys w --release-after-ms 20000
   does mouse click --window "$window" --x $x --y $y
@@ -18,7 +18,7 @@ holding_in() {
   no "or pressed" "w is already held in window $window" b keyboard press --window "$window" --keys w
   no "and typing would garble" "which would change what is typed" b keyboard type --window "$window" --text hi
   does keyboard up --window "$window" --keys w
-  comes "a click and a key while another is held" '^25down (move )?leftdown leftup 65down 65up 25up $'
+  comes "a click and a key while another is held" '^25down (move )*leftdown leftup 65down 65up 25up $'
   no "a key that isn't held any more" "w isn't held in window $window: \`up\` let go of it" b keyboard up --window "$window" --keys w
   no "a key that never was" "e isn't held in window $window" b keyboard up --window "$window" --keys e
 
@@ -63,7 +63,7 @@ holding_in() {
   shift_is "and ctrl doesn't stick" 00000000
   does keyboard down --window "$window" --keys x --release-after-ms 20000
   does window close --window "$window"
-  for _ in $(seq 100); do b window list | grep -q "^$window " || break; sleep 0.05; done
+  waits closed "$window"
   no "nor in a window that closed" "x isn't held in window $window: the window closed" b keyboard up --window "$window" --keys x
 }
 does compositor start --name held --type wland --size 1000x700

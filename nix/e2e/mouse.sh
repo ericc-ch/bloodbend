@@ -1,15 +1,16 @@
 events=$work/events
 viewer=$(opened sh -c "exec stdbuf -oL wev > $events")
-sleep 0.3
+since=1
+mark() { since=$(($(wc -l < "$events") + 1)); }
+seen() { tail -n "+$since" "$events"; }
+happened() { [ "$(seen | grep -cE "$2")" -ge "$1" ]; }
 does window focus --window "$viewer"
+waits happened 1 'wl_keyboard.* enter'
 does mouse click --window "$viewer" --x 1000 --y 600 --button right --count 2 --instant
 does mouse scroll --window "$viewer" --x 1000 --y 600 --down 2 --right -1 --instant
 does mouse drag --window "$viewer" --from 900,100 --to 1000,600 --instant
 does keyboard press --window "$viewer" --keys ctrl+shift+t --instant
-sleep 0.3
-since=1
-mark() { since=$(($(wc -l < "$events") + 1)); }
-seen() { tail -n "+$since" "$events"; }
+waits happened 1 'key: 28; state: 0'
 count() { local n; n=$(seen | grep -cE "$2" || true); [ "$n" = "$3" ] || fail "$1: $n, not $3" "$(tail -20 "$events")"; checks=$((checks + 1)); }
 count "right clicks" 'button: 273 .*pressed' 2
 count "right releases" 'button: 273 .*released' 2
@@ -26,7 +27,7 @@ does mouse move --window "$viewer" --x 1000 --y 200
 does mouse click --window "$viewer" --x 1000 --y 600
 does mouse drag --window "$viewer" --from 900,100 --to 1000,600
 does keyboard type --window "$viewer" --text "human pace"
-sleep 0.3
+waits happened 1 'key: 26; state: 0'
 like=$(seen)
 [ "$(grep -c 'motion:' <<< "$like")" -ge 60 ] || fail "a mouse move goes past the points between" "$like"
 [ "$(grep -oE 'x, y: [0-9]+' <<< "$like" | sort -u | wc -l)" -ge 10 ] || fail "a mouse move is curved" "$like"
@@ -46,7 +47,7 @@ switch_and_click() {
   mark
   does window focus --window "$viewer"
   does mouse click --window "$viewer" --x 1000 --y 600 --instant
-  sleep 0.2
+  waits happened 1 'button: 272 .*released'
 }
 printf 'animations { horizontal-view-movement { spring damping-ratio=1.0 stiffness=400 epsilon=0.0001; }; }\n' > "$work/slow.kdl"
 aside=$(opened zenity --info --text=Aside)

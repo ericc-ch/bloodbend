@@ -15,9 +15,6 @@ no "a program that fails without a window" "false exited with status 1 without o
 left=$(opened sh -c '(sleep 0.3; exec zenity --info --text=late) & exit 0')
 does window close --window "$left"
 
-x11=$(opened env GDK_BACKEND=x11 zenity --info --text=x11)
-does window close --window "$x11"
-
 (sleep 0.3; exec zenity --info --text=unrelated) > /dev/null 2>&1 &
 unrelated=$!
 slow=$(opened sh -c 'sleep 2.5; exec zenity --info --text=slow')

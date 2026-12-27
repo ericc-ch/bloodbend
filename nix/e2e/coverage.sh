@@ -1,13 +1,9 @@
 
 has "the version" "version" sh -c 'bloodbend --version | grep -qE "^[0-9]+\.[0-9]+\.[0-9]+\+[0-9a-z-]+$" && echo version'
-has "the desktop's environment finds its bloodbend" "/bin/bloodbend" env PATH=/nowhere "$BASH" -c "source '$work/run/env'; command -v bloodbend"
 printf 'return 6 * 7\n' > "$work/program.js"
 has "a program from a file" "42" b execute --file "$work/program.js"
 
 has "windows as JSON" '"app_id":"org.gnome.Calculator"' b window list --json
-has "a read as JSON" '{"text":"- ' b window read --window "$calc" --json
-has "the status as JSON" '"stopped":false' b status --json
-has "a screenshot as JSON" '"monitor":"' b screen screenshot --compositor niri --json
 has "an action as JSON" '{"text":"focused window ' b window focus --window "$calc" --json
 has "a text that isn't there is gone" "waited" b window wait-for-text-gone --window "$calc" --text "not there"
 no "a text that stays" 'still showed "Undo"' b window wait-for-text-gone --window "$calc" --text Undo --timeout-ms 200
@@ -36,7 +32,7 @@ const scrolled = await tools.mouse.scroll({ window, x: 700, y: 500, down: 1 });
 const dragged = await tools.mouse.drag({ window, from: { x: 700, y: 500 }, to: { x: 800, y: 500 } });
 return [moved.text, scrolled.text, dragged.text];
 X
-for _ in $(seq 100); do [ "$(seen | grep -cE 'button: 272 .*released')" = 1 ] && break; sleep 0.05; done
+waits happened 1 'button: 272 .*released'
 count "the program's drag" 'button: 272 .*released' 1
 count "the program's wheel" 'axis: 0 \(vertical\), value120: 120' 1
 

@@ -16,6 +16,8 @@ fail() { { echo "FAILED: $1"; echo "$2" | head -20; echo "--- log"; tail -5 "$XD
 has() { local name=$1 text=$2 out; shift 2; out=$("$@" 2>&1) || fail "$name" "$out"; grep -qF -- "$text" <<< "$out" || fail "$name" "$out"; checks=$((checks + 1)); }
 no() { local name=$1 text=$2 out; shift 2; if out=$("$@" 2>&1); then fail "$name (it worked)" "$out"; fi; grep -qF -- "$text" <<< "$out" || fail "$name" "$out"; checks=$((checks + 1)); }
 b() { bloodbend "$@"; }
+waits() { for _ in $(seq 100); do "$@" && return; sleep 0.05; done; fail "5 s went by without: $*" ""; }
+closed() { ! b window list | grep "^$1 " > /dev/null; }
 crash() {
   local lock
   kill -9 "$1"
