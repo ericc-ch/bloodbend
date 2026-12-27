@@ -7,10 +7,6 @@ priv struct Names {
     user_object: dbus.protocol.ObjectPath
     user: dbus.protocol.InterfaceName
     session: dbus.protocol.InterfaceName
-    notifications: dbus.protocol.BusName
-    notifications_object: dbus.protocol.ObjectPath
-    notifications_interface: dbus.protocol.InterfaceName
-    notify: dbus.protocol.MemberName
 }
 
 pub layer Lock.Never: desktop.Lock { fn locked() -> bool { false } }
@@ -33,30 +29,6 @@ pub layer Lock.Logind(system: dbus.Address): desktop.Lock needs { std.sys.Clock,
     }
 }
 
-pub layer Notices.Live(user: dbus.Address): desktop.Notices needs { std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Unix } fails { desktop.Error } {
-    let names: Names = session_names()?
-
-    fn notify(title: str, body: str) fails { desktop.Error } {
-        let bus = open(user)?
-        defer bus.close()
-        let message = dbus.Call {
-            destination: names.notifications.clone()
-            path: names.notifications_object.clone()
-            interface: names.notifications_interface.clone()
-            member: names.notify.clone()
-            args: [
-                .Str("bloodbend"), .Uint32(0), .Str("input-mouse"), .Str(title.clone()), .Str(body.clone())
-                .Array { element: .Str, items: [] }
-                .Dict { key: .Str, value: .Variant, entries: [] }
-                .Int32(-1)
-            ]
-            returns: [.Uint32]
-            timeout: std.time.millis(TIMEOUT_MS)
-        }
-        let _ = bus.call(message) catch { e => fail .Unavailable(e.message()) }
-    }
-}
-
 priv fn session_names() -> Names fails { desktop.Error } {
     try {
         Names {
@@ -64,10 +36,6 @@ priv fn session_names() -> Names fails { desktop.Error } {
             user_object: dbus.protocol.ObjectPath.parse("/org/freedesktop/login1/user/self")?
             user: dbus.protocol.InterfaceName.parse("org.freedesktop.login1.User")?
             session: dbus.protocol.InterfaceName.parse("org.freedesktop.login1.Session")?
-            notifications: dbus.protocol.BusName.parse("org.freedesktop.Notifications")?
-            notifications_object: dbus.protocol.ObjectPath.parse("/org/freedesktop/Notifications")?
-            notifications_interface: dbus.protocol.InterfaceName.parse("org.freedesktop.Notifications")?
-            notify: dbus.protocol.MemberName.parse("Notify")?
         }
     } catch { dbus.protocol.Invalid { what } => fail .Protocol(what.clone()) }
 }

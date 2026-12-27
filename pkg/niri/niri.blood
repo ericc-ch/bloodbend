@@ -26,15 +26,12 @@ priv fn ask(path: str, request: str) -> str needs { std.sys.Net, std.sys.Unix, s
     }
 }
 
-@derive(Copy, std.Json)
-priv struct WorkspaceRef { @std.Json(rename: "Id") id: u64 }
 @derive(std.Json)
 priv enum Action {
     FocusWindow { id: u64 }
     CloseWindow { id: u64 }
     Spawn { command: Vec<str> }
     ScreenshotWindow { id: u64, write_to_disk: bool, show_pointer: bool, path: str }
-    MoveWindowToWorkspace { window_id: u64, reference: WorkspaceRef, focus: bool }
 }
 @derive(std.Json)
 priv struct ActionRequest { @std.Json(rename: "Action") action: Action }
@@ -46,8 +43,8 @@ priv struct VersionReply { @std.Json(rename: "Version") version: str }
 priv struct WindowsReply { @std.Json(rename: "Windows") windows: Vec<RawWindow> }
 @derive(std.Json)
 priv struct WorkspacesReply { @std.Json(rename: "Workspaces") workspaces: Vec<RawWorkspace> }
-@derive(std.Json)
-priv struct RawWorkspace { id: u64, idx: u32, output: Option<str>, is_active: bool }
+@derive(Copy, std.Json)
+priv struct RawWorkspace { id: u64, is_active: bool }
 @derive(std.Json)
 priv struct OutputReply { @std.Json(rename: "FocusedOutput") output: Option<RawOutput> }
 @derive(std.Json)
@@ -122,10 +119,6 @@ pub layer Windows.Niri(at: Instance, origin: Origin, picture_file: str): desktop
         }
         fail .Unavailable("niri didn't take a picture of window $id in time")
     }
-    fn hide(id: desktop.WindowId) fails { desktop.Error } {
-        let empty = last_workspace(at, id)?
-        act(at, .MoveWindowToWorkspace { window_id: id.number, reference: WorkspaceRef { id: empty }, focus: false })?
-    }
     fn close(id: desktop.WindowId) fails { desktop.Error } { act(at, .CloseWindow { id: id.number })? }
     fn launch(command: Vec<str>) fails { desktop.Error } { act(at, .Spawn { command: command.clone() })? }
     fn is_from_launch(_id: desktop.WindowId) -> bool { false }
@@ -141,17 +134,6 @@ priv fn finished_picture(path: str) -> Option<Vec<u8>> needs { std.sys.Fs } {
     let at = png.len() - tail
     if png.slice(at, at + PNG_END.len()) != std.bytes.of_str(PNG_END) { return .None }
     .Some(png)
-}
-
-priv fn last_workspace(at: Instance, window: desktop.WindowId) -> u64 needs { std.sys.Net, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error } {
-    let r: WindowsReply = query(at.socket, "\"Windows\"")?
-    let place = (r.windows.find({ w => w.id == window.number }) ?? fail .Refused("there is no window $window")).workspace_id
-    let all: WorkspacesReply = query(at.socket, "\"Workspaces\"")?
-    let on = place ?? fail .Refused("window $window is on no workspace")
-    let here = all.workspaces.find({ w => w.id == on }) ?? fail .Refused("window $window is on no workspace")
-    let last = here.clone()
-    for w in all.workspaces { if w.output == here.output && w.idx > last.idx { last = w.clone() } }
-    last.id
 }
 
 priv fn act(at: Instance, action: Action) needs { std.sys.Net, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error } {

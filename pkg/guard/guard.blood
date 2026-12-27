@@ -42,7 +42,6 @@ pub service Hands {
     fn focus(window: desktop.WindowId) fails { desktop.Error };
     fn close(window: desktop.WindowId) fails { desktop.Error };
     fn launch(command: Vec<str>) fails { desktop.Error };
-    fn hide(window: desktop.WindowId, keep_focus_on: Option<desktop.WindowId>) fails { desktop.Error };
     fn click(window: desktop.WindowId, at: desktop.Point, button: desktop.Button, count: u32, holding: str, pace: desktop.Pace) -> desktop.Point fails { desktop.Error };
     fn hover(window: desktop.WindowId, at: desktop.Point, pace: desktop.Pace) -> desktop.Point fails { desktop.Error };
     fn drag(window: desktop.WindowId, from_at: desktop.Point, to_at: desktop.Point, pace: desktop.Pace) -> desktop.Point fails { desktop.Error };
@@ -69,12 +68,6 @@ pub layer Hands.Guarded: Hands needs { Gate, desktop.Input, desktop.Tree, deskto
     fn launch(command: Vec<str>) fails { desktop.Error } {
         Gate.open()?
         desktop.Windows.launch(command)?
-    }
-    fn hide(window: desktop.WindowId, keep_focus_on: Option<desktop.WindowId>) fails { desktop.Error } {
-        Gate.open()?
-        desktop.Windows.hide(window)?
-        let user = keep_focus_on ?? return
-        if desktop.Windows.list()?.any({ w => w.id == user && !w.focused }) { desktop.Windows.focus(user)? }
     }
     fn hover(window: desktop.WindowId, at: desktop.Point, pace: desktop.Pace) -> desktop.Point fails { desktop.Error } {
         Gate.admit_focused(window)?

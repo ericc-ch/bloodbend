@@ -15,13 +15,7 @@ no "a text that never comes" "didn't show" b window wait-for-text --window "$cal
 no "a wait that is too long" "wait at most 60000" b window wait-for-text --window "$calc" --text 8 --timeout-ms 70000
 does keyboard type --window "$calc" --text 8
 
-mako > "$work/mako.log" 2>&1 &
-mako=$!
-for _ in $(seq 100); do makoctl list > /dev/null 2>&1 && break; sleep 0.05; done
-has "notifying the user" "notified the user" b notify-user --message "your turn"
-has "the notification arrives" "Your agent needs you" makoctl list
-
-has "a program uses the other window tools" '[false,true,true,true]' b execute --file - <<X
+has "a program uses the other window tools" '[false,true,true]' b execute --file - <<X
 const window = '$dialog';
 await tools.window.focus({ window });
 const ref = (await tools.window.read({ window, containing: "text box" })).match(/ref=(e[\d-]+)/)[1];
@@ -30,11 +24,8 @@ await tools.control.focus({ ref });
 await tools.window.wait_for_text_gone({ window, text: "日本" });
 const read = await tools.window.read({ window });
 const picture = await tools.window.screenshot({ window });
-const told = await tools.notify_user({ message: "done" });
-return [(await tools.status()).stopped, read.includes("swapped"), picture.w > 0, told.startsWith("notified the user")];
+return [(await tools.status()).stopped, read.includes("swapped"), picture.w > 0];
 X
-kill "$mako"
-wait "$mako" 2> /dev/null || true
 
 mark
 has "a program moves, scrolls and drags" '["moved the mouse to 700,500","scrolled","dragged to 800,500"]' b execute --file - <<X

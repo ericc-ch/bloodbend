@@ -50,7 +50,7 @@ pub fn Response.render(response: Response) -> str {
             let lock = if s.locked { "locked" } else { "unlocked" }
             let stopped = if s.stopped { ", stopped by the user" } else { "" }
             let other = if s.version == build() { "" } else { ", but this command is ${build()}: restart the daemon" }
-            "running (pid ${s.pid})\nversion ${s.version}$other\n$lock$stopped\n${render_compositors(s.compositors)}"
+            "running (pid ${s.pid})\nversion ${s.version}$other\n$lock$stopped\n"
         }
         .Compositors(all) => render_overview(all)
         .Windows(windows) => {

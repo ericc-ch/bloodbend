@@ -9,8 +9,6 @@ const MARK: str = "BLOODBEND_LAUNCH="
 const STARTER: str = """
 cd -- "$$1" || { echo unreachable >> "$$0"; exit; }
 shift
-if [ "$$1" = background ]; then unset XDG_ACTIVATION_TOKEN DESKTOP_STARTUP_ID; fi
-shift
 if ! command -v -- "$$1" > /dev/null; then
     case $$1 in */*) if [ -e "$$1" ]; then echo unrunnable >> "$$0"; exit; fi ;; esac
     echo missing >> "$$0"
@@ -32,9 +30,7 @@ priv enum Progress {
     Unreachable
 }
 
-priv struct Launched { window: desktop.Window, had_focus: Option<desktop.WindowId> }
-
-priv fn launch(command: Vec<str>, directory: str, background: bool, paths: Paths) -> Launched needs { desktop.Windows, guard.Hands, std.Log, std.sys.Clock, std.sys.Fs, std.tasks.Tasks } fails { desktop.Error } {
+priv fn launch(command: Vec<str>, directory: str, paths: Paths) -> desktop.Window needs { desktop.Windows, guard.Hands, std.Log, std.sys.Clock, std.sys.Fs, std.tasks.Tasks } fails { desktop.Error } {
     if command.is_empty() { fail .Invalid("launch needs a command") }
     let program = command[0].clone()
     let open = desktop.Windows.list()?
@@ -42,10 +38,9 @@ priv fn launch(command: Vec<str>, directory: str, background: bool, paths: Paths
     let note = "${paths.root}/launch-${std.sys.Clock.now()}"
     std.sys.write_text(note, "") catch { std.sys.IoError { kind, .. } => fail .Unavailable("$note: $kind") }
     defer remove_note(note)
-    let starter: Vec<str> = ["sh", "-c", STARTER.clone(), note.clone(), directory.clone(), if background { "background" } else { "foreground" }]
+    let starter: Vec<str> = ["sh", "-c", STARTER.clone(), note.clone(), directory.clone()]
     for word in command { starter.push(word.clone()) }
     guard.Hands.launch(starter)?
-    let had_focus = focused_in(open)
     let others: Vec<desktop.Window> = []
     let exited = ""
     let failed = false
@@ -55,7 +50,6 @@ priv fn launch(command: Vec<str>, directory: str, background: bool, paths: Paths
     while now_ms() < deadline {
         let all = desktop.Windows.list()?
         let new = all.filter { w => !before.contains(w.id) }
-        if !new.any({ w => w.focused }) { had_focus = focused_in(all) }
         match progress_in(note) {
             .Starting => {}
             .Running { program: started } => shell = .Some(started)
@@ -69,8 +63,8 @@ priv fn launch(command: Vec<str>, directory: str, background: bool, paths: Paths
             .Unreachable => fail .Refused("didn't start $program: the desktop can't enter your directory $directory")
         }
         for w in new {
-            if from_launch(w)? { return Launched { window: w.clone(), had_focus } }
-            if w.pid is .Some(pid) && (carries(pid.to_i64(), note) || (shell is .Some(root) && descends(pid.to_i64(), root))) { return Launched { window: w.clone(), had_focus } }
+            if from_launch(w)? { return w.clone() }
+            if w.pid is .Some(pid) && (carries(pid.to_i64(), note) || (shell is .Some(root) && descends(pid.to_i64(), root))) { return w.clone() }
         }
         if !unclear && !new.is_empty() && (new.any({ w => is_untraceable(w) }) || !exited.is_empty() && !anything_carries(note)) {
             unclear = true
@@ -79,7 +73,7 @@ priv fn launch(command: Vec<str>, directory: str, background: bool, paths: Paths
         others = move new
         pause(LAUNCH_STEP_MS)?
     }
-    if !failed && others.len() == 1 && is_untraceable(others[0]) { return Launched { window: others[0].clone(), had_focus } }
+    if !failed && others.len() == 1 && is_untraceable(others[0]) { return others[0].clone() }
     if others.is_empty() { fail .Refused("started $program$exited, but no window opened here in 10 seconds; if it was already running, it may have used an old window, also one of another compositor. ${focus_now(desktop.Windows.list()?)}") }
     let list = std.text.join(others.map { w => described(w) }, ", ")
     fail .Refused("started $program$exited, but can't tell which window it opened, probably because the app was already running. New windows: $list. ${focus_now(desktop.Windows.list()?)}")
@@ -99,10 +93,6 @@ priv fn described(w: desktop.Window) -> str { "${w.id} ${w.app_id} ${std.json.en
 
 priv fn focus_now(windows: Vec<desktop.Window>) -> str {
     if windows.find({ w => w.focused }) is .Some(w) { "The focus is on window ${described(w)}" } else { "No window has the focus" }
-}
-
-priv fn focused_in(windows: Vec<desktop.Window>) -> Option<desktop.WindowId> {
-    windows.find({ w => w.focused }).map { move w => w.id }
 }
 
 priv fn progress_in(note: str) -> Progress needs { std.sys.Fs } {

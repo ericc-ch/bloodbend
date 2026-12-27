@@ -22,7 +22,6 @@ priv fn answer_to(request: Request, desk: Desk, conn: std.os.Fd, stopped_before:
         .Status {} => .Status(Status {
             pid: std.sys.Process.pid()
             version: build()
-            compositors: every_compositor(desk, conn, stopped_before)?
             locked: !desk.compositors.attached(desk.paths.runtime)?.is_empty() && provide { session.Lock.Logind(desk.sockets.system_bus) } { desktop.Lock.locked()? }
             stopped: std.sys.Fs.exists(desk.paths.stop_file())?
         })
@@ -49,11 +48,6 @@ priv fn answer_to(request: Request, desk: Desk, conn: std.os.Fd, stopped_before:
             let what = "stop compositor $name"
             std.Log.info("done", [.Str("action", what)])
             .Text("stopped $name")
-        }
-        .NotifyUser { message } => {
-            provide { session.Notices.Live(desk.sockets.session_bus) } { desktop.Notices.notify("Your agent needs you", message)? }
-            std.Log.info("notified the user", [])
-            .Text("notified the user; tell them in the chat too, and wait until they say they're done")
         }
         .StopDaemon {} => .Text("stopped the daemon")
         .Screenshot { compositor, .. } => answer_on(compositor, request, desk, conn, stopped_before)?
@@ -141,6 +135,6 @@ priv fn respond(name: str, ours: bool, request: Request, desk: Desk, conn: std.o
             still_wanted(conn, desk.paths, stopped_before)?
             .Done(act(step, desk.paths, desk.state)?)
         }
-        .Status {} | .StartCompositor { .. } | .StopCompositor { .. } | .NotifyUser { .. } | .StopDaemon {} => fail desktop.Error.Invalid("this isn't about one compositor")
+        .Status {} | .StartCompositor { .. } | .StopCompositor { .. } | .StopDaemon {} => fail desktop.Error.Invalid("this isn't about one compositor")
     }
 }

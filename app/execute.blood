@@ -6,7 +6,6 @@ priv fn find_tool(name: str) -> Option<Tool> {
     let all: Vec<Tool> = [
         Tool { name: "status", request: "status", acts: false }
         Tool { name: "launch", request: "launch", acts: true }
-        Tool { name: "notify_user", request: "notify_user", acts: false }
         Tool { name: "compositor.list", request: "list_compositors", acts: false }
         Tool { name: "compositor.start", request: "start_compositor", acts: false }
         Tool { name: "compositor.stop", request: "stop_compositor", acts: false }

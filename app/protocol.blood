@@ -23,14 +23,13 @@ pub enum Request {
     WaitForText { window: desktop.WindowId, text: str, timeout_ms: u64 = 10000 }
     WaitForTextGone { window: desktop.WindowId, text: str, timeout_ms: u64 = 10000 }
     Act { step: Step }
-    NotifyUser { message: str }
     StopDaemon {}
 }
 
 @derive(Eq, Show, std.Json)
 @std.Json(tag: "do", rename_all: "snake_case", deny_unknown_fields)
 pub enum Step {
-    Launch { compositor: str, command: Vec<str>, directory: str, background: bool = false }
+    Launch { compositor: str, command: Vec<str>, directory: str }
     FocusWindow { window: desktop.WindowId }
     CloseWindow { window: desktop.WindowId }
     ClickControl { r#ref: str }
@@ -70,7 +69,6 @@ pub struct Overview {
 pub struct Status {
     pub pid: u32
     pub version: str
-    pub compositors: Vec<Compositor>
     pub locked: bool
     pub stopped: bool
 }

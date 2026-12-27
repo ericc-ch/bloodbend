@@ -54,11 +54,6 @@ pub layer Windows.Wland(link: view Link, setup: Setup): desktop.Windows needs { 
         let taken: Option<image.Image> = std.sync.Shared.with_mutex(link.scene, { mut s => s.window_picture(at) })
         taken ?? fail .Refused("there is no window $id")
     }
-    fn hide(id: desktop.WindowId) fails { desktop.Error } {
-        let at = link.surface(id)?
-        std.sync.Shared.with_mutex(link.scene) { mut s => s.send_back(at) }
-        link.send()
-    }
     fn close(id: desktop.WindowId) fails { desktop.Error } {
         let at = link.surface(id)?
         std.sync.Shared.with_mutex(link.scene) { mut s => s.calls.push(.Close { at }) }

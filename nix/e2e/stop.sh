@@ -13,7 +13,6 @@ no "scrolling nowhere" "how far to scroll" b mouse scroll --window "$viewer" --x
 no "a second daemon" "already" b daemon start --background
 does window focus --window "$calc"
 does window close --window "$calc"
-no "handing off without a way to notify" "org.freedesktop.Notifications was not provided" b notify-user --message "your turn"
 
 
 held=$(opened zenity --entry --title=Held --text=held)

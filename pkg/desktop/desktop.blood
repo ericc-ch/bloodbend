@@ -81,7 +81,6 @@ pub service Windows {
     fn focus(id: WindowId) fails { Error };
     fn focus_slides() -> bool;
     fn picture(id: WindowId) -> image.Image fails { Error };
-    fn hide(id: WindowId) fails { Error };
     fn close(id: WindowId) fails { Error };
     fn launch(command: Vec<str>) fails { Error };
     fn is_from_launch(id: WindowId) -> bool fails { Error };
@@ -121,8 +120,6 @@ pub service Input {
 }
 
 pub service Lock { fn locked() -> bool fails { Error }; }
-
-pub service Notices { fn notify(title: str, body: str) fails { Error }; }
 
 @derive(Eq, Show)
 pub struct Handle { pub bus: str, pub path: str }

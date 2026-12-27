@@ -27,8 +27,9 @@ HOW TO WORK
   2. Act: do the steps you're sure of, then wait for a text that proves they worked.
   3. Look again before you decide the next steps. Never guess a ref or a position.
 
-BACKGROUND: window (except focus and close), control click, control fill and launch --background leave the
-  focus alone. On niri, prefer them. Only `window screenshot` replaces the user's clipboard there.
+BACKGROUND: window (except focus and close), control click and control fill leave the focus alone. On
+  niri, prefer them. Only `window screenshot` replaces the user's clipboard there. A new window takes the
+  focus: to leave the user's desktop alone, launch in a wland.
 FOREGROUND: mouse, keyboard and control focus need the window in front. Run `window focus` first.
   On niri they are the user's own, and nothing waits for the user to be idle: their input and yours mix.
 POSITIONS are pixels from the top left of the compositor's screen, on niri of the focused monitor.
@@ -83,10 +84,9 @@ pub enum Cmd {
       tools.keyboard.insert({ window: string, text: string }): Promise<Done>
       tools.keyboard.press({ window: string, keys: string, instant?: boolean }): Promise<Done>
       tools.screen.screenshot({ compositor: string, region?: Rect, save_to?: string }): Promise<{ monitor: string, path: string, w: number, h: number }>
-      tools.launch({ compositor: string, command: string[], background?: boolean }): Promise<Done>   // window is the new one's id. Your directory, the compositor's environment
-      tools.notify_user({ message: string }): Promise<string>
+      tools.launch({ compositor: string, command: string[] }): Promise<Done>   // window is the new one's id. Your directory, the compositor's environment
       tools.sleep({ ms: number }): Promise<void>   // at most 60000. When there is no text to wait for: sleep, then look
-      tools.status(): Promise<{ pid: number, version: string, compositors: Compositor[], locked: boolean, stopped: boolean }>
+      tools.status(): Promise<{ pid: number, version: string, locked: boolean, stopped: boolean }>
 
     Each command's own --help says what it does.
 
@@ -123,9 +123,10 @@ pub enum Cmd {
     @cli.Command(help: """
     Start a program and wait for its window
 
-    Prints the new window's id. The window opens in front with the focus, unless you add --background. The
-    program starts in your working directory, so relative paths work, but it gets the compositor's
-    environment, not yours. It uses the user's files, settings and logins in every compositor.
+    Prints the new window's id. The window opens in front with the focus. To leave the user's desktop alone,
+    launch in a wland: see `bloodbend compositor start`. The program starts in your working directory, so
+    relative paths work, but it gets the compositor's environment, not yours. It uses the user's files,
+    settings and logins in every compositor.
 
     Fails when the program can't run, when it exits with an error before it opens a window, or when no
     window opens in 10 seconds. An app that was already running may open a window that can't be told
@@ -135,35 +136,21 @@ pub enum Cmd {
 
     Examples:
       bloodbend launch --compositor niri -- gnome-calculator --mode=basic
-      bloodbend launch --compositor niri --background -- gnome-calculator --mode=basic
+      bloodbend launch --compositor work -- gnome-calculator --mode=basic
     """)
     Launch {
         @cli.Command(positional: true, help: "The program and its arguments, after --", trailing_var_arg: true) command: Vec<str>
         @cli.Command(help: "Where to open it: a name from `bloodbend compositor list`", value_name: "NAME") compositor: str
-        @cli.Command(help: "Hide the window as soon as it opens, on another workspace or behind the others, and give the focus back. Windows the program opens later still come to the front") background: bool
         acting: Acting
-    }
-    @cli.Command(help: """
-    Send the user a desktop notification
-
-    For passwords, captchas and approvals. It returns at once, so also tell them in the chat, and wait
-    for their answer.
-
-    Example:
-      bloodbend notify-user --message "Log in to your bank, then tell me"
-    """)
-    NotifyUser {
-        @cli.Command(help: "What they should do", value_name: "TEXT") message: str
-        @cli.Command(help: "Print JSON: { text }") json: bool
     }
     @cli.Command(help: """
     Show whether bloodbend works right now
 
-    Prints the daemon's process id and version, whether the user's screen is locked, whether the user pressed
-    stop, and the compositors. While locked, nothing can act or read a window on niri. After a stop, nothing
-    can anywhere. `window list`, `screen screenshot` and `status` still work.
+    Prints the daemon's process id and version, whether the user's screen is locked, and whether the
+    user pressed stop. While locked, nothing can act or read a window on niri. After a stop, nothing can
+    anywhere. `window list`, `screen screenshot` and `status` still work.
     """)
-    Status { @cli.Command(help: "Print JSON: { pid, version, compositors, locked, stopped }") json: bool }
+    Status { @cli.Command(help: "Print JSON: { pid, version, locked, stopped }") json: bool }
     @cli.Command(help: """
     For the user: stop every agent at once, until `resume`
 

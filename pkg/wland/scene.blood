@@ -28,7 +28,6 @@ pub struct Scene {
     priv births: u64 = 0
     priv windows: u64 = 0
     priv top: i64 = 0
-    priv bottom: i64 = 0
     pub focused: Option<SurfaceId> = .None
     priv newest_conn: u32 = 0
     priv conn_at_launch: u32 = 0
@@ -296,13 +295,6 @@ pub fn Scene.bring_forward(mut s: Scene, at: SurfaceId) {
     if s.surfaces[i].record.minimized { s.surfaces[i].record.minimized = false; s.calls.push(.Unminimize { at }) }
     s.raise(i)
     s.focus(at)
-}
-
-pub fn Scene.send_back(mut s: Scene, at: SurfaceId) {
-    let i = s.index(at) ?? return
-    s.bottom -= 1
-    s.surfaces[i].height = s.bottom
-    s.focus_top()
 }
 
 pub fn Scene.note_launch(mut s: Scene) { s.conn_at_launch = s.newest_conn }

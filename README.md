@@ -59,7 +59,7 @@ Each does one thing, takes named values, and fails when it can't do what it was 
 | `mouse` | `click`, `move`, `scroll`, `drag` | in the focused window, with the compositor's mouse: yours on niri |
 | `keyboard` | `type`, `insert`, `press` | in the focused window, with the compositor's keyboard: yours on niri |
 | `screen` | `screenshot` | on the compositor's screen: the focused monitor on niri |
-| | `execute`, `launch`, `notify-user`, `status` | |
+| | `execute`, `launch`, `status` | |
 | for you | `stop`, `resume`, `daemon start [--background]`, `daemon stop` | |
 
 `window read` is the cheapest way to look. When an app doesn't describe itself, use `screen screenshot`.
@@ -160,7 +160,7 @@ One Blood workspace. `nix develop` puts Psychoscript in `vendor/`, because Blood
 | `pkg/child` | a program that ends when the daemon does |
 | `pkg/atspi` | a typed AT-SPI client library; see [its README](pkg/atspi/README.md) |
 | `pkg/accessibility` | reading and pressing an app's controls, on top of it |
-| `pkg/session` | `Lock`, and notifications |
+| `pkg/session` | `Lock`: whether the screen is locked |
 | `pkg/dbus` | a typed D-Bus client library; see [its README](pkg/dbus/README.md) |
 | `pkg/socket` | reading one line from a socket |
 | `pkg/fds` | descriptor passing, the only package here that calls C |

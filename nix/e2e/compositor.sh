@@ -29,8 +29,9 @@ does window wait-for-text --window "$sums" --text "Result Format"
 does mouse click --window "$sums" --x 30 --y 400
 does window wait-for-text-gone --window "$sums" --text "Result Format"
 
-quiet=$(b launch --compositor pob --background -- zenity --entry --title=Quiet --text=x | grep -o 'window pob:[0-9]*' | cut -d' ' -f2)
-has "a background launch stays behind" "hidden" sh -c "bloodbend window list | grep '^$quiet '"
+quiet=$(opened_on pob zenity --entry --title=Quiet --text=x)
+does window focus --window "$sums"
+has "a window behind another one is hidden" "hidden" sh -c "bloodbend window list | grep '^$quiet '"
 no "a window behind gets no keys" "the focus is on window $sums" b keyboard type --window "$quiet" --text x
 does window focus --window "$quiet"
 does keyboard type --window "$quiet" --text 'né{<|>}~ ñ 日本 😀'

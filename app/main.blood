@@ -189,7 +189,7 @@ priv fn run(cmd: Cmd) -> u8 needs { fds.Fds, std.sys.Clock, std.sys.Env, std.sys
                 .Press { window, keys, instant, acting } => send_step(.PressKeys { window: window.clone(), keys: keys.clone(), instant }, acting)?
             }
             .Screen(c) => screen(c)?
-            .Launch { command, compositor, background, acting } => send_step(.Launch { compositor: compositor.clone(), command: command.clone(), directory: std.path.resolve(".")?, background }, acting)?
+            .Launch { command, compositor, acting } => send_step(.Launch { compositor: compositor.clone(), command: command.clone(), directory: std.path.resolve(".")? }, acting)?
             .Execute { code, file, timeout_ms, json } => {
                 let program = match (code, file) {
                     (.Some(c), .None) => c.clone()
@@ -198,7 +198,6 @@ priv fn run(cmd: Cmd) -> u8 needs { fds.Fds, std.sys.Clock, std.sys.Env, std.sys
                 }
                 report(execute(program, timeout_ms, Paths.from_env()?), json)?
             }
-            .NotifyUser { message, json } => send(.NotifyUser { message: message.clone() }, json)?
             .Stop => {
                 let paths = Paths.from_env()?
                 paths.create_root()?
