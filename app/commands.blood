@@ -16,6 +16,7 @@ pub enum Cmd {
     Await every promise. The error of a promise that you don't await can get lost.
     Between programs: variables are gone when the program ends. Window ids stay valid, and refs too, until the
     daemon restarts. Keys and mouse buttons that the program still holds are let go when it ends or fails.
+    Compositors keep running, except those started with stop_with_program.
     Don't run two programs with mouse or keyboard commands in the same compositor at the same time. A compositor
     has only one mouse, keyboard and focus, so their input would mix.
 
@@ -33,7 +34,9 @@ pub enum Cmd {
       type Startable = { type: "wland" | "niri", version: string }
 
       tools.compositor.list(): Promise<{ compositors: Compositor[], can_start: Startable[], x11_apps: boolean, cannot_control: string[] }>
-      tools.compositor.start({ name: string, type: "wland", size: { w: number, h: number } } | { name: string, type: "niri" }): Promise<Done>
+      tools.compositor.start({ name: string, type: "wland", size: { w: number, h: number }, stop_with_program?: boolean } | { name: string, type: "niri", stop_with_program?: boolean }): Promise<Done>
+        // stop_with_program: true stops the compositor and its apps when this program ends, fails, runs out of time or
+        // is killed. By default, they keep running after the program
       tools.compositor.stop({ name: string }): Promise<Done>
       tools.window.list(): Promise<Window[]>
       tools.window.read({ window: string, containing?: string, only_controls?: boolean }): Promise<{ controls: Control[], incomplete?: string }>
@@ -198,7 +201,8 @@ pub enum CompositorCmd {
     Prefer wland. Use niri when the user wants to watch, or when you need to see several windows at once.
 
     Apps in the new compositor use the user's files, settings and logins. They keep working while the user's
-    screen is locked. Stop the compositor when you're done.
+    screen is locked. Stop the compositor when you're done. A program in `execute` can start it with
+    `stop_with_program: true`: then it stops when the program ends, also when the program fails or is killed.
 
     Examples:
       bloodbend compositor start --name work --type wland --size 1600x1000
@@ -642,32 +646,28 @@ PREFER EXECUTE when you need more than one step. It runs a JavaScript program in
 You act, wait and check in one call, and get back only what the program returns:
 
   bloodbend execute --file - <<'JS'
-  await tools.compositor.start({ name: "demo", type: "wland", size: { w: 1000, h: 700 } });
-  try {
-    const command = ["zenity", "--forms", "--add-entry=Name", "--add-entry=City"];
-    const { window } = await tools.launch({ compositor: "demo", command });
-    await tools.window.wait_for_text({ window, text: "City" });
+  await tools.compositor.start({ name: "demo", type: "wland", size: { w: 1000, h: 700 }, stop_with_program: true });
+  const command = ["zenity", "--forms", "--add-entry=Name", "--add-entry=City"];
+  const { window } = await tools.launch({ compositor: "demo", command });
+  await tools.window.wait_for_text({ window, text: "City" });
 
-    await tools.keyboard.type({ window, text: "Zoe" });
-    await tools.window.wait_for_text({ window, text: "Zoe" });
+  await tools.keyboard.type({ window, text: "Zoe" });
+  await tools.window.wait_for_text({ window, text: "Zoe" });
 
-    const { controls } = await tools.window.read({ window, only_controls: true });
-    const city = controls.find((one) => one.role === "text box" && one.name === "City");
-    const ok = controls.find((one) => one.role === "button" && one.name === "OK");
-    await tools.control.fill({ ref: city.ref, text: "Oslo" });
-    await tools.window.wait_for_text({ window, ref: city.ref, text: "Oslo" });
-    const filled = await tools.window.read({ window, containing: "text box" });
+  const { controls } = await tools.window.read({ window, only_controls: true });
+  const city = controls.find((one) => one.role === "text box" && one.name === "City");
+  const ok = controls.find((one) => one.role === "button" && one.name === "OK");
+  await tools.control.fill({ ref: city.ref, text: "Oslo" });
+  await tools.window.wait_for_text({ window, ref: city.ref, text: "Oslo" });
+  const filled = await tools.window.read({ window, containing: "text box" });
 
-    const picture = await tools.screen.screenshot({ compositor: "demo" });
-    await tools.mouse.move({ window, x: picture.w / 2, y: picture.h / 2 });
-    const file = await tools.run({ command: ["stat", "--format=%s", picture.path] });
-    console.log(`The picture has $${file.stdout.trim()} bytes`);
+  const picture = await tools.screen.screenshot({ compositor: "demo" });
+  await tools.mouse.move({ window, x: picture.w / 2, y: picture.h / 2 });
+  const file = await tools.run({ command: ["stat", "--format=%s", picture.path] });
+  console.log(`The picture has $${file.stdout.trim()} bytes`);
 
-    await tools.control.click({ ref: ok.ref });
-    return filled.controls;
-  } finally {
-    await tools.compositor.stop({ name: "demo" });
-  }
+  await tools.control.click({ ref: ok.ref });
+  return filled.controls;
   JS
 
 EXAMPLES to copy, with one idea each: reading and clicking controls, waiting, starting compositors, holding keys,

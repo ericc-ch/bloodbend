@@ -46,11 +46,12 @@ priv fn answer_to(request: Request, desk: Desk, conn: std.os.Fd, caller: Caller)
             cannot_control: uncontrolled(desk.paths.runtime)?
         })
         .ListWindows {} => .Windows(every_window(desk, conn, caller)?)
-        .StartCompositor { name, r#type, size } => {
+        .StartCompositor { name, r#type, size, stop_with_program, program } => {
             check_not_stopped(desk)?
+            let stops_with: Option<str> = if stop_with_program { program.clone() } else { .None }
             let shown = match r#type {
-                .Wland => { desk.compositors.start_wland(name, size)?; "" }
-                .Niri => { desk.compositors.start_niri(name, size, desk.paths.runtime)?; ", a window on the user's desktop" }
+                .Wland => { desk.compositors.start_wland(name, size, stops_with)?; "" }
+                .Niri => { desk.compositors.start_niri(name, size, stops_with, desk.paths.runtime)?; ", a window on the user's desktop" }
             }
             let what = "start compositor $name"
             std.Log.info("done", [.Str("action", what)])
@@ -64,7 +65,7 @@ priv fn answer_to(request: Request, desk: Desk, conn: std.os.Fd, caller: Caller)
             .Done(Done.of("stopped $name"))
         }
         .StopDaemon {} => .Done(Done.of("stopped the daemon"))
-        .EndProgram { program } => { desk.holds.end_program(program)?; .Done(Done.of("let go of what it held")) }
+        .RunProgram { program } => { desk.compositors.begin_program(program); .Done(Done.of("the program may begin")) }
         .Screenshot { compositor, .. } => answer_on(compositor, .Answer(request.clone()), desk, conn, caller)?
         .ReadWindow { window, .. } | .ScreenshotWindow { window, .. } | .WaitForText { window, .. } | .WaitForTextGone { window, .. } => answer_on(window.compositor, .Answer(request.clone()), desk, conn, caller)?
         .ReadControl { r#ref } => answer_on(found(desk.state, r#ref)?.window.compositor, .Answer(request.clone()), desk, conn, caller)?
@@ -156,6 +157,6 @@ priv fn respond(place: Place, request: Request, desk: Desk, conn: std.os.Fd, cal
             desk.holds.end_those_that_are_over(place.name, desk.paths)?
             .Done(act(step, desk.paths, desk.state, desk.holds, caller, program)?)
         }
-        .Status {} | .StartCompositor { .. } | .StopCompositor { .. } | .StopDaemon {} | .EndProgram { .. } => fail desktop.Error.Invalid("this isn't about one compositor")
+        .Status {} | .StartCompositor { .. } | .StopCompositor { .. } | .StopDaemon {} | .RunProgram { .. } => fail desktop.Error.Invalid("this isn't about one compositor")
     }
 }

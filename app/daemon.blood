@@ -117,9 +117,11 @@ priv fn answer(listener: std.os.Fd, desk: Desk, everything: std.tasks.CancelToke
     let caller = Caller { ticket: desk.holds.new_ticket(), stopped_before: last_stop(desk.paths) }
     let line = with_timeout(std.time.millis(CLIENT_TIMEOUT_MS)) { socket.read_line(conn)? }
     let ends = false
+    let program: Option<str> = .None
     let response: Option<Response> = try {
         let request = std.json.decode<Request>(line)?
         ends = request is .StopDaemon {}
+        if request is .RunProgram { program: one } { program = .Some(one.clone()) }
         unless_interrupted(conn, request, desk, caller)
     } catch { std.json.Bad { .. } => Option<Response>.Some(.Failed("the daemon can't read this request; restart it if you upgraded bloodbend")) }
     let given = if response is .Some(r) { give(conn, r) } else { false }
@@ -127,7 +129,26 @@ priv fn answer(listener: std.os.Fd, desk: Desk, everything: std.tasks.CancelToke
         if !given { desk.holds.end(caller.ticket, .CallerLeft) }
         keep_held(hold, desk, conn, caller)
     }
+    if program is .Some(one) {
+        if given { wait_until_hung_up(conn) ?? () }
+        desk.end_program(one) catch { e => std.sys.Stdio.eprintln("bloodbend: ending a program: ${e.message()}") }
+    }
     if ends { end_everything(desk, everything) }
+}
+
+priv fn wait_until_hung_up(conn: std.os.Fd) needs { std.sys.Net } fails { std.sys.IoError } {
+    let rest = std.bytes.Bytes.new()
+    while std.sys.Net.recv(conn, mut rest)? > 0 {}
+}
+
+priv fn Desk.end_program(desk: Desk, program: str) needs { std.Log, std.tasks.Tasks } fails { desktop.Error } {
+    let own = desk.compositors.end_program(program)
+    desk.holds.end_program(program)?
+    for name in own {
+        desk.compositors.stop(name) catch { desktop.Error.Refused(_) => continue, e => fail e }
+        let what = "stop compositor $name, because the program that started it ended"
+        std.Log.info("done", [.Str("action", what)])
+    }
 }
 
 priv fn keep_held(hold: Hold, desk: Desk, conn: std.os.Fd, caller: Caller) needs { fds.Fds, std.Log, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Unix, std.tasks.Tasks } {

@@ -12,7 +12,7 @@ bloodbend compositor stop --name work
 |---|---|
 | [controls.js](controls.js) | reading a window, finding a control in the list, filling fields and clicking a button |
 | [waiting.js](waiting.js) | waiting for a text to appear and to disappear, in the window or in one field, and going on when it doesn't come |
-| [compositors.js](compositors.js) | starting your own compositor, and stopping it also when the program fails |
+| [compositors.js](compositors.js) | starting your own compositor, which stops when the program ends, also when it fails or is killed |
 | [holding.js](holding.js) | holding a key during several clicks |
 | [drawing.js](drawing.js) | dragging the mouse through many points |
 | [programs.js](programs.js) | running other programs: arguments, input, exit codes, a shell, a time limit |

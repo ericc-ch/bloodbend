@@ -31,6 +31,8 @@ does compositor stop --name tiles
 does compositor start --name tiles --type niri
 does compositor stop --name tiles
 if niri_of tiles; then fail "it ends when it's stopped" ""; fi
+has "a program with its own niri" "started tiles" b execute --code "return (await tools.compositor.start({ name: 'tiles', type: 'niri', stop_with_program: true })).text"
+if niri_of tiles; then fail "it ends with the program" ""; fi
 
 printf 'hotkey-overlay { skip-at-startup; }\n' > "$work/other.kdl"
 BLOODBEND_DESKTOP=$work/run niri -c "$work/other.kdl" > "$work/other.log" 2>&1 & other_niri=$!

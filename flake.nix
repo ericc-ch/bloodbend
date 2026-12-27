@@ -87,6 +87,7 @@
                 pkgs.chromium
                 pkgs.firefox
                 pkgs.gnome-calculator
+                pkgs.mesa-demos
                 pkgs.niri
                 pkgs.wev
                 pkgs.xwayland-satellite

@@ -13,7 +13,7 @@ pub struct Size { pub w: i32, pub h: i32 }
 pub enum Request {
     Status {}
     ListCompositors {}
-    StartCompositor { name: str, r#type: CompositorType, size: Option<Size> }
+    StartCompositor { name: str, r#type: CompositorType, size: Option<Size>, stop_with_program: bool = false, program: Option<str> }
     StopCompositor { name: str }
     ListWindows {}
     ReadWindow { window: desktop.WindowId, containing: Option<str>, only_controls: bool = false }
@@ -23,7 +23,7 @@ pub enum Request {
     WaitForText { window: desktop.WindowId, r#ref: Option<str>, text: str, timeout_ms: u64 = 10000 }
     WaitForTextGone { window: desktop.WindowId, r#ref: Option<str>, text: str, timeout_ms: u64 = 10000 }
     Act { step: Step, program: Option<str> }
-    EndProgram { program: str }
+    RunProgram { program: str }
     StopDaemon {}
 }
 

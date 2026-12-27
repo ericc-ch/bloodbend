@@ -100,3 +100,26 @@ no "a compositor that died says so" "compositor two is gone" b window focus --wi
 does compositor stop --name two
 has "and can be started again" "started two" b compositor start --name two --type wland --size 800x600
 does compositor stop --name two
+
+does compositor start --name busy --type wland --size 800x600
+opened_on busy glxgears > /dev/null
+waits grep -q shipped "$XDG_RUNTIME_DIR/bloodbend/busy.log"
+has "stopping one whose app never stops drawing" "stopped busy" timeout 10 bloodbend compositor stop --name busy
+
+own='await tools.compositor.start({ name: "own", type: "wland", size: { w: 800, h: 600 }, stop_with_program: true });'
+gone() { ! compositor own > /dev/null; }
+has "a program with its own compositor" '"value":"own:1"' b execute --code "$own return (await tools.launch({ compositor: 'own', command: ['zenity', '--entry'] })).window"
+gone || fail "it stops when the program ends" "$(b compositor list)"
+no "a program that fails" "oops" b execute --code "$own throw new Error('oops')"
+gone || fail "it stops when the program fails" "$(b compositor list)"
+no "a program that runs out of time" "exceeded the configured timeoutMs" b execute --timeout-ms 3000 --code "$own while (true) {}"
+gone || fail "it stops when the time runs out" "$(b compositor list)"
+bloodbend execute --code "$own await tools.sleep({ ms: 60000 })" > /dev/null &
+program=$!
+waits compositor own > /dev/null
+kill -9 $program
+wait $program 2> /dev/null || true
+waits gone
+checks=$((checks + 4))
+does execute --code "${own/true/false}"
+has "one that isn't the program's stays" "stopped own" b compositor stop --name own

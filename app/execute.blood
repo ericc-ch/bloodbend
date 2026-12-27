@@ -41,7 +41,11 @@ const CALL: str = "__call_tool"
 const ASYNC_CALL: str = "__tool"
 
 priv fn request_for(tool: Tool, input: str, program: str) -> Request needs { std.sys.Fs } fails { desktop.Error, std.json.Bad, std.sys.IoError } {
-    let here = if tool.request == "launch" { ",\"directory\":${std.json.encode(std.path.resolve(".")?)}" } else { "" }
+    let here = match tool.request {
+        "launch" => ",\"directory\":${std.json.encode(std.path.resolve(".")?)}"
+        "start_compositor" => ",\"program\":${std.json.encode(program)}"
+        _ => ""
+    }
     let named = "{\"do\":\"${tool.request}\"$here${if input == "{}" { "}" } else { ",${input[1..input.len()]}" }}"
     if tool.acts { return .Act { step: std.json.decode<Step>(named)?, program: .Some(program.clone()) } }
     match std.json.decode<Request>(named)? {
@@ -181,8 +185,9 @@ pub fn execute(code: str, timeout_ms: u64, paths: Paths) -> Ran needs { std.sys.
     }
     let script = ps.Script { name: "program.js", code: "$BEFORE_PROGRAM$code$AFTER_PROGRAM" }
     let program = "${std.sys.Clock.wall().ns}"
+    let running = begin_program(program, paths) catch { e => return Ran { logs: [], value: .None, error: .Some(e.reason()) } }
     let out = provide { Tools(paths.runtime, program), ps.InternalSecrets } { ps.run_pure(spec, script) }
-    let _ = ask(.EndProgram { program }, paths)
+    end_program(move running) catch { e => return Ran { logs: out.logs, value: .None, error: .Some(e.reason()) } }
     match out.result {
         .Done { value } => returned(out.logs, value)
         .Failed { error } => Ran { logs: out.logs, value: .None, error: .Some(in_program(error, code)) }

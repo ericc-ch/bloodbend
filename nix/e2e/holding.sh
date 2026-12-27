@@ -46,6 +46,14 @@ holding_in() {
   has "a program holds and lets go" "let go of the right button" b execute --code "const window = '$window'; await tools.mouse.down({ window, x: $x, y: $y, button: 'right', release_after_ms: 20000 }); return (await tools.mouse.up({ window, button: 'right' })).text"
 
   mark
+  bloodbend execute --code "await tools.keyboard.down({ window: '$window', keys: 'x', release_after_ms: 60000 }); await tools.sleep({ ms: 60000 })" > /dev/null &
+  program=$!
+  comes "a program that holds a key" '^53down $'
+  kill -9 $program
+  wait $program 2> /dev/null || true
+  comes "and is killed lets go" '^53down 53up $'
+
+  mark
   does keyboard down --window "$window" --keys x --release-after-ms 20000
   does stop
   comes "stop lets go" '^53down 53up $'

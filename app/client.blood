@@ -3,17 +3,50 @@ namespace bloodbend
 const REPLY_TIMEOUT_MS: i64 = 90_000
 
 pub fn ask(request: Request, paths: Paths) -> Response needs { std.sys.Net, std.sys.Unix, std.tasks.Tasks } {
+    let conn = connect(paths) catch { e => return .Failed(e.reason()) }
+    defer std.sys.Net.close_quiet(move conn)
+    ask_on(conn, request)
+}
+
+pub fn begin_program(program: str, paths: Paths) -> std.os.Fd needs { std.sys.Net, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error } {
+    let conn = connect(paths)?
+    if ask_on(conn, .RunProgram { program: program.clone() }) is .Failed(why) {
+        std.sys.Net.close_quiet(move conn)
+        fail .Unavailable(why.clone())
+    }
+    move conn
+}
+
+pub fn end_program(move conn: std.os.Fd) needs { std.sys.Net, std.tasks.Tasks } fails { desktop.Error } {
+    defer std.sys.Net.close_quiet(move conn)
     try {
-        let conn = std.sys.Unix.connect(paths.socket())?
-        defer std.sys.Net.close_quiet(move conn)
+        with_timeout(std.time.millis(REPLY_TIMEOUT_MS)) {
+            std.sys.Net.shutdown_write(conn)?
+            let rest = std.bytes.Bytes.new()
+            while std.sys.Net.recv(conn, mut rest)? > 0 {}
+        }
+    } catch {
+        std.sys.IoError { kind, .. } => fail .Unavailable("daemon: $kind")
+        std.tasks.Timeout => fail .Unavailable("the daemon didn't finish ending the program in time")
+    }
+}
+
+priv fn connect(paths: Paths) -> std.os.Fd needs { std.sys.Unix } fails { desktop.Error } {
+    std.sys.Unix.connect(paths.socket()) catch {
+        std.sys.IoError { kind: .NotFound, .. } => fail .Unavailable("the daemon isn't running; start it with `bloodbend daemon start --background`")
+        std.sys.IoError { kind: .Other { code }, .. } if code == std.os.ECONNREFUSED => fail .Unavailable("the daemon isn't running; start it with `bloodbend daemon start --background`")
+        std.sys.IoError { kind, .. } => fail .Unavailable("daemon: $kind")
+    }
+}
+
+priv fn ask_on(conn: std.os.Fd, request: Request) -> Response needs { std.sys.Net, std.tasks.Tasks } {
+    try {
         let reply = with_timeout(std.time.millis(REPLY_TIMEOUT_MS)) {
             std.sys.Net.send(conn, std.bytes.of_str("${std.json.encode(request)}\n"))?
             socket.read_line(conn)?
         }
         std.json.decode<Response>(reply)?
     } catch {
-        std.sys.IoError { kind: .NotFound, .. } => .Failed("the daemon isn't running; start it with `bloodbend daemon start --background`")
-        std.sys.IoError { kind: .Other { code }, .. } if code == std.os.ECONNREFUSED => .Failed("the daemon isn't running; start it with `bloodbend daemon start --background`")
         std.sys.IoError { kind, .. } => .Failed("daemon: $kind")
         std.tasks.Timeout => .Failed("the daemon didn't answer in time")
         std.Malformed { .. } => .Failed("the daemon closed the connection without answering")

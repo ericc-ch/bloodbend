@@ -3,10 +3,10 @@ namespace bloodbend
 const MAX_NAME: u64 = 32
 const MAX_SIDE: i32 = 8192
 
-priv struct Started { name: str, life: desktop.Life, link: Option<wland.Link>, niri: Option<niri.Instance> }
+priv struct Started { name: str, stops_with: Option<str>, life: desktop.Life, link: Option<wland.Link>, niri: Option<niri.Instance> }
 
 priv fn Started.release(move one: Started) {
-    let Started { name: _, life, link, niri: _ } = one
+    let Started { name: _, stops_with: _, life, link, niri: _ } = one
     desktop.Life.release(move life)
     match move link {
         .Some(l) => wland.Link.release(move l)
@@ -18,17 +18,35 @@ pub struct Compositors {
     priv started: std.sync.Mutex<Vec<Started>>
     priv starts: std.sync.Channel<Plan>
     priv niris: std.sync.Mutex<Vec<niri.Instance>>
+    priv programs: std.sync.Mutex<Vec<str>>
 }
 
 pub fn Compositors.new() -> Compositors {
-    Compositors { started: std.sync.Mutex.new<Vec<Started>>(Vec.new_linear<Started>()), starts: std.sync.Channel.unbounded<Plan>(), niris: std.sync.Mutex.new<Vec<niri.Instance>>([]) }
+    Compositors { started: std.sync.Mutex.new<Vec<Started>>(Vec.new_linear<Started>()), starts: std.sync.Channel.unbounded<Plan>(), niris: std.sync.Mutex.new<Vec<niri.Instance>>([]), programs: std.sync.Mutex.new<Vec<str>>([]) }
 }
 
 pub fn Compositors.close(move all: Compositors) {
-    let Compositors { started, starts, niris } = all
+    let Compositors { started, starts, niris, programs } = all
     Vec.drain_with(std.sync.Mutex.into_inner<Vec<Started>>(move started)) { move one => Started.release(move one) }
     std.sync.Channel.release(move starts)
     let _ = std.sync.Mutex.into_inner<Vec<niri.Instance>>(move niris)
+    let _ = std.sync.Mutex.into_inner<Vec<str>>(move programs)
+}
+
+pub fn Compositors.begin_program(all: Compositors, program: str) { all.programs.with { mut running => running.push(program.clone()) } }
+
+priv fn Compositors.is_over(all: Compositors, program: Option<str>) -> bool {
+    let name = program ?? return false
+    all.programs.with { mut running => !running.contains(name) }
+}
+
+pub fn Compositors.end_program(all: Compositors, program: str) -> Vec<str> {
+    all.started.with { mut started =>
+        all.programs.with { mut running => running = running.filter { one => one != program } }
+        let out: Vec<str> = []
+        for i in 0..started.len() { if started[i].stops_with == .Some(program.clone()) { out.push(started[i].name.clone()) } }
+        out
+    }
 }
 
 fn Compositors.life(all: Compositors, name: str) -> Option<desktop.Life> {
@@ -97,26 +115,35 @@ priv fn check_new(all: Compositors, name: str) fails { desktop.Error } {
     if all.started.with({ mut started => started.any({ one => one.name == name }) }) { fail .Invalid("there already is a compositor $name") }
 }
 
-pub fn Compositors.start_wland(all: Compositors, name: str, size: Option<Size>) fails { desktop.Error } {
+pub fn Compositors.start_wland(all: Compositors, name: str, size: Option<Size>, stops_with: Option<str>) fails { desktop.Error } {
     check_new(all, name)?
     let screen = size ?? fail .Invalid("a wland needs the size of its screen, such as 1600x1000")
     if screen.w < 1 || screen.h < 1 || screen.w > MAX_SIDE || screen.h > MAX_SIDE { fail .Invalid("each side of a compositor's screen is 1 to $MAX_SIDE pixels") }
     let life = desktop.Life.new()
     let link = wland.Link.new(name, life, screen.w, screen.h)
-    all.start(move life, .Some(move link), Plan { name: name.clone(), how: .Wland })?
+    all.start(move life, .Some(move link), stops_with, Plan { name: name.clone(), how: .Wland })?
 }
 
-pub fn Compositors.start_niri(all: Compositors, name: str, size: Option<Size>, runtime: str) needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Unix } fails { desktop.Error, std.sys.IoError } {
+pub fn Compositors.start_niri(all: Compositors, name: str, size: Option<Size>, stops_with: Option<str>, runtime: str) needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Unix } fails { desktop.Error, std.sys.IoError } {
     check_new(all, name)?
     if size.is_some() { fail desktop.Error.Invalid("a niri is a window on the user's desktop and has that window's size, so leave the size out") }
     if !is_installed(NIRI) { fail desktop.Error.Unavailable("niri isn't installed") }
     let inside = desktop_in(runtime)? ?? fail desktop.Error.Unavailable("a niri opens as a window on the user's desktop, and no desktop is running here; start a wland instead")
-    all.start(desktop.Life.new(), .None, Plan { name: name.clone(), how: .Niri { inside } })?
+    all.start(desktop.Life.new(), .None, stops_with, Plan { name: name.clone(), how: .Niri { inside } })?
 }
 
-priv fn Compositors.start(all: Compositors, move life: desktop.Life, move link: Option<wland.Link>, plan: Plan) fails { desktop.Error } {
+priv fn Compositors.start(all: Compositors, move life: desktop.Life, move link: Option<wland.Link>, stops_with: Option<str>, plan: Plan) fails { desktop.Error } {
     defer desktop.Life.release(move life)
-    all.started.with { mut started => started.push_linear(Started { name: plan.name.clone(), life: life.share(), link: move link, niri: .None }) }
+    let one = Started { name: plan.name.clone(), stops_with: stops_with.clone(), life: life.share(), link: move link, niri: .None }
+    let refused = all.started.with { mut started =>
+        if all.is_over(stops_with) { return Option<Started>.Some(move one) }
+        started.push_linear(move one)
+        Option<Started>.None
+    }
+    if move refused is .Some(late) {
+        Started.release(move late)
+        fail .Refused("the program that starts ${plan.name} has ended")
+    }
     let _ = all.starts.try_send(plan.clone())
     life.wait_until_started()?
     if life.phase() is .Ended { why } {
