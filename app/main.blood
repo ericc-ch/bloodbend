@@ -1,6 +1,6 @@
 namespace bloodbend
 
-const VERSION: str = "0.0.10"
+const VERSION: str = "0.0.11"
 const COMMIT: str = "unknown"
 
 pub fn build() -> str { "$VERSION+$COMMIT" }
