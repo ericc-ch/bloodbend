@@ -37,3 +37,12 @@ note: "`# WORKAROUND: why, and until when. https://github.com/...`"
 rule:
   kind: comment
   not: { regex: '^# WORKAROUND: .+ https://github\.com/\S+$' }
+---
+id: no-comments-javascript
+language: javascript
+severity: error
+message: No comments. Only a one-line workaround may stay.
+note: "`// WORKAROUND: why, and until when. https://github.com/...`"
+rule:
+  kind: comment
+  not: { regex: '^// WORKAROUND: .+ https://github\.com/\S+$' }

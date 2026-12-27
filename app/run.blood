@@ -1,0 +1,42 @@
+namespace bloodbend
+
+const DEFAULT_RUN_MS: u64 = 10_000
+const MAX_RUN_MS: u64 = 600_000
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+pub struct ToRun { pub command: Vec<str>, pub stdin: Option<str>, pub timeout_ms: Option<u64> }
+
+pub struct Finished { pub exit_code: u8, pub stdout: str, pub stderr: str }
+
+pub fn run_program(asked: ToRun) -> Finished needs { std.sys.Process } fails { desktop.Error } {
+    if asked.command.is_empty() { fail .Invalid("command needs at least the program") }
+    let program = asked.command[0].clone()
+    let timeout_ms = asked.timeout_ms ?? DEFAULT_RUN_MS
+    if timeout_ms == 0 || timeout_ms > MAX_RUN_MS { fail .Invalid("timeout_ms is 1 to $MAX_RUN_MS") }
+    let command = std.sys.command(program)
+    command.args = asked.command[1..asked.command.len()].to_vec()
+    command.timeout_ns = timeout_ms * 1_000_000
+    let output = finish(command, asked.stdin ?? "") catch {
+        std.sys.IoError { kind: .TimedOut, .. } => fail .Refused("$program didn't end within $timeout_ms ms"),
+        std.sys.IoError { kind, .. } => fail .Refused("can't run $program: $kind")
+    }
+    match output.status {
+        .Code { code } => Finished { exit_code: code, stdout: output.stdout.clone(), stderr: output.stderr.clone() }
+        .Signal { number } => fail .Refused("$program was killed by signal $number: ${output.stderr.trim()}")
+        .Unknown => fail .Refused("$program ended without an exit code")
+    }
+}
+
+priv fn finish(command: std.sys.Command, input: str) -> std.sys.Output needs { std.sys.Process } fails { std.sys.IoError } {
+    let child = std.sys.spawn_stdin(command)?
+    let written: Result<(), std.sys.IoError> = try child.write_all(std.bytes.of_str(input))
+    if written is .Err(e) {
+        if e.kind != .BrokenPipe {
+            std.sys.PipeChild.abort(move child)
+            fail e.clone()
+        }
+    }
+    child.close_stdin()
+    std.sys.PipeChild.close(move child)?
+}

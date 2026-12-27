@@ -92,6 +92,7 @@
                 pkgs.xwayland-satellite
                 pkgs.zenity
               ];
+              runtimeEnv.EXAMPLES = ./examples;
               excludeShellChecks = [ "SC1091" ];
               text =
                 pkgs.lib.concatMapStrings (topic: builtins.readFile ./nix/e2e/${topic}.sh) ([ "setup" ] ++ topics)
@@ -108,7 +109,10 @@
             "firefox"
             "x11"
           ];
-          compositors = [ "compositor" ];
+          compositors = [
+            "compositor"
+            "examples"
+          ];
           input = [
             "typing"
             "mouse"

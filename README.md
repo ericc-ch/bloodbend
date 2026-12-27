@@ -75,9 +75,13 @@ Every command except those for you takes `--json`.
 
 ## Execute
 
-`execute --code JS` or `--file PATH` runs a JavaScript program, in which every command above but `execute` and yours is a function: `tools.control.click({ ref: "e1-7" })`. A tool that fails throws. It prints what the program logs and returns, so an agent can loop, decide and filter without a round trip for each step. `bloodbend execute --help` has the type of each one.
+`execute --code JS` or `--file PATH` runs a JavaScript program, in which every command above but `execute` and yours is a function: `tools.control.click({ ref: "e1-7" })`. A tool that fails throws. It prints what the program logs and returns, so an agent can loop, decide and filter without a round trip for each step. `bloodbend execute --help` has the type of each one, and [examples/](examples) has programs to copy.
 
-The program runs in [Psychoscript](https://github.com/anomalyco/psychoscript), inside the command. It has no files, network or processes of its own, only `tools`.
+The program runs in [Psychoscript](https://github.com/anomalyco/psychoscript), inside the command. It has no files or network of its own, only `tools`. `tools.run` runs any other program, such as `curl`, in your directory and with your environment:
+
+```js
+const { exit_code, stdout, stderr } = await tools.run({ command: ["curl", "--fail", "--silent", "https://example.com"] });
+```
 
 ## Safety
 
@@ -142,7 +146,7 @@ There are no unit tests. Every test runs the real command against real programs:
 
 | Test | Covers |
 |---|---|
-| `nix/e2e/*.sh` | GTK apps and Chromium on a private niri and in started compositors: reading, refs, mouse, keyboard, screenshots, programs, stopping. Four scripts, each on its own desktop: `flake.nix` joins the files in the order it lists them |
+| `nix/e2e/*.sh` | GTK apps and Chromium on a private niri and in started compositors: reading, refs, mouse, keyboard, screenshots, programs, stopping. Also the programs in `examples/` and in `bloodbend --help`. Four scripts, each on its own desktop: `flake.nix` joins the files in the order it lists them |
 | `pkg/dbus-test` | the D-Bus library against a private bus and a peer written with another library, and the examples in its README |
 | `pkg/wayland-test` | the Wayland library against a headless sway, and the examples in its README |
 | `test/distros.sh BINARY` | the released file on Debian and Fedora in containers, with their own apps, niri and xwayland-satellite |
@@ -180,8 +184,7 @@ Dep { name: "fds", source: .Git { url: "https://github.com/ericc-ch/bloodbend.gi
 
 `caps` is what the package's `package.blood` declares; `fds` and `wayland` also need `allow_ffi`. Use the same `rev`
 for every package you take from here. A package that brings another with it, as `atspi` brings `dbus`, also needs a
-`grants` entry for it unless you depend on that one yourself; `blood pkg add` prints the line. `nix flake check` builds
-a project that depends on all of them.
+`grants` entry for it unless you depend on that one yourself; `blood pkg add` prints the line.
 
 ## Release
 
