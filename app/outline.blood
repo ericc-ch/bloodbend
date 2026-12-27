@@ -40,8 +40,7 @@ pub fn Outlines.write(mut o: Outlines, window: desktop.WindowId, nodes: Vec<desk
         if i > 0 && nodes[i - 1].control && n.role == "label" && n.depth > nodes[i - 1].depth && n.name == nodes[i - 1].name { continue }
         let id = ""
         if n.control || is_cut(n.name) || is_cut(n.text) {
-            let before: Option<u64> = try { .Some(known.get(key_of(window, n.handle))?) } catch { std.NotFound { .. } => .None }
-            if before is .Some(at) {
+            if known.lookup(key_of(window, n.handle)) is .Some(at) {
                 listed[at] = true
                 id = o.refs[at].id.clone()
             } else {

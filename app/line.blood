@@ -13,14 +13,12 @@ pub fn Lines.close(move lines: Lines) {
     let _ = std.sync.Mutex.into_inner<Waiting>(move waiting)
 }
 
-priv fn Waiting.of(w: Waiting, line: str) -> Vec<u64> { w.tickets.get(line) catch { std.NotFound { .. } => [] } }
+priv fn Waiting.of(w: Waiting, line: str) -> Vec<u64> { w.tickets.lookup(line) ?? [] }
 
 pub fn Lines.join(lines: Lines, line: str) -> u64 {
     lines.waiting.with { mut w =>
         w.last += 1
-        let tickets = w.of(line)
-        tickets.push(w.last)
-        w.tickets.insert(line.clone(), tickets)
+        w.tickets.push_entry(line.clone(), w.last)
         w.last
     }
 }

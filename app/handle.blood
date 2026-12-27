@@ -7,11 +7,9 @@ pub struct State {
 
 pub fn State.new(start: i64) -> State { State { outlines: Outlines.new(start), mouse_at: Map.new() } }
 
-pub fn State.mouse_on(s: State, compositor: str) -> Option<desktop.Point> {
-    try { .Some(s.mouse_at.get(compositor)?) } catch { std.NotFound { .. } => .None }
-}
+pub fn State.mouse_on(s: State, compositor: str) -> Option<desktop.Point> { s.mouse_at.lookup(compositor) }
 
-pub fn handle(request: Request, desk: Desk, conn: std.os.Fd, stopped_before: str) -> Response needs { fds.Fds, std.Log, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Unix, std.tasks.Tasks } {
+pub fn handle(request: Request, desk: Desk, conn: std.os.Fd, stopped_before: str) -> Response needs { fds.Fds, std.Log, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Unix, std.tasks.Tasks } {
     try { answer_to(request, desk, conn, stopped_before)? } catch {
         std.sys.IoError { path, kind } => .Failed("$path: $kind")
         image.Error.Malformed | image.Error.Unsupported | image.Error.PixelLimit { .. } => .Failed("the picture can't be encoded")
@@ -19,7 +17,7 @@ pub fn handle(request: Request, desk: Desk, conn: std.os.Fd, stopped_before: str
     }
 }
 
-priv fn answer_to(request: Request, desk: Desk, conn: std.os.Fd, stopped_before: str) -> Response needs { fds.Fds, std.Log, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, image.Error, std.sys.IoError } {
+priv fn answer_to(request: Request, desk: Desk, conn: std.os.Fd, stopped_before: str) -> Response needs { fds.Fds, std.Log, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, image.Error, std.sys.IoError } {
     match request {
         .Status {} => .Status(Status {
             pid: std.sys.Process.pid()
@@ -30,9 +28,9 @@ priv fn answer_to(request: Request, desk: Desk, conn: std.os.Fd, stopped_before:
         })
         .ListCompositors {} => .Compositors(Overview {
             compositors: every_compositor(desk, conn, stopped_before)?
-            can_start: startable(desk.programs)
-            x11_apps: can_run_x11(desk.programs)
-            cannot_control: uncontrolled(desk.paths.runtime, desk.programs)?
+            can_start: startable()
+            x11_apps: can_run_x11()
+            cannot_control: uncontrolled(desk.paths.runtime)?
         })
         .ListWindows {} => .Windows(every_window(desk, conn, stopped_before)?)
         .StartCompositor { name, r#type, size } => {

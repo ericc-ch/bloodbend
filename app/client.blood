@@ -89,18 +89,9 @@ priv fn render_compositors(all: Vec<Compositor>) -> str {
 }
 
 priv fn aligned(rows: Vec<Vec<str>>) -> str {
-    let widths: Vec<i32> = []
-    for row in rows {
-        for i in 0..row.len() - 1 {
-            if i == widths.len() { widths.push(0) }
-            widths[i] = std.num.max(widths[i], row[i].len().to_i32())
-        }
-    }
+    let widths = std.text.column_widths(rows)
     let out = ""
-    for row in rows {
-        for i in 0..row.len() - 1 { out.push("${row[i]}${" ".repeat((widths[i] - row[i].len().to_i32()).to_u64())}  ") }
-        out.push("${row[row.len() - 1]}\n")
-    }
+    for row in rows { std.text.push_row(mut out, row, widths) }
     out
 }
 

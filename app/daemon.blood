@@ -3,7 +3,6 @@ namespace bloodbend
 const CLIENT_TIMEOUT_MS: i64 = 10_000
 const WORKERS: u64 = 32
 const WATCH_STEP_NS: u64 = 20_000_000
-const SUPERVISE_STEP_NS: u64 = 100_000_000
 const SIGNAL: u64 = 1
 const CLIENT: u64 = 2
 const STOPPED: str = "blocked: ${guard.STOPPED}"
@@ -18,12 +17,10 @@ pub struct Sockets {
 
 pub struct Desk {
     pub paths: Paths
-    pub programs: str
     pub sockets: Sockets
     pub state: std.sync.Mutex<State>
     pub lines: Lines
     pub compositors: Compositors
-    pub quit: std.sync.Atomic<bool>
 }
 
 pub fn Desk.running(desk: Desk) -> Vec<str> needs { std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Unix } fails { std.sys.IoError } {
@@ -33,7 +30,7 @@ pub fn Desk.running(desk: Desk) -> Vec<str> needs { std.sys.Fs, std.sys.Net, std
 }
 
 priv fn Desk.close(move desk: Desk) {
-    let Desk { paths: _, programs: _, sockets: _, state, lines, compositors, quit: _ } = desk
+    let Desk { paths: _, sockets: _, state, lines, compositors } = desk
     let _ = std.sync.Mutex.into_inner<State>(move state)
     Lines.close(move lines)
     Compositors.close(move compositors)
@@ -44,7 +41,7 @@ priv fn listen(path: str) -> std.os.Fd needs { std.sys.Fs, std.sys.Unix } fails 
     std.sys.Unix.listen_with_mode(path, 64, 0o600)?
 }
 
-pub fn serve(paths: Paths, programs: str, sockets: Sockets, state_dir: str) needs { fds.Fds, std.Log, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Signals, std.sys.Stdio, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, std.sys.IoError } {
+pub fn serve(paths: Paths, sockets: Sockets, state_dir: str) needs { fds.Fds, std.Log, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Signals, std.sys.Stdio, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, std.sys.IoError } {
     let signals = std.sys.Signals.open([.Int, .Term, .Hup])?
     defer std.sys.Signals.close(move signals)?
     accessibility.enable(sockets.session_bus) catch { e => std.sys.Stdio.eprintln("bloodbend: ${e.message()}") }
@@ -55,9 +52,8 @@ pub fn serve(paths: Paths, programs: str, sockets: Sockets, state_dir: str) need
     defer std.sys.Net.close_quiet(move listener)
     defer std.sys.Fs.remove(paths.socket())?
     let desk = Desk {
-        paths: paths.clone(), programs: programs.clone(), sockets: sockets.clone()
+        paths: paths.clone(), sockets: sockets.clone()
         state: std.sync.Mutex.new<State>(State.new(next_start(state_dir)?)), lines: Lines.new(), compositors: Compositors.new()
-        quit: std.sync.Atomic.new<bool>(false)
     }
     std.sys.Stdio.eprintln("bloodbend: listening on ${paths.socket()}")
     scope {
@@ -72,20 +68,20 @@ priv fn host(desk: Desk) needs { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys
     provide { std.sys.Unix.Live } { desk.compositors.host(desk.paths) }
 }
 
-priv fn staff(left: u64, listener: std.os.Fd, desk: Desk, signals: std.sys.SignalWatcher, everything: std.tasks.CancelToken) needs { fds.Fds, std.Log, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Signals, std.sys.Stdio, std.tasks.Tasks } {
+priv fn staff(left: u64, listener: std.os.Fd, desk: Desk, signals: std.sys.SignalWatcher, everything: std.tasks.CancelToken) needs { fds.Fds, std.Log, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Signals, std.sys.Stdio, std.tasks.Tasks } {
     if left == 0 {
-        supervise(signals, desk)
+        wait_for_the_end(signals)
         everything.cancel()
         return
     }
     scope {
-        let worker = fork { work(listener, desk) }
+        let worker = fork { work(listener, desk, everything) }
         staff(left - 1, listener, desk, signals, everything)
         std.tasks.Task.join_ok(move worker)
     }
 }
 
-priv fn supervise(signals: std.sys.SignalWatcher, desk: Desk) needs { std.sys.Poll, std.sys.Signals, std.sys.Stdio } {
+priv fn wait_for_the_end(signals: std.sys.SignalWatcher) needs { std.sys.Poll, std.sys.Signals, std.sys.Stdio } {
     try {
         let poller = std.sys.Poll.open()?
         defer std.sys.Poll.close(mut poller)?
@@ -93,16 +89,14 @@ priv fn supervise(signals: std.sys.SignalWatcher, desk: Desk) needs { std.sys.Po
             std.sys.Poll.register_fd(mut poller, fd, std.sys.Token { raw: SIGNAL }, std.sys.Interest.of(.Readable))?
         }
         let events: Vec<std.sys.PollEvent> = []
-        while !desk.quit.load(std.sync.Ordering.Acquire) {
-            if std.sys.Poll.wait(mut poller, mut events, .Some(SUPERVISE_STEP_NS))? > 0 { return }
-        }
+        let _ = std.sys.Poll.wait(mut poller, mut events, .None)?
     } catch { std.sys.IoError { path, kind } => std.sys.Stdio.eprintln("bloodbend: $path $kind") }
 }
 
-priv fn work(listener: std.os.Fd, desk: Desk) needs { fds.Fds, std.Log, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Stdio, std.tasks.Tasks } {
+priv fn work(listener: std.os.Fd, desk: Desk, everything: std.tasks.CancelToken) needs { fds.Fds, std.Log, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Stdio, std.tasks.Tasks } {
     provide { std.sys.Unix.Live } {
         while !std.tasks.scope_cancelled() {
-            try { answer(listener, desk)? } catch {
+            try { answer(listener, desk, everything)? } catch {
                 std.sys.IoError { path, kind } => if !std.tasks.scope_cancelled() { std.sys.Stdio.eprintln("bloodbend: client: $path $kind") }
                 std.tasks.Timeout | std.Malformed { .. } => if !std.tasks.scope_cancelled() { std.sys.Stdio.eprintln("bloodbend: a client left without sending a whole request") }
             }
@@ -110,7 +104,7 @@ priv fn work(listener: std.os.Fd, desk: Desk) needs { fds.Fds, std.Log, std.sys.
     }
 }
 
-priv fn answer(listener: std.os.Fd, desk: Desk) needs { fds.Fds, std.Log, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Stdio, std.sys.Unix, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, std.tasks.Timeout } {
+priv fn answer(listener: std.os.Fd, desk: Desk, everything: std.tasks.CancelToken) needs { fds.Fds, std.Log, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Stdio, std.sys.Unix, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, std.tasks.Timeout } {
     let conn = std.sys.Unix.accept(listener)?
     defer std.sys.Net.close_quiet(move conn)
     let stopped_before = last_stop(desk.paths)
@@ -122,7 +116,7 @@ priv fn answer(listener: std.os.Fd, desk: Desk) needs { fds.Fds, std.Log, std.sy
         unless_interrupted(conn, request, desk, stopped_before)
     } catch { std.json.Bad { .. } => Option<Response>.Some(.Failed("the daemon can't read this request; restart it if you upgraded bloodbend")) }
     if response is .Some(r) { give(conn, r)? }
-    if ends { desk.quit.store(true, std.sync.Ordering.Release) }
+    if ends { everything.cancel() }
 }
 
 priv fn give(conn: std.os.Fd, response: Response) needs { std.sys.Net, std.tasks.Tasks } fails { std.sys.IoError, std.tasks.Timeout } {
@@ -130,7 +124,7 @@ priv fn give(conn: std.os.Fd, response: Response) needs { std.sys.Net, std.tasks
     with_timeout(std.time.millis(CLIENT_TIMEOUT_MS)) { std.sys.Net.send(conn, std.bytes.of_str(line))? }
 }
 
-priv fn unless_interrupted(conn: std.os.Fd, request: Request, desk: Desk, stopped_before: str) -> Option<Response> needs { fds.Fds, std.Log, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Stdio, std.sys.Unix, std.tasks.Tasks } {
+priv fn unless_interrupted(conn: std.os.Fd, request: Request, desk: Desk, stopped_before: str) -> Option<Response> needs { fds.Fds, std.Log, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Stdio, std.sys.Unix, std.tasks.Tasks } {
     let accepted_at = stopped_before.clone()
     let done = std.sync.Mutex.new<Option<Response>>(.None)
     let why: Option<Interruption> = race {

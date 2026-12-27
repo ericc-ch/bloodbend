@@ -60,9 +60,9 @@ pub fn niri_of(pid: u32, name: str, runtime: str) -> Option<Niri> needs { std.sy
     .None
 }
 
-pub fn startable(path: str) -> Vec<Startable> needs { std.sys.Fs, std.sys.Process } {
+pub fn startable() -> Vec<Startable> needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
     let out: Vec<Startable> = [Startable { r#type: .Wland, version: wland.version() }]
-    if !is_installed(NIRI, path) { return out }
+    if !is_installed(NIRI) { return out }
     let ask = std.sys.command(NIRI)
     ask.args = ["--version"]
     let answer = std.sys.Process.run(ask) catch { std.sys.IoError { .. } | std.sys.Nonzero { .. } => return out }
@@ -72,10 +72,10 @@ pub fn startable(path: str) -> Vec<Startable> needs { std.sys.Fs, std.sys.Proces
 
 pub fn is_name_of_found(name: str) -> bool { name == NIRI || name.starts_with("$NIRI-$DISPLAY") }
 
-pub fn uncontrolled(runtime: str, path: str) -> Vec<str> needs { std.sys.Fs, std.sys.Net, std.sys.Unix } fails { std.sys.IoError } {
+pub fn uncontrolled(runtime: str) -> Vec<str> needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Unix } fails { std.sys.IoError } {
     let out: Vec<str> = []
     for f in compositors_in(runtime)? { if f.program != NIRI && !out.contains(known_as(f.program)) { out.push(known_as(f.program)) } }
-    for (program, name) in PROGRAMS { if !out.contains(name) && is_installed(program, path) { out.push(name.clone()) } }
+    for (program, name) in PROGRAMS { if !out.contains(name) && is_installed(program) { out.push(name.clone()) } }
     out.sort()
     out
 }
@@ -85,13 +85,6 @@ priv fn known_as(running: str) -> str {
     running.clone()
 }
 
-pub fn can_run_x11(path: str) -> bool needs { std.sys.Fs } { is_installed(SATELLITE, path) }
+pub fn can_run_x11() -> bool needs { std.sys.Env, std.sys.Fs } { is_installed(SATELLITE) }
 
-fn is_installed(program: str, path: str) -> bool needs { std.sys.Fs } {
-    for folder in path.split(":") {
-        if folder.is_empty() { continue }
-        let there = std.sys.Fs.exists("$folder/$program") catch { std.sys.IoError { .. } => false }
-        if there { return true }
-    }
-    false
-}
+priv fn is_installed(program: str) -> bool needs { std.sys.Env, std.sys.Fs } { std.sys.which(program, .BinaryOnly).is_some() }

@@ -102,7 +102,7 @@ priv fn focus_now(windows: Vec<desktop.Window>) -> str {
 }
 
 priv fn focused_in(windows: Vec<desktop.Window>) -> Option<desktop.WindowId> {
-    if windows.find({ w => w.focused }) is .Some(w) { .Some(w.id.clone()) } else { .None }
+    windows.find({ w => w.focused }).map { move w => w.id }
 }
 
 priv fn progress_in(note: str) -> Progress needs { std.sys.Fs } {

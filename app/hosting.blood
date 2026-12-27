@@ -27,6 +27,7 @@ priv fn host_one(all: Compositors, plan: Plan, paths: Paths) needs { std.sys.Clo
         .Niri => race { link.run(setup), run_niri(all, link, plan, paths) }
     }
     link.end(why)
+    all.settle(plan.name)
 }
 
 priv fn run_niri(all: Compositors, link: wland.Link, plan: Plan, paths: Paths) -> str needs { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Unix, std.tasks.Tasks } {
@@ -35,7 +36,7 @@ priv fn run_niri(all: Compositors, link: wland.Link, plan: Plan, paths: Paths) -
 }
 
 priv fn inside(all: Compositors, link: wland.Link, plan: Plan, paths: Paths) -> str needs { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, std.sys.IoError } {
-    while link.phase() == .Starting { pause(NIRI_STEP_MS)? }
+    if !link.wait_until_ready() { fail .Blocked("cancelled") }
     let config = "${paths.root}/${plan.name}.kdl"
     let log = "${paths.root}/${plan.name}-niri.log"
     std.sys.write_text(config, NIRI_CONFIG)?
@@ -48,7 +49,7 @@ priv fn inside(all: Compositors, link: wland.Link, plan: Plan, paths: Paths) -> 
         if niri_of(child.pid(), plan.name, paths.runtime)? is .Some(found) { if shows(found, plan.size)? { all.note_niri(found) } }
         pause(NIRI_STEP_MS)?
     }
-    while child.try_wait()?.is_none() { pause(NIRI_STEP_MS)? }
+    let _ = child.wait_within(std.u64.MAX)?
     "niri ended; see $log"
 }
 

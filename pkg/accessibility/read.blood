@@ -51,8 +51,9 @@ priv fn outline(nodes: Vec<atspi.Node>, at: u64, depth: u32, mut out: Vec<deskto
 }
 
 priv fn number(x: f64) -> str {
-    let text = "$x"
-    if text.ends_with(".0") { text[0..text.len() - 2].clone() } else { text }
+    let text = ""
+    std.text.push_f64_shortest_compact(mut text, x)
+    text
 }
 
 priv fn prose(nodes: Vec<atspi.Node>, n: atspi.Node) -> str {

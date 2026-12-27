@@ -113,7 +113,7 @@ priv fn run_daemon() needs { fds.Fds, std.sys.Clock, std.sys.Env, std.sys.Fs, st
     let system_bus = dbus.Address.system() catch { e => fail .Invalid(e.message()) }
     let session_bus = dbus.Address.session() catch { e => fail .Invalid(e.message()) }
     let sockets = Sockets { session_bus, system_bus }
-    provide { std.Log.Null } { provide { log.File(log.File.Config { path: log_path, max_bytes: 5_000_000, keep: 2, create_parent_dir: true }) } { serve(paths, std.sys.Env.var("PATH") ?? "", sockets, state)? } }
+    provide { std.Log.Null } { provide { log.File(log.File.Config { path: log_path, max_bytes: 5_000_000, keep: 2, create_parent_dir: true }), std.sys.Env.Snapshot } { serve(paths, sockets, state)? } }
 }
 
 priv fn daemon(cmd: DaemonCmd) -> u8 needs { fds.Fds, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Signals, std.sys.Stdio, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, std.sys.IoError } {
@@ -135,7 +135,7 @@ priv fn window(cmd: WindowCmd) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Ne
         .WaitForText { window, text, timeout_ms, json } => send(.WaitForText { window: window.clone(), text: text.clone(), timeout_ms }, json)?
         .WaitForTextGone { window, text, timeout_ms, json } => send(.WaitForTextGone { window: window.clone(), text: text.clone(), timeout_ms }, json)?
         .Screenshot { window, save_to, json } => {
-            let path: Option<str> = if save_to is .Some(p) { .Some(absolute(p)?) } else { .None }
+            let path = save_to.clone().map({ move p => absolute(p)? })
             send(.ScreenshotWindow { window: window.clone(), save_to: path }, json)?
         }
         .Focus { window, acting } => send_step(.FocusWindow { window: window.clone() }, acting)?
@@ -164,9 +164,8 @@ priv fn mouse(cmd: MouseCmd) -> u8 needs { std.sys.Env, std.sys.Net, std.sys.Std
 priv fn screen(cmd: ScreenCmd) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Stdio, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, std.sys.IoError } {
     match cmd {
         .Screenshot { compositor, r#region, save_to, json } => {
-            let path: Option<str> = if save_to is .Some(p) { .Some(absolute(p)?) } else { .None }
-            let area: Option<desktop.Rect> = if r#region is .Some(r) { .Some(r.rect) } else { .None }
-            send(.Screenshot { compositor: compositor.clone(), save_to: path, r#region: area }, json)?
+            let path = save_to.clone().map({ move p => absolute(p)? })
+            send(.Screenshot { compositor: compositor.clone(), save_to: path, r#region: r#region.map { move r => r.rect } }, json)?
         }
     }
 }

@@ -2,9 +2,8 @@ namespace bloodbend
 
 const MAX_NAME: u64 = 32
 const MAX_SIDE: i32 = 8192
-const STATE_STEP_MS: i64 = 5
 
-priv struct Started { link: wland.Link, r#type: CompositorType, niri: Option<Niri> }
+priv struct Started { link: wland.Link, r#type: CompositorType, niri: Option<Niri>, settled: std.sync.Shared<std.sync.WaitFlag> }
 
 priv fn Started.name(one: Started) -> str { one.link.name.clone() }
 
@@ -14,7 +13,8 @@ priv fn Started.phase(one: Started) -> wland.Phase {
 }
 
 priv fn Started.release(move one: Started) {
-    let Started { link, r#type: _, niri: _ } = one
+    let Started { link, r#type: _, niri: _, settled } = one
+    std.sync.Shared.release(move settled)
     wland.Link.release(move link)
 }
 
@@ -54,6 +54,13 @@ fn Compositors.has_niri(all: Compositors, name: str) -> bool { all.niri_in(name)
 fn Compositors.note_niri(all: Compositors, found: Niri) {
     all.links.with { mut links =>
         for i in 0..links.len() { if links[i].name() == found.name { links[i].niri = .Some(found.clone()) } }
+    }
+    all.settle(found.name)
+}
+
+fn Compositors.settle(all: Compositors, name: str) {
+    all.links.with { mut links =>
+        for i in 0..links.len() { if links[i].name() == name { links[i].settled.with { f => f.notify_all() } } }
     }
 }
 
@@ -103,27 +110,33 @@ pub fn Compositors.gone(all: Compositors) -> Vec<(str, str)> {
     }
 }
 
-pub fn Compositors.start(all: Compositors, name: str, r#type: CompositorType, size: Size) needs { std.tasks.Tasks } fails { desktop.Error } {
+pub fn Compositors.start(all: Compositors, name: str, r#type: CompositorType, size: Size) fails { desktop.Error } {
     let plain = !name.is_empty() && name.len() <= MAX_NAME && std.slice.all(std.bytes.of_str(name), { c => c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-' })
     if !plain { fail .Invalid("a compositor's name has lowercase letters, digits and - only, at most $MAX_NAME of them") }
     if size.w < 1 || size.h < 1 || size.w > MAX_SIDE || size.h > MAX_SIDE { fail .Invalid("each side of a compositor's screen is 1 to $MAX_SIDE pixels") }
     if is_name_of_found(name) { fail .Invalid("names such as $NIRI are for compositors that bloodbend finds running; choose another") }
     if all.names().contains(name) { fail .Invalid("there already is a compositor $name") }
-    all.links.with { mut links => links.push_linear(Started { link: wland.Link.new(name, size.w, size.h), r#type, niri: .None }) }
+    let link = wland.Link.new(name, size.w, size.h)
+    let settled = match r#type {
+        .Wland => link.readiness()
+        .Niri => std.sync.Shared.new(std.sync.WaitFlag.new())
+    }
+    defer std.sync.Shared.release(move settled)
+    all.links.with { mut links => links.push_linear(Started { link: move link, r#type, niri: .None, settled: settled.share() }) }
     let _ = all.starts.try_send(Plan { name: name.clone(), r#type, size })
-    while all.phase(name) == .Starting { pause(STATE_STEP_MS)? }
+    if !settled.with({ f => f.wait_cancel(.None) }) { fail .Blocked("cancelled") }
     if all.phase(name) is .Ended { why } {
         all.remove(name)
         fail .Unavailable(why.clone())
     }
 }
 
-pub fn Compositors.stop(all: Compositors, name: str) needs { std.tasks.Tasks } fails { desktop.Error } {
+pub fn Compositors.stop(all: Compositors, name: str) fails { desktop.Error } {
     if is_name_of_found(name) { fail .Refused("bloodbend didn't start $name, so it can't stop it") }
     let link = all.find(name)?
     defer wland.Link.release(move link)
     link.stop()
-    while !(link.phase() is .Ended { .. }) { pause(STATE_STEP_MS)? }
+    if !link.wait_until_ended() { fail .Blocked("cancelled") }
     all.remove(name)
 }
 

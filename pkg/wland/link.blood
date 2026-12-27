@@ -26,18 +26,25 @@ pub struct Link {
     pub name: str
     priv scene: std.sync.Shared<std.sync.Mutex<Scene>>
     priv news: std.sync.Shared<std.sync.Channel<News>>
+    priv ready: std.sync.Shared<std.sync.WaitFlag>
+    priv ended: std.sync.Shared<std.sync.WaitFlag>
 }
 
 pub fn Link.new(name: str, w: i32, h: i32) -> Link {
-    Link { name: name.clone(), scene: std.sync.Shared.new_mutex(Scene.new(w, h)), news: std.sync.Shared.new(std.sync.Channel.unbounded<News>()) }
+    Link {
+        name: name.clone(), scene: std.sync.Shared.new_mutex(Scene.new(w, h)), news: std.sync.Shared.new(std.sync.Channel.unbounded<News>())
+        ready: std.sync.Shared.new(std.sync.WaitFlag.new()), ended: std.sync.Shared.new(std.sync.WaitFlag.new())
+    }
 }
 
-pub fn Link.share(link: Link) -> Link { Link { name: link.name.clone(), scene: link.scene.share(), news: link.news.share() } }
+pub fn Link.share(link: Link) -> Link { Link { name: link.name.clone(), scene: link.scene.share(), news: link.news.share(), ready: link.ready.share(), ended: link.ended.share() } }
 
 pub fn Link.release(move link: Link) {
-    let Link { name: _, scene, news } = link
+    let Link { name: _, scene, news, ready, ended } = link
     std.sync.Shared.release_mutex(move scene)
     std.sync.Shared.release_with(move news) { move c => std.sync.Channel.release(move c) }
+    std.sync.Shared.release(move ready)
+    std.sync.Shared.release(move ended)
 }
 
 pub fn Link.stop(link: Link) { link.news.with { c => c.close() } }
@@ -46,7 +53,17 @@ pub fn Link.phase(link: Link) -> Phase { std.sync.Shared.with_mutex(link.scene, 
 
 fn Link.send(link: Link) { link.news.with { c => let _ = c.try_send(.CallsWait) } }
 
-pub fn Link.end(link: Link, why: str) { std.sync.Shared.with_mutex(link.scene) { mut s => s.phase = .Ended { why: why.clone() } } }
+pub fn Link.readiness(link: Link) -> std.sync.Shared<std.sync.WaitFlag> { link.ready.share() }
+
+pub fn Link.wait_until_ready(link: Link) -> bool { link.ready.with({ f => f.wait_cancel(.None) }) }
+
+pub fn Link.wait_until_ended(link: Link) -> bool { link.ended.with({ f => f.wait_cancel(.None) }) }
+
+pub fn Link.end(link: Link, why: str) {
+    std.sync.Shared.with_mutex(link.scene) { mut s => s.phase = .Ended { why: why.clone() } }
+    link.ready.with { f => f.notify_all() }
+    link.ended.with { f => f.notify_all() }
+}
 
 pub fn Link.run(link: Link, setup: Setup) -> str needs { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Unix, std.tasks.Tasks } {
     defer link.stop()
@@ -123,7 +140,11 @@ priv fn hear(conn: std.os.Fd, link: Link, log: str) -> str needs { std.sys.Net }
             let size = std.bytes.load_u32_le(inbox, 0).to_u64() + 4
             if inbox.len() < size { inbox.reserve(size - inbox.len()); break }
             let frames = read_frames(inbox.view_of()[4..size])?
-            std.sync.Shared.with_mutex(link.scene) { mut s => for frame in frames { s.receive(frame) } }
+            let phase = std.sync.Shared.with_mutex(link.scene) { mut s =>
+                for frame in frames { s.receive(frame) }
+                s.phase.clone()
+            }
+            if phase == .Running { link.ready.with { f => f.notify_all() } }
             link.send()
             inbox.consume(size)
         }
