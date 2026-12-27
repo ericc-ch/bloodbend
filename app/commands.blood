@@ -479,6 +479,17 @@ pub enum MouseCmd {
       bloodbend mouse down --window work:1 --x 100 --y 200 --release-after-ms 10000
       bloodbend mouse move --window work:1 --x 400 --y 200
       bloodbend mouse up --window work:1
+
+    To draw a line through many points, use `execute`. Wait 16 ms after each point, because browsers merge moves
+    that come faster:
+      const window = "work:1";
+      const points = [{ x: 100, y: 200 }, { x: 110, y: 205 }, { x: 120, y: 215 }];
+      await tools.mouse.down({ window, ...points[0], release_after_ms: 20000, instant: true });
+      for (const point of points) {
+        await tools.mouse.move({ window, ...point, instant: true });
+        await tools.sleep({ ms: 16 });
+      }
+      await tools.mouse.up({ window });
     """)
     Down {
         @cli.Command(help: "The window you mean. Fails if this window doesn't have the focus", value_name: "ID") window: desktop.WindowId
