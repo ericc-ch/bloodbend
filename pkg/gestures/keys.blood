@@ -48,11 +48,12 @@ pub fn plan(text: str) -> Vec<Typing> {
         let code: u32 = ch
         let c = std.text.from_scalar(code)
         if on_us_keyboard(c) is .Some(s) { now.strokes.push(s); continue }
-        if !now.lent.contains(code) {
+        let spare = now.lent.index_of(code) catch { std.NotFound { .. } => {
             if now.lent.len() == SPARES { out.push(move now); now = Typing { strokes: [], lent: [] } }
             now.lent.push(code)
-        }
-        for i in 0..now.lent.len() { if now.lent[i] == code { now.strokes.push(Stroke { key: FIRST_SPARE + i.to_u32(), modifiers: 0 }) } }
+            now.lent.len() - 1
+        } }
+        now.strokes.push(Stroke { key: FIRST_SPARE + spare.to_u32(), modifiers: 0 })
     }
     if !now.strokes.is_empty() { out.push(move now) }
     out

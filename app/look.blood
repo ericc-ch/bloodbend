@@ -59,8 +59,7 @@ pub fn screenshot_window(window: desktop.WindowId, save_to: Option<str>, paths: 
 }
 
 priv fn prune(dir: str) needs { std.sys.Fs } fails { std.sys.IoError } {
-    let names: Vec<str> = []
-    for entry in std.sys.Fs.list(dir)? { if entry.name.ends_with(".png") { names.push(entry.name.clone()) } }
+    let names = std.sys.Fs.list(dir)?.map({ entry => entry.name.clone() }).filter({ name => name.ends_with(".png") })
     if names.len() <= KEPT_SHOTS { return }
     names.sort()
     for i in 0..names.len() - KEPT_SHOTS {

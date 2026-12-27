@@ -33,8 +33,8 @@ pub fn Compositors.close(move all: Compositors) {
 
 fn Compositors.life(all: Compositors, name: str) -> Option<desktop.Life> {
     all.started.with { mut started =>
-        for i in 0..started.len() { if started[i].name == name { return .Some(started[i].life.share()) } }
-        .None
+        let i = started.find_index({ one => one.name == name }) ?? return .None
+        .Some(started[i].life.share())
     }
 }
 
@@ -47,8 +47,8 @@ pub fn Compositors.link(all: Compositors, name: str) -> Option<wland.Link> {
 
 pub fn Compositors.niri_in(all: Compositors, name: str) -> Option<niri.Instance> {
     all.started.with { mut started =>
-        for i in 0..started.len() { if started[i].name == name { return started[i].niri.clone() } }
-        .None
+        let i = started.find_index({ one => one.name == name }) ?? return .None
+        started[i].niri.clone()
     }
 }
 
@@ -94,11 +94,7 @@ priv fn check_new(all: Compositors, name: str) fails { desktop.Error } {
     let plain = !name.is_empty() && name.len() <= MAX_NAME && std.slice.all(std.bytes.of_str(name), { c => c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-' })
     if !plain { fail .Invalid("a compositor's name has lowercase letters, digits and - only, at most $MAX_NAME of them") }
     if is_name_of_found(name) { fail .Invalid("names such as $NIRI are for compositors that bloodbend finds running; choose another") }
-    let taken = all.started.with { mut started =>
-        for i in 0..started.len() { if started[i].name == name { return true } }
-        false
-    }
-    if taken { fail .Invalid("there already is a compositor $name") }
+    if all.started.with({ mut started => started.any({ one => one.name == name }) }) { fail .Invalid("there already is a compositor $name") }
 }
 
 pub fn Compositors.start_wland(all: Compositors, name: str, size: Option<Size>) fails { desktop.Error } {

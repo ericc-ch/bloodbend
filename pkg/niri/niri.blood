@@ -80,9 +80,8 @@ pub layer Windows.Niri(at: Instance, origin: Origin, picture_file: str): desktop
     }
     fn list() -> Vec<desktop.Window> fails { desktop.Error } {
         let r: WindowsReply = query(at.socket, "\"Windows\"")?
-        let on_screen: Vec<u64> = []
         let all: WorkspacesReply = query(at.socket, "\"Workspaces\"")?
-        for w in all.workspaces { if w.is_active { on_screen.push(w.id) } }
+        let on_screen = all.workspaces.filter({ w => w.is_active }).map({ w => w.id })
         r.windows.map { w => desktop.Window {
             id: desktop.WindowId { compositor: at.name.clone(), number: w.id }, title: w.title.clone() ?? "", app_id: w.app_id.clone() ?? "", pid: w.pid
             workspace: w.workspace_id, focused: w.is_focused, floating: w.is_floating

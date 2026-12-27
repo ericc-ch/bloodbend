@@ -66,13 +66,11 @@ fn pick(mut client: atspi.Client, of: desktop.Window, display: Option<str>) -> P
     if frames.is_empty() { fail undescribed(of) }
     let siblings = desktop.Windows.list()?.filter { w => of.pid is .None || w.pid == of.pid }
     let twins = siblings.filter { w => w.title == of.title }.len()
-    let titled: Vec<Frame> = []
-    for f in frames { if f.window.title == of.title { titled.push(f.clone()) } }
+    let titled = frames.filter { f => f.window.title == of.title }
     if titled.is_empty() && owner is .Some(_) && frames.len() == 1 && siblings.len() == 1 { titled = move frames }
     if titled.is_empty() { fail undescribed(of) }
     if titled.len() > 1 && titled.len() == twins {
-        let active: Vec<Frame> = []
-        for f in titled { if f.window.states.has(.Active) == of.focused { active.push(f.clone()) } }
+        let active = titled.filter { f => f.window.states.has(.Active) == of.focused }
         if active.len() == 1 { return Picked { windows: [active[0].window.object.clone()], toolkit: active[0].toolkit.clone() } }
     }
     if titled.len() != 1 || twins > 1 {

@@ -84,13 +84,12 @@ fn Scene.origin(s: Scene, window: Surface) -> desktop.Point {
 }
 
 fn Scene.index(s: Scene, at: SurfaceId) -> Option<u64> {
-    for i in 0..s.surfaces.len() { if s.surfaces[i].at == at { return .Some(i) } }
-    .None
+    s.surfaces.find_index { one => one.at == at }
 }
 
 pub fn Scene.window(s: Scene, number: u64) -> Option<SurfaceId> {
-    for one in s.surfaces { if one.is_window() && one.number == number { return .Some(one.at) } }
-    .None
+    let i = s.surfaces.find_index({ one => one.is_window() && one.number == number }) ?? return .None
+    .Some(s.surfaces[i].at)
 }
 
 fn Scene.stack(s: Scene) -> Vec<u64> {

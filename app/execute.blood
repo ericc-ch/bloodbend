@@ -33,8 +33,7 @@ priv fn find_tool(name: str) -> Option<Tool> {
         Tool { name: "keyboard.up", request: "release_keys", acts: true }
         Tool { name: "screen.screenshot", request: "screenshot", acts: false }
     ]
-    for t in all { if t.name == name { return .Some(t.clone()) } }
-    .None
+    all.find { t => t.name == name }
 }
 
 const MAX_SAFE: f64 = 9007199254740991.0
