@@ -8,6 +8,7 @@ right=$(opened_on tiles env GDK_BACKEND=x11 zenity --entry --title=Right --text=
 does window wait-for-text --window "$left" --text Cancel
 does window focus --window "$left"
 does keyboard type --window "$left" --text tiled
+does window wait-for-text --window "$left" --text tiled
 has "typing in it" 'text="tiled"' b window read --window "$left"
 has "its screen" "tiles.png $size" b screen screenshot --compositor tiles --save-to "$work/tiles.png"
 does mouse click --window "$left" --x "$((${size%x*} / 2))" --y "$((${size#*x} / 2))"
@@ -21,6 +22,7 @@ window_of_tiles=$(b window list | grep -o '^niri:[0-9]* niri ' | cut -d' ' -f1)
 left=$(opened_on tiles zenity --entry --title=Left --text=x)
 does window focus --window "$(opened zenity --entry --title=Mine --text=x)"
 does keyboard type --window "$left" --text "bookkeeper"
+does window wait-for-text --window "$left" --text bookkeeper
 has "typing in it while the user is in another window" 'text="bookkeeper"' b window read --window "$left"
 does window close --window "$window_of_tiles"
 for _ in $(seq 100); do b compositor list | grep -q '^tiles .*gone' && break; sleep 0.05; done
@@ -37,6 +39,7 @@ other=$(b compositor list | grep -o '^niri-wayland-[0-9]*') || fail "a second ni
 inside=$(opened_on "$other" zenity --entry --title=Inside --text=x)
 does window wait-for-text --window "$inside" --text Cancel
 does keyboard type --window "$inside" --text second
+does window wait-for-text --window "$inside" --text second
 has "typing in a second niri" 'text="second"' b window read --window "$inside"
 kill -9 $other_niri; wait $other_niri 2> /dev/null || true
 no "a niri that ended is forgotten" "there is no compositor $other" b window read --window "$inside"

@@ -1,8 +1,8 @@
 work=$(mktemp -d)
 export HOME=$work/home XDG_CONFIG_HOME=$work/home/.config XDG_STATE_HOME=$work/home/.state
-export XDG_CACHE_HOME=$work/home/.cache XDG_DATA_HOME=$work/home/.data GSETTINGS_BACKEND=memory
-mkdir -p "$HOME" "$XDG_CONFIG_HOME/gtk-4.0"
-printf '[Settings]\ngtk-cursor-blink=false\n' > "$XDG_CONFIG_HOME/gtk-4.0/settings.ini"
+export XDG_CACHE_HOME=$work/home/.cache XDG_DATA_HOME=$work/home/.data GSETTINGS_BACKEND=keyfile
+mkdir -p "$HOME" "$XDG_CONFIG_HOME/glib-2.0/settings"
+printf '[org/gnome/desktop/interface]\ncursor-blink=false\nenable-animations=false\n' > "$XDG_CONFIG_HOME/glib-2.0/settings/keyfile"
 bloodbend-desktop "$work/run" > "$work/desktop.log" 2>&1 &
 desktop=$!
 trap 'kill $desktop 2> /dev/null || true; wait; rm -rf "$work"' EXIT
