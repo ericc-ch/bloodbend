@@ -84,7 +84,7 @@ priv fn dials(listener: std.os.Fd, mut child: std.sys.IoChild) -> bool needs { s
 
 priv fn hear(conn: std.os.Fd, link: Link, log: str) -> str needs { std.sys.Net } fails { std.sys.IoError, Malformed } {
     let inbox = std.bytes.Bytes.new()
-    while std.sys.Net.recv(conn, mut inbox)? > 0 {
+    while !std.tasks.scope_cancelled() && std.sys.Net.recv(conn, mut inbox)? > 0 {
         while inbox.len() >= 4 {
             let size = std.bytes.load_u32_le(inbox, 0).to_u64() + 4
             if inbox.len() < size { inbox.reserve(size - inbox.len()); break }
