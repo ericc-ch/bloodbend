@@ -1,7 +1,7 @@
 no "a niri has its window's size" "leave the size out" b compositor start --name tiles --type niri --size 1200x800
 does compositor start --name tiles --type niri
-has "a niri that bloodbend started" '"started_by_bloodbend":true' compositor tiles
-window_of_tiles=$(b window list | grep '"app_id":"niri"' | identified) || fail "a started niri is a window on the user's desktop" "$(b window list)"
+has "a niri that bloodbend started" '"startedByBloodbend":true' compositor tiles
+window_of_tiles=$(b window list | grep '"appId":"niri"' | identified) || fail "a started niri is a window on the user's desktop" "$(b window list)"
 size=$(size_of tiles)
 left=$(opened_on tiles zenity --entry --title=Left --text=x)
 right=$(opened_on tiles env GDK_BACKEND=x11 zenity --entry --title=Right --text=x)
@@ -18,7 +18,7 @@ waits ended tiles
 no "a started niri that died says so" "compositor tiles is gone: niri ended" b window focus --window "$right"
 does compositor stop --name tiles
 does compositor start --name tiles --type niri
-window_of_tiles=$(b window list | grep '"app_id":"niri"' | identified)
+window_of_tiles=$(b window list | grep '"appId":"niri"' | identified)
 left=$(opened_on tiles zenity --entry --title=Left --text=x)
 does window focus --window "$(opened zenity --entry --title=Mine --text=x)"
 does keyboard type --window "$left" --text "bookkeeper"
@@ -31,7 +31,7 @@ does compositor stop --name tiles
 does compositor start --name tiles --type niri
 does compositor stop --name tiles
 if niri_of tiles; then fail "it ends when it's stopped" ""; fi
-has "a program with its own niri" "started tiles" b execute --code "return (await tools.compositor.start({ name: 'tiles', type: 'niri', stop_with_program: true })).text"
+has "a program with its own niri" "started tiles" b execute --code "return (await tools.compositor.start({ name: 'tiles', type: 'niri', stopWithProgram: true })).text"
 if niri_of tiles; then fail "it ends with the program" ""; fi
 
 printf 'hotkey-overlay { skip-at-startup; }\n' > "$work/other.kdl"
@@ -55,7 +55,7 @@ has "a computer without a desktop" '"compositors":[]' bare bloodbend compositor 
 no "no niri there" "there is no compositor niri" bare bloodbend launch --compositor niri -- zenity
 does_bare compositor start --name work --type wland --size 800x600
 no "a niri without a desktop" "no desktop is running here; start a wland instead" bare bloodbend compositor start --name tiles --type niri
-has "and the list doesn't offer it" '"value":["wland"]' bare bloodbend execute --code 'return (await tools.compositor.list()).can_start.map((c) => c.type)'
+has "and the list doesn't offer it" '"value":["wland"]' bare bloodbend execute --code 'return (await tools.compositor.list()).canStart.map((c) => c.type)'
 desktop_appears() {
   BLOODBEND_DESKTOP=$work/run WAYLAND_DISPLAY=$screen XDG_RUNTIME_DIR=$work/bare niri -c "$work/other.kdl" > "$work/other.log" 2>&1 & other_niri=$!
   for _ in $(seq 100); do bare bloodbend compositor list | grep -q '"name":"niri"' && break; sleep 0.05; done
@@ -64,7 +64,7 @@ desktop_appears
 does_bare launch --compositor niri -- zenity --entry
 crash "$other_niri"
 no "niri died" "there is no compositor niri" bare bloodbend launch --compositor niri -- zenity
-has "the rest goes on without it" '"id":"work:1","app_id":"zenity"' bare sh -c "bloodbend launch --compositor work -- zenity --entry && bloodbend window list"
+has "the rest goes on without it" '"id":"work:1","appId":"zenity"' bare sh -c "bloodbend launch --compositor work -- zenity --entry && bloodbend window list"
 desktop_appears
 does_bare compositor start --name tiles --type niri
 kill -9 "$(bare bloodbend status | sed -n 's/.*"pid":\([0-9]*\).*/\1/p')"

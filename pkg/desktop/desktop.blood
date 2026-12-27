@@ -44,6 +44,7 @@ impl cli.Value for WindowId {
 }
 
 @derive(Eq, Show, std.Json)
+@std.Json(rename_all: "camelCase")
 pub struct Window {
     pub id: WindowId
     pub app_id: str

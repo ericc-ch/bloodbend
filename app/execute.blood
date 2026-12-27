@@ -11,8 +11,8 @@ priv fn find_tool(name: str) -> Option<Tool> {
         Tool { name: "compositor.stop", request: "stop_compositor", acts: false }
         Tool { name: "window.list", request: "list_windows", acts: false }
         Tool { name: "window.read", request: "read_window", acts: false }
-        Tool { name: "window.wait_for_text", request: "wait_for_text", acts: false }
-        Tool { name: "window.wait_for_text_gone", request: "wait_for_text_gone", acts: false }
+        Tool { name: "window.waitForText", request: "wait_for_text", acts: false }
+        Tool { name: "window.waitForTextGone", request: "wait_for_text_gone", acts: false }
         Tool { name: "window.screenshot", request: "screenshot_window", acts: false }
         Tool { name: "window.focus", request: "focus_window", acts: true }
         Tool { name: "window.close", request: "close_window", acts: true }
@@ -101,7 +101,7 @@ priv fn sleep_for(input: str) -> ps.Return needs { std.tasks.Tasks } {
 priv fn run_for(input: str) -> ps.Return needs { std.sys.Process } {
     let asked = std.json.decode<ToRun>(input) catch { std.json.Bad { field, expected, .. } => return refuse(bad_input("run", input, wrong_field(field, expected))) }
     let finished = run_program(asked) catch { e => return refuse(e.message()) }
-    .Value { value: .Object { keys: ["exit_code", "stdout", "stderr"], values: [ps.num(finished.exit_code.to_f64()), ps.str(finished.stdout), ps.str(finished.stderr)] } }
+    .Value { value: .Object { keys: ["exitCode", "stdout", "stderr"], values: [ps.num(finished.exit_code.to_f64()), ps.str(finished.stdout), ps.str(finished.stderr)] } }
 }
 
 priv fn wrong_field(field: Option<str>, expected: str) -> str {

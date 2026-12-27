@@ -4,11 +4,11 @@ const typed = await tools.keyboard.type({ window: '$calc', text: "6*7" });
 await tools.keyboard.press({ window: '$calc', keys: "Enter" });
 const { controls } = await tools.window.read({ window: '$calc', containing: "text box" });
 const { ref } = controls.find((one) => one.states?.includes("focused"));
-await tools.window.wait_for_text({ window: '$calc', ref, text: "42" });
+await tools.window.waitForText({ window: '$calc', ref, text: "42" });
 return [typed.text, (await tools.control.read({ ref })).text];
 X
 does control click --ref "$(ref "$calc" '"name":"9"')"
-has "pressing by ref" '"waited_ms":' b window wait-for-text --window "$calc" --ref "$(ref "$calc" '"states":["focused"]')" --text 9
+has "pressing by ref" '"waitedMs":' b window wait-for-text --window "$calc" --ref "$(ref "$calc" '"states":["focused"]')" --text 9
 does keyboard press --window "$calc" --keys Escape
 does keyboard press --window "$calc" --keys Escape
 

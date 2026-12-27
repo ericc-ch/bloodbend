@@ -13,7 +13,7 @@ example programs '{"sorted":["c","b","a",""],"missing":1,"piped":"100","slow":"s
 has "what a program says about its failure" "/no/such/file" b execute --file "$EXAMPLES/programs.js"
 no "a program that isn't there" "nothing-here" b execute --code 'await tools.run({ command: ["nothing-here"] })'
 no "a run without a program" "tools.run({ command: string[]" b execute --code 'await tools.run({ command: "ls" })'
-has "input that nobody reads" '"value":0' b execute --code 'return (await tools.run({ command: ["true"], stdin: "x".repeat(1000000) })).exit_code'
+has "input that nobody reads" '"value":0' b execute --code 'return (await tools.run({ command: ["true"], stdin: "x".repeat(1000000) })).exitCode'
 has "a lot of input and output" '"value":1000000' b execute --code 'return (await tools.run({ command: ["cat"], stdin: "x".repeat(1000000) })).stdout.length'
 
 canvas=$(opened_on work sh -c "exec stdbuf -oL wev > $work/canvas")

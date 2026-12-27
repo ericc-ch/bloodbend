@@ -1,10 +1,10 @@
 does compositor start --name pob --type wland --size 1000x700
-has "a compositor in the list" '"w":1000,"h":700,"started_by_bloodbend":true' b compositor list
-has "its WAYLAND_DISPLAY" "\"wayland_display\":\"$XDG_RUNTIME_DIR/bloodbend/pob.wayland\"" b compositor list
+has "a compositor in the list" '"w":1000,"h":700,"startedByBloodbend":true' b compositor list
+has "its WAYLAND_DISPLAY" "\"waylandDisplay\":\"$XDG_RUNTIME_DIR/bloodbend/pob.wayland\"" b compositor list
 has "niri's WAYLAND_DISPLAY" "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" compositor niri
-has "niri is attached" '"started_by_bloodbend":false' compositor niri
+has "niri is attached" '"startedByBloodbend":false' compositor niri
 has "what can be started" '{"type":"niri","version":"niri 26' b compositor list
-has "the cage around niri is found too" '"cannot_control":["cage"]' b compositor list
+has "the cage around niri is found too" '"cannotControl":["cage"]' b compositor list
 no "a name that's taken" "there already is a compositor pob" b compositor start --name pob --type wland --size 1000x700
 no "niri's name is for niri" "for compositors that bloodbend finds running" b compositor start --name niri --type wland --size 1000x700
 no "a name with a space" "lowercase letters, digits and - only" b compositor start --name "a b" --type wland --size 1000x700
@@ -20,7 +20,7 @@ does window focus --window "$calc"
 sums=$(opened_on pob gnome-calculator)
 [ "$sums" = pob:1 ] || fail "each compositor numbers its windows from 1" "$sums"
 does window wait-for-text --window "$sums" --text Undo
-has "a launch elsewhere leaves niri's focus" "\"id\":\"$calc\",\"app_id\":\"org.gnome.Calculator\"" sh -c "bloodbend window list | grep '\"niri:.*\"focused\":true'"
+has "a launch elsewhere leaves niri's focus" "\"id\":\"$calc\",\"appId\":\"org.gnome.Calculator\"" sh -c "bloodbend window list | grep '\"niri:.*\"focused\":true'"
 does keyboard type --window "$sums" --text "12+30"
 does keyboard press --window "$sums" --keys Return
 has "typing on a started compositor" '"text":"42"' b window read --window "$sums" --containing "text box"
@@ -31,7 +31,7 @@ does window wait-for-text --window "$sums" --text "Result Format"
 does mouse click --window "$sums" --x 30 --y 400
 does window wait-for-text-gone --window "$sums" --text "Result Format"
 
-display=$(b execute --code 'return (await tools.compositor.list()).compositors.find((c) => c.name === "pob").wayland_display' | grep -o '/[^"]*')
+display=$(b execute --code 'return (await tools.compositor.list()).compositors.find((c) => c.name === "pob").waylandDisplay' | grep -o '/[^"]*')
 WAYLAND_DISPLAY=$display zenity --entry --title=Alone --text=x &
 alone=$!
 for _ in $(seq 100); do b window list | grep -q '"pob:.*Alone' && break; sleep 0.05; done
@@ -78,15 +78,15 @@ has "two compositors at once" '["one:1","two:1"]' b execute --file - <<'X'
 const use = async (name) => {
   await tools.compositor.start({ name, type: "wland", size: { w: 800, h: 600 } });
   const { window } = await tools.launch({ compositor: name, command: ["zenity", "--entry", "--title=Both", "--text=x"] });
-  await tools.window.wait_for_text({ window, text: "Cancel" });
+  await tools.window.waitForText({ window, text: "Cancel" });
   await tools.keyboard.type({ window, text: name });
-  await tools.window.wait_for_text({ window, text: name });
+  await tools.window.waitForText({ window, text: name });
   return window;
 };
 return await Promise.all(["one", "two"].map(use));
 X
 does compositor stop --name one
-has "stopping one leaves the other" '"id":"two:1","app_id":"zenity"' b window list
+has "stopping one leaves the other" '"id":"two:1","appId":"zenity"' b window list
 
 has "stopping one whose app never rests" "stopped pob" timeout 5 bloodbend compositor stop --name pob
 no "its windows are gone" "there is no compositor pob" b window focus --window "$sums"
@@ -106,7 +106,7 @@ opened_on busy glxgears > /dev/null
 waits grep -q shipped "$XDG_RUNTIME_DIR/bloodbend/busy.log"
 has "stopping one whose app never stops drawing" "stopped busy" timeout 10 bloodbend compositor stop --name busy
 
-own='await tools.compositor.start({ name: "own", type: "wland", size: { w: 800, h: 600 }, stop_with_program: true });'
+own='await tools.compositor.start({ name: "own", type: "wland", size: { w: 800, h: 600 }, stopWithProgram: true });'
 gone() { ! compositor own > /dev/null; }
 has "a program with its own compositor" '"value":"own:1"' b execute --code "$own return (await tools.launch({ compositor: 'own', command: ['zenity', '--entry'] })).window"
 gone || fail "it stops when the program ends" "$(b compositor list)"

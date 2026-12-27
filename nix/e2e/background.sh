@@ -10,7 +10,7 @@ does window wait-for-text --window "$page" --text "Save me"
 does window focus --window "$calc"
 does control click --ref "$(ref "$page" "Save me")"
 does window wait-for-text --window "$page" --text pressed
-has "Chromium needs no flag, and keeps to the background" "\"id\":\"$calc\",\"app_id\":\"org.gnome.Calculator\"" sh -c "bloodbend window list | grep '\"focused\":true'"
+has "Chromium needs no flag, and keeps to the background" "\"id\":\"$calc\",\"appId\":\"org.gnome.Calculator\"" sh -c "bloodbend window list | grep '\"focused\":true'"
 
 hidden=$(opened zenity --entry --title=Quiet --text=x)
 niri msg action move-window-to-workspace --window-id "${hidden#niri:}" --focus false 9
@@ -24,7 +24,7 @@ has "a picture of a hidden window" "hidden.png" b window screenshot --window "$h
 if cmp -s "$work/before.png" "$work/hidden.png"; then fail "the picture is up to date" ""; fi
 no "a picture of no window" "there is no window niri:999999" b window screenshot --window niri:999999
 does window close --window "$hidden"
-has "looking at it and closing it leave the focus" "\"id\":\"$calc\",\"app_id\":\"org.gnome.Calculator\"" sh -c "bloodbend window list | grep '\"focused\":true'"
+has "looking at it and closing it leave the focus" "\"id\":\"$calc\",\"appId\":\"org.gnome.Calculator\"" sh -c "bloodbend window list | grep '\"focused\":true'"
 does window focus --window "$page"
 no "a program that does not exist" "there is no program nothing-here" b launch --compositor niri -- nothing-here
 no "launch only vouches for its own window" "can't tell which window" b launch --compositor niri -- chromium --user-data-dir="$work/chromium" --ozone-platform=wayland --new-window about:blank

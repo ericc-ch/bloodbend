@@ -9,12 +9,12 @@ That also works on a computer without a desktop.
 ```sh
 bloodbend execute --file - <<'JS'
 const { window } = await tools.launch({ compositor: "niri", command: ["gnome-calculator"] });
-await tools.window.wait_for_text({ window, text: "Undo" });
+await tools.window.waitForText({ window, text: "Undo" });
 const { controls } = await tools.window.read({ window });
 const { ref } = controls.find((one) => one.role === "text box" && one.states?.includes("focused"));
 await tools.keyboard.type({ window, text: "6*7" });
 await tools.keyboard.press({ window, keys: "Enter" });
-await tools.window.wait_for_text({ window, ref, text: "42" });
+await tools.window.waitForText({ window, ref, text: "42" });
 return (await tools.control.read({ ref })).text;
 JS
 ```
@@ -97,7 +97,7 @@ The program has no files or network of its own. `tools.run` runs any other progr
 your environment:
 
 ```js
-const { exit_code, stdout, stderr } = await tools.run({ command: ["curl", "--fail", "--silent", "https://example.com"] });
+const { exitCode, stdout, stderr } = await tools.run({ command: ["curl", "--fail", "--silent", "https://example.com"] });
 ```
 
 ## Compositors
@@ -109,9 +109,9 @@ $ bloodbend compositor start --name pob --type wland --size 1600x1000
 {"text":"started pob"}
 $ bloodbend compositor list
 {"compositors":[
-{"name":"niri","version":"niri 26.04 (Nixpkgs)","w":1920,"h":1080,"started_by_bloodbend":false,"wayland_display":"/run/user/1000/wayland-1","gone":null},
-{"name":"pob","version":"wland 0.1.0-e72f4c9","w":1600,"h":1000,"started_by_bloodbend":true,"wayland_display":"/run/user/1000/bloodbend/pob.wayland","gone":null}
-],"can_start":[{"type":"wland","version":"wland 0.1.0-e72f4c9"},{"type":"niri","version":"niri 26.04 (Nixpkgs)"}],"x11_apps":true,"cannot_control":["cage"]}
+{"name":"niri","version":"niri 26.04 (Nixpkgs)","w":1920,"h":1080,"startedByBloodbend":false,"waylandDisplay":"/run/user/1000/wayland-1","gone":null},
+{"name":"pob","version":"wland 0.1.0-e72f4c9","w":1600,"h":1000,"startedByBloodbend":true,"waylandDisplay":"/run/user/1000/bloodbend/pob.wayland","gone":null}
+],"canStart":[{"type":"wland","version":"wland 0.1.0-e72f4c9"},{"type":"niri","version":"niri 26.04 (Nixpkgs)"}],"x11Apps":true,"cannotControl":["cage"]}
 $ bloodbend launch --compositor pob -- rusty-path-of-building poe2
 {"window":"pob:1","text":"opened window pob:1 (rusty-path-of-building-2)"}
 $ bloodbend mouse click --window pob:1 --x 70 --y 46

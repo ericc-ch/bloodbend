@@ -16,7 +16,7 @@ pub enum Cmd {
     Await every promise. The error of a promise that you don't await can get lost.
     Between programs: variables are gone when the program ends. Window ids stay valid, and refs too, until the
     daemon restarts. Keys and mouse buttons that the program still holds are let go when it ends or fails.
-    Compositors keep running, except those started with stop_with_program.
+    Compositors keep running, except those started with stopWithProgram.
     Don't run two programs with mouse or keyboard commands in the same compositor at the same time. A compositor
     has only one mouse, keyboard and focus, so their input would mix.
 
@@ -25,24 +25,24 @@ pub enum Cmd {
 
       type Rect = { x: number, y: number, w: number, h: number }
       type Point = { x: number, y: number }
-      type Window = { id: string, app_id: string, title: string, pid: number | null,
+      type Window = { id: string, appId: string, title: string, pid: number | null,
         workspace: number | null, focused: boolean, floating: boolean, visible: boolean }
-      type Control = { depth: number, role: string, name?: string, name_cut_from?: number, ref?: string,
-        text?: string, text_cut_from?: number, states?: string[] }   // a field that would be empty is left out
+      type Control = { depth: number, role: string, name?: string, nameCutFrom?: number, ref?: string,
+        text?: string, textCutFrom?: number, states?: string[] }   // a field that would be empty is left out
       type Done = { text: string }
-      type Compositor = { name: string, version: string, w: number, h: number, started_by_bloodbend: boolean, wayland_display: string, gone: string | null }
+      type Compositor = { name: string, version: string, w: number, h: number, startedByBloodbend: boolean, waylandDisplay: string, gone: string | null }
       type Startable = { type: "wland" | "niri", version: string }
 
-      tools.compositor.list(): Promise<{ compositors: Compositor[], can_start: Startable[], x11_apps: boolean, cannot_control: string[] }>
-      tools.compositor.start({ name: string, type: "wland", size: { w: number, h: number }, stop_with_program?: boolean } | { name: string, type: "niri", stop_with_program?: boolean }): Promise<Done>
-        // stop_with_program: true stops the compositor and its apps when this program ends, fails, runs out of time or
+      tools.compositor.list(): Promise<{ compositors: Compositor[], canStart: Startable[], x11Apps: boolean, cannotControl: string[] }>
+      tools.compositor.start({ name: string, type: "wland", size: { w: number, h: number }, stopWithProgram?: boolean } | { name: string, type: "niri", stopWithProgram?: boolean }): Promise<Done>
+        // stopWithProgram: true stops the compositor and its apps when this program ends, fails, runs out of time or
         // is killed. By default, they keep running after the program
       tools.compositor.stop({ name: string }): Promise<Done>
       tools.window.list(): Promise<Window[]>
-      tools.window.read({ window: string, containing?: string, only_controls?: boolean }): Promise<{ controls: Control[], incomplete?: string }>
-      tools.window.wait_for_text({ window: string, ref?: string, text: string, timeout_ms?: number }): Promise<{ waited_ms: number }>
-      tools.window.wait_for_text_gone({ window: string, ref?: string, text: string, timeout_ms?: number }): Promise<{ waited_ms: number }>
-      tools.window.screenshot({ window: string, save_to?: string }): Promise<{ path: string, w: number, h: number }>
+      tools.window.read({ window: string, containing?: string, onlyControls?: boolean }): Promise<{ controls: Control[], incomplete?: string }>
+      tools.window.waitForText({ window: string, ref?: string, text: string, timeoutMs?: number }): Promise<{ waitedMs: number }>
+      tools.window.waitForTextGone({ window: string, ref?: string, text: string, timeoutMs?: number }): Promise<{ waitedMs: number }>
+      tools.window.screenshot({ window: string, saveTo?: string }): Promise<{ path: string, w: number, h: number }>
       tools.window.focus({ window: string }): Promise<Done>
       tools.window.close({ window: string }): Promise<Done>
       tools.control.read({ ref: string }): Promise<{ ref: string, role: string, name: string, text: string, states: string[] }>
@@ -50,7 +50,7 @@ pub enum Cmd {
       tools.control.fill({ ref: string, text: string }): Promise<Done>
       tools.control.focus({ ref: string }): Promise<Done>
       tools.mouse.click({ window: string, x: number, y: number, button?: "left" | "right" | "middle", count?: 1 | 2 | 3, holding?: string, instant?: boolean }): Promise<Done>
-      tools.mouse.down({ window: string, x: number, y: number, button?: "left" | "right" | "middle", release_after_ms: number, instant?: boolean }): Promise<Done>
+      tools.mouse.down({ window: string, x: number, y: number, button?: "left" | "right" | "middle", releaseAfterMs: number, instant?: boolean }): Promise<Done>
       tools.mouse.up({ window: string, button?: "left" | "right" | "middle" }): Promise<Done>
       tools.mouse.move({ window: string, x: number, y: number, instant?: boolean }): Promise<Done>
       tools.mouse.scroll({ window: string, x: number, y: number, down?: number, right?: number, instant?: boolean }): Promise<Done>
@@ -58,16 +58,16 @@ pub enum Cmd {
       tools.keyboard.type({ window: string, text: string, instant?: boolean }): Promise<Done>
       tools.keyboard.insert({ window: string, text: string }): Promise<Done>
       tools.keyboard.press({ window: string, keys: string, instant?: boolean }): Promise<Done>
-      tools.keyboard.down({ window: string, keys: string, release_after_ms: number }): Promise<Done>
+      tools.keyboard.down({ window: string, keys: string, releaseAfterMs: number }): Promise<Done>
       tools.keyboard.up({ window: string, keys: string }): Promise<Done>
-      tools.screen.screenshot({ compositor: string, region?: Rect, save_to?: string }): Promise<{ monitor: string, path: string, w: number, h: number }>
+      tools.screen.screenshot({ compositor: string, region?: Rect, saveTo?: string }): Promise<{ monitor: string, path: string, w: number, h: number }>
       tools.launch({ compositor: string, command: string[] }): Promise<{ window: string, text: string }>   // window is the id of the new window
-      tools.run({ command: string[], stdin?: string, timeout_ms?: number }): Promise<{ exit_code: number, stdout: string, stderr: string }>
+      tools.run({ command: string[], stdin?: string, timeoutMs?: number }): Promise<{ exitCode: number, stdout: string, stderr: string }>
         // Runs a program in your directory, with your environment and without a shell. command is the program and its
         // arguments. Other exit codes than 0 don't throw. Throws if the program can't start, is killed, or runs
-        // longer than timeout_ms: 10000 by default, at most 600000
+        // longer than timeoutMs: 10000 by default, at most 600000
       tools.sleep({ ms: number }): Promise<void>   // at most 60000. Only when there is no text to wait for
-      tools.status(): Promise<{ pid: number, daemon_version: string, command_version: string, locked: boolean, stopped: boolean }>
+      tools.status(): Promise<{ pid: number, daemonVersion: string, commandVersion: string, locked: boolean, stopped: boolean }>
 
     The --help of each command says what its function does.
 
@@ -116,8 +116,8 @@ pub enum Cmd {
     @cli.Command(help: """
     Show whether bloodbend works right now
 
-    Prints { "pid", "daemon_version", "command_version", "locked", "stopped" }.
-    daemon_version, command_version: if they differ, bloodbend was updated and the user has to restart the daemon.
+    Prints { "pid", "daemonVersion", "commandVersion", "locked", "stopped" }.
+    daemonVersion, commandVersion: if they differ, bloodbend was updated and the user has to restart the daemon.
     locked: whether the user's screen is locked.
     stopped: whether the user pressed stop.
 
@@ -166,20 +166,20 @@ pub enum CompositorCmd {
 
     Prints, for example:
       {"compositors":[
-      {"name":"niri","version":"niri 26.04","w":1920,"h":1080,"started_by_bloodbend":false,"wayland_display":"/run/user/1000/wayland-1","gone":null},
-      {"name":"work","version":"wland 0.1.0","w":1600,"h":1000,"started_by_bloodbend":true,"wayland_display":"/run/user/1000/bloodbend/work.wayland","gone":null}
-      ],"can_start":[{"type":"wland","version":"wland 0.1.0"}],"x11_apps":true,"cannot_control":["cage"]}
+      {"name":"niri","version":"niri 26.04","w":1920,"h":1080,"startedByBloodbend":false,"waylandDisplay":"/run/user/1000/wayland-1","gone":null},
+      {"name":"work","version":"wland 0.1.0","w":1600,"h":1000,"startedByBloodbend":true,"waylandDisplay":"/run/user/1000/bloodbend/work.wayland","gone":null}
+      ],"canStart":[{"type":"wland","version":"wland 0.1.0"}],"x11Apps":true,"cannotControl":["cage"]}
 
-    started_by_bloodbend: true if you or another agent started it with `compositor start`. false if the compositor
+    startedByBloodbend: true if you or another agent started it with `compositor start`. false if the compositor
       was already running, such as the user's desktop. bloodbend never stops those.
     gone: why a compositor that bloodbend started has ended by itself, or null while it runs. It stays in the list
       until you run `compositor stop`.
-    can_start: the types that `compositor start --type` can start here now.
-    x11_apps: whether X11 apps run in a compositor that you start. They need xwayland-satellite to be installed.
-    cannot_control: compositors that run or are installed here, but that bloodbend doesn't support.
+    canStart: the types that `compositor start --type` can start here now.
+    x11Apps: whether X11 apps run in a compositor that you start. They need xwayland-satellite to be installed.
+    cannotControl: compositors that run or are installed here, but that bloodbend doesn't support.
 
     A niri that was already running is named niri. A second one is named after its display, such as niri-wayland-2.
-    To run another Wayland program in a compositor, set WAYLAND_DISPLAY to its wayland_display:
+    To run another Wayland program in a compositor, set WAYLAND_DISPLAY to its waylandDisplay:
       WAYLAND_DISPLAY=/run/user/1000/bloodbend/work.wayland wl-paste
     """)
     List
@@ -202,7 +202,7 @@ pub enum CompositorCmd {
 
     Apps in the new compositor use the user's files, settings and logins. They keep working while the user's
     screen is locked. Stop the compositor when you're done. A program in `execute` can start it with
-    `stop_with_program: true`: then it stops when the program ends, also when the program fails or is killed.
+    `stopWithProgram: true`: then it stops when the program ends, also when the program fails or is killed.
 
     Examples:
       bloodbend compositor start --name work --type wland --size 1600x1000
@@ -237,8 +237,8 @@ pub enum WindowCmd {
 
     Prints the windows of every compositor, one on each line. For example:
       [
-      {"id":"niri:12","app_id":"zen","title":"Inbox","pid":812,"workspace":1,"focused":true,"floating":false,"visible":true},
-      {"id":"work:1","app_id":"gnome-calculator","title":"Calculator","pid":954,"workspace":null,"focused":true,"floating":false,"visible":true}
+      {"id":"niri:12","appId":"zen","title":"Inbox","pid":812,"workspace":1,"focused":true,"floating":false,"visible":true},
+      {"id":"work:1","appId":"gnome-calculator","title":"Calculator","pid":954,"workspace":null,"focused":true,"floating":false,"visible":true}
       ]
 
     focused: each compositor has its own focused window.
@@ -263,7 +263,7 @@ pub enum WindowCmd {
     ref: what `control click`, `control fill` and `control focus` need. Things you can't click or fill have none,
       apart from a long text that was cut.
     name, ref, text, states: left out when empty. text is left out too when it's the same as the name.
-    name_cut_from, text_cut_from: the name or text was longer than 200 characters, and this is how long it is.
+    nameCutFrom, textCutFrom: the name or text was longer than 200 characters, and this is how long it is.
       `bloodbend control read --ref REF` prints all of it. --containing also searches the part that was cut.
     incomplete: only there if the window holds more than can be read, with the reason.
 
@@ -285,7 +285,7 @@ pub enum WindowCmd {
     Wait until a window shows a text
 
     Searches the title and the contents of the window, or only one control with --ref. Ignores upper and lower case.
-    Fails when the time runs out. Prints { "waited_ms" }. Use this instead of sleeping.
+    Fails when the time runs out. Prints { "waitedMs" }. Use this instead of sleeping.
 
     Examples:
       bloodbend window wait-for-text --window work:1 --text "Saved"
@@ -301,7 +301,7 @@ pub enum WindowCmd {
     Wait until a window no longer shows a text
 
     Searches the title and the contents of the window, or only one control with --ref. Ignores upper and lower case.
-    Fails when the time runs out. Prints { "waited_ms" }.
+    Fails when the time runs out. Prints { "waitedMs" }.
 
     Example:
       bloodbend window wait-for-text-gone --window work:1 --text "Loading" --timeout-ms 30000
@@ -646,19 +646,19 @@ PREFER EXECUTE when you need more than one step. It runs a JavaScript program in
 You act, wait and check in one call, and get back only what the program returns:
 
   bloodbend execute --file - <<'JS'
-  await tools.compositor.start({ name: "demo", type: "wland", size: { w: 1000, h: 700 }, stop_with_program: true });
+  await tools.compositor.start({ name: "demo", type: "wland", size: { w: 1000, h: 700 }, stopWithProgram: true });
   const command = ["zenity", "--forms", "--add-entry=Name", "--add-entry=City"];
   const { window } = await tools.launch({ compositor: "demo", command });
-  await tools.window.wait_for_text({ window, text: "City" });
+  await tools.window.waitForText({ window, text: "City" });
 
   await tools.keyboard.type({ window, text: "Zoe" });
-  await tools.window.wait_for_text({ window, text: "Zoe" });
+  await tools.window.waitForText({ window, text: "Zoe" });
 
-  const { controls } = await tools.window.read({ window, only_controls: true });
+  const { controls } = await tools.window.read({ window, onlyControls: true });
   const city = controls.find((one) => one.role === "text box" && one.name === "City");
   const ok = controls.find((one) => one.role === "button" && one.name === "OK");
   await tools.control.fill({ ref: city.ref, text: "Oslo" });
-  await tools.window.wait_for_text({ window, ref: city.ref, text: "Oslo" });
+  await tools.window.waitForText({ window, ref: city.ref, text: "Oslo" });
   const filled = await tools.window.read({ window, containing: "text box" });
 
   const picture = await tools.screen.screenshot({ compositor: "demo" });
@@ -675,7 +675,7 @@ EXAMPLES to copy, with one idea each: reading and clicking controls, waiting, st
   https://github.com/ericc-ch/bloodbend/tree/v$VERSION/examples
 
 COMPOSITORS: a compositor runs windows, and has its own screen, mouse, keyboard and focus. For example, the
-  user's desktop (if there is any) is a compositor. `compositor list` shows it with "started_by_bloodbend": false.
+  user's desktop (if there is any) is a compositor. `compositor list` shows it with "startedByBloodbend": false.
   You can also start new compositors, to work without disturbing the user or on a computer without a desktop.
   wland is built in. It has no GPU: see `compositor start --help`. Other supported compositors: niri.
   Every command works the same in every compositor. Window ids start with the compositor's name: work:1.

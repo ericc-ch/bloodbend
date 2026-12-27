@@ -12,7 +12,7 @@ no "a daemon that stopped" "daemon start --background" b window list
 no "stopping it twice" "isn't running" b daemon stop
 no "a daemon that can't start" "DBUS_SESSION_BUS_ADDRESS" env -u DBUS_SESSION_BUS_ADDRESS bloodbend daemon start --background
 has "starting it again" '{"pid":' env BLOODBEND_DESKTOP="$work/run" bloodbend daemon start --background
-has "a compositor ends with the daemon" 0 sh -c "bloodbend compositor list | grep -c '\"started_by_bloodbend\":true' || true"
+has "a compositor ends with the daemon" 0 sh -c "bloodbend compositor list | grep -c '\"startedByBloodbend\":true' || true"
 
 does daemon stop
 has "a restart with the same state folder" '{"pid":' env BLOODBEND_DESKTOP="$work/run" bloodbend daemon start --background

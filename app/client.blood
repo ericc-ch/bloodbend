@@ -58,6 +58,7 @@ priv fn ask_on(conn: std.os.Fd, request: Request) -> Response needs { std.sys.Ne
 priv struct Failure { error: str }
 
 @derive(std.Json)
+@std.Json(rename_all: "camelCase")
 priv struct ShownStatus {
     pid: u32
     daemon_version: str
@@ -69,7 +70,7 @@ priv struct ShownStatus {
 pub fn Response.to_json(response: Response) -> str {
     match response {
         .Status(s) => std.json.encode(ShownStatus { pid: s.pid, daemon_version: s.version.clone(), command_version: build(), locked: s.locked, stopped: s.stopped })
-        .Compositors(c) => "{\"compositors\":${line_by_line(c.compositors.map { one => std.json.encode(one) })},\"can_start\":${std.json.encode(c.can_start)},\"x11_apps\":${c.x11_apps},\"cannot_control\":${std.json.encode(c.cannot_control)}}"
+        .Compositors(c) => "{\"compositors\":${line_by_line(c.compositors.map { one => std.json.encode(one) })},\"canStart\":${std.json.encode(c.can_start)},\"x11Apps\":${c.x11_apps},\"cannotControl\":${std.json.encode(c.cannot_control)}}"
         .Windows(w) => line_by_line(w.map { one => std.json.encode(one) })
         .Read(r) => {
             let incomplete = if r.incomplete.is_empty() { "" } else { ",\"incomplete\":${std.json.encode(r.incomplete)}" }

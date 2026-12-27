@@ -9,7 +9,7 @@ pub enum CompositorType { Wland, Niri }
 pub struct Size { pub w: i32, pub h: i32 }
 
 @derive(Eq, Show, std.Json)
-@std.Json(tag: "do", rename_all: "snake_case", deny_unknown_fields)
+@std.Json(tag: "do", rename_all: "snake_case", rename_all_fields: "camelCase", deny_unknown_fields)
 pub enum Request {
     Status {}
     ListCompositors {}
@@ -28,7 +28,7 @@ pub enum Request {
 }
 
 @derive(Eq, Show, std.Json)
-@std.Json(tag: "do", rename_all: "snake_case", deny_unknown_fields)
+@std.Json(tag: "do", rename_all: "snake_case", rename_all_fields: "camelCase", deny_unknown_fields)
 pub enum Step {
     Launch { compositor: str, command: Vec<str>, directory: str }
     FocusWindow { window: desktop.WindowId }
@@ -50,6 +50,7 @@ pub enum Step {
 }
 
 @derive(Eq, Show, std.Json)
+@std.Json(rename_all: "camelCase")
 pub struct Compositor {
     pub name: str
     pub version: str
@@ -64,6 +65,7 @@ pub struct Compositor {
 pub struct Startable { pub r#type: CompositorType, pub version: str }
 
 @derive(Eq, Show, std.Json)
+@std.Json(rename_all: "camelCase")
 pub struct Overview {
     pub compositors: Vec<Compositor>
     pub can_start: Vec<Startable>
@@ -104,6 +106,7 @@ pub struct Control {
 }
 
 @derive(Eq, Show, std.Json)
+@std.Json(rename_all: "camelCase")
 pub struct Listed {
     pub depth: u32
     pub role: str
@@ -122,6 +125,7 @@ pub struct Reading {
 }
 
 @derive(Copy, Eq, Show, std.Json)
+@std.Json(rename_all: "camelCase")
 pub struct Waited { pub waited_ms: u64 }
 
 @derive(Eq, Show, std.Json)

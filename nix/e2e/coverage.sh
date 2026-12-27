@@ -3,9 +3,9 @@ has "the version" "version" sh -c 'bloodbend --version | grep -qE "^[0-9]+\.[0-9
 printf 'return 6 * 7\n' > "$work/program.js"
 has "a program from a file" '"value":42' b execute --file "$work/program.js"
 
-has "the windows" '"app_id":"org.gnome.Calculator"' b window list
+has "the windows" '"appId":"org.gnome.Calculator"' b window list
 has "an action" '{"text":"focused window ' b window focus --window "$calc"
-has "a text that isn't there is gone" waited_ms b window wait-for-text-gone --window "$calc" --text "not there"
+has "a text that isn't there is gone" waitedMs b window wait-for-text-gone --window "$calc" --text "not there"
 no "a text that stays" 'still showed \"Undo\"' b window wait-for-text-gone --window "$calc" --text Undo --timeout-ms 200
 no "a text that never comes" "didn't show" b window wait-for-text --window "$calc" --text "not there" --timeout-ms 200
 no "a wait that is too long" "wait at most 60000" b window wait-for-text --window "$calc" --text 8 --timeout-ms 70000
@@ -17,7 +17,7 @@ await tools.window.focus({ window });
 const { ref } = (await tools.window.read({ window, containing: "text box" })).controls[0];
 await tools.control.fill({ ref, text: "swapped" });
 await tools.control.focus({ ref });
-await tools.window.wait_for_text_gone({ window, ref, text: "日本" });
+await tools.window.waitForTextGone({ window, ref, text: "日本" });
 const { controls } = await tools.window.read({ window });
 const picture = await tools.window.screenshot({ window });
 return [(await tools.status()).stopped, controls.some((one) => one.text === "swapped"), picture.w > 0];

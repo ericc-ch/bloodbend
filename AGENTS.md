@@ -69,7 +69,7 @@ goes away once someone else fixes their code, on one line with a GitHub link:
 ## Output
 
 Every command prints JSON, and a tool in `execute` returns the same JSON as the command. Only `--help` and `--version` are text.
-Fields say what they hold: `waited_ms`, `started_by_bloodbend`.
+Fields say what they hold: `waitedMs`, `startedByBloodbend`.
 
 ## Built in
 

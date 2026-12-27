@@ -8,14 +8,14 @@ does keyboard press --window "$page" --keys ctrl+a
 has "typing an emoji says where it breaks" "so use \`keyboard insert\` there" b keyboard type --window "$page" --text '😀'
 does keyboard press --window "$page" --keys ctrl+a
 has "inserting text" "inserted 5 characters" b keyboard insert --window "$page" --text 'a 😀 𝔸'
-has "Chromium gets every inserted character" waited_ms b window wait-for-text --window "$page" --text 'a 😀 𝔸'
+has "Chromium gets every inserted character" waitedMs b window wait-for-text --window "$page" --text 'a 😀 𝔸'
 does control focus --ref "$(ref "$page" '"name":"Long"')"
 long=$(printf 'abcdefghi %.0s' $(seq 12000))
 has "a very long text" "inserted 120000 characters" b keyboard insert --window "$page" --text "$long"
 does window wait-for-text --window "$page" --text "length 120000" --timeout-ms 60000
 does keyboard press --window "$page" --keys ctrl+a
 does execute --code "await tools.keyboard.insert({ window: '$page', text: 'one\\ntwo\\n' })"
-has "inserted line breaks all arrive, the last one too" waited_ms b window wait-for-text --window "$page" --text "length 8 "
+has "inserted line breaks all arrive, the last one too" waitedMs b window wait-for-text --window "$page" --text "length 8 "
 inserts=$XDG_STATE_HOME/bloodbend/actions.jsonl
 grep -q '"action":"insert 120000 characters in window' "$inserts" || fail "the log has the inserts" ""
 if grep -q abcdefghi "$inserts"; then fail "the log must never hold what was inserted" ""; fi
@@ -33,7 +33,7 @@ does control click --ref "$(ref "$page" "Spin")"
 does keyboard press --window "$page" --keys F11
 does window focus --window "$page"
 over=$(opened wev)
-has "a new window has the focus, even over a full-screen one" "\"id\":\"$over\",\"app_id\":\"wev\"" sh -c "bloodbend window list | grep '\"focused\":true'"
+has "a new window has the focus, even over a full-screen one" "\"id\":\"$over\",\"appId\":\"wev\"" sh -c "bloodbend window list | grep '\"focused\":true'"
 does window close --window "$over"
 does window close --window "$page"
 

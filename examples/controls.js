@@ -2,9 +2,9 @@ const { window } = await tools.launch({
   compositor: "work",
   command: ["zenity", "--forms", "--text=Order", "--add-entry=Name", "--add-entry=City"],
 });
-await tools.window.wait_for_text({ window, text: "City" });
+await tools.window.waitForText({ window, text: "City" });
 
-const { controls } = await tools.window.read({ window, only_controls: true });
+const { controls } = await tools.window.read({ window, onlyControls: true });
 const refOf = (role, name) => controls.find((one) => one.role === role && one.name === name).ref;
 
 await tools.control.fill({ ref: refOf("text box", "Name"), text: "Zoe" });

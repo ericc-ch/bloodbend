@@ -40,13 +40,13 @@ holding_in() {
   comes "a drag in steps" 'leftdown move leftup $'
 
   mark
-  no "a program that fails" "oops" b execute --code "await tools.mouse.down({ window: '$window', x: $x, y: $y, release_after_ms: 20000 }); await tools.keyboard.down({ window: '$window', keys: 'd', release_after_ms: 20000 }); throw new Error('oops')"
+  no "a program that fails" "oops" b execute --code "await tools.mouse.down({ window: '$window', x: $x, y: $y, releaseAfterMs: 20000 }); await tools.keyboard.down({ window: '$window', keys: 'd', releaseAfterMs: 20000 }); throw new Error('oops')"
   comes "lets go of what it held" 'leftdown 40down (leftup 40up|40up leftup) $'
   no "and says so" "d isn't held in window $window: the program that pressed it ended" b keyboard up --window "$window" --keys d
-  has "a program holds and lets go" "let go of the right button" b execute --code "const window = '$window'; await tools.mouse.down({ window, x: $x, y: $y, button: 'right', release_after_ms: 20000 }); return (await tools.mouse.up({ window, button: 'right' })).text"
+  has "a program holds and lets go" "let go of the right button" b execute --code "const window = '$window'; await tools.mouse.down({ window, x: $x, y: $y, button: 'right', releaseAfterMs: 20000 }); return (await tools.mouse.up({ window, button: 'right' })).text"
 
   mark
-  bloodbend execute --code "await tools.keyboard.down({ window: '$window', keys: 'x', release_after_ms: 60000 }); await tools.sleep({ ms: 60000 })" > /dev/null &
+  bloodbend execute --code "await tools.keyboard.down({ window: '$window', keys: 'x', releaseAfterMs: 60000 }); await tools.sleep({ ms: 60000 })" > /dev/null &
   program=$!
   comes "a program that holds a key" '^53down $'
   kill -9 $program
