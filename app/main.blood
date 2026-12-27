@@ -82,7 +82,7 @@ priv fn send(request: Request, json: bool) -> u8 needs { std.sys.Env, std.sys.Ne
 }
 
 priv fn send_step(step: Step, a: Acting) -> u8 needs { std.sys.Env, std.sys.Net, std.sys.Stdio, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, std.sys.IoError } {
-    send(.Act { step: step.clone() }, a.json)?
+    send(.Act { step: step.clone(), program: .None }, a.json)?
 }
 
 priv fn read_program(file: str) -> str needs { std.sys.Fs } fails { desktop.Error, std.sys.IoError } {
@@ -155,6 +155,8 @@ priv fn control(cmd: ControlCmd) -> u8 needs { std.sys.Env, std.sys.Net, std.sys
 priv fn mouse(cmd: MouseCmd) -> u8 needs { std.sys.Env, std.sys.Net, std.sys.Stdio, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, std.sys.IoError } {
     match cmd {
         .Click { window, x, y, button, count, holding, instant, acting } => send_step(.ClickMouse { window: window.clone(), x, y, button, count, holding: holding.clone() ?? "", instant }, acting)?
+        .Down { window, x, y, button, release_after_ms, instant, acting } => send_step(.HoldButton { window: window.clone(), x, y, button, release_after_ms, instant }, acting)?
+        .Up { window, button, acting } => send_step(.ReleaseButton { window: window.clone(), button }, acting)?
         .Move { window, x, y, instant, acting } => send_step(.MoveMouse { window: window.clone(), x, y, instant }, acting)?
         .Scroll { window, x, y, down, right, instant, acting } => send_step(.ScrollMouse { window: window.clone(), x, y, down, right, instant }, acting)?
         .Drag { window, from, to, instant, acting } => send_step(.DragMouse { window: window.clone(), from: from.point, to: to.point, instant }, acting)?
@@ -187,6 +189,8 @@ priv fn run(cmd: Cmd) -> u8 needs { fds.Fds, std.sys.Clock, std.sys.Env, std.sys
                 .Type { window, text, instant, acting } => send_step(.TypeText { window: window.clone(), text: text.clone(), instant }, acting)?
                 .Insert { window, text, acting } => send_step(.InsertText { window: window.clone(), text: text.clone() }, acting)?
                 .Press { window, keys, instant, acting } => send_step(.PressKeys { window: window.clone(), keys: keys.clone(), instant }, acting)?
+                .Down { window, keys, release_after_ms, acting } => send_step(.HoldKeys { window: window.clone(), keys: keys.clone(), release_after_ms }, acting)?
+                .Up { window, keys, acting } => send_step(.ReleaseKeys { window: window.clone(), keys: keys.clone() }, acting)?
             }
             .Screen(c) => screen(c)?
             .Launch { command, compositor, acting } => send_step(.Launch { compositor: compositor.clone(), command: command.clone(), directory: std.path.resolve(".")? }, acting)?

@@ -1,5 +1,7 @@
 does compositor start --name pob --type wland --size 1000x700
 has "a compositor in the list" "1000x700  started by bloodbend" b compositor list
+has "its WAYLAND_DISPLAY" "started by bloodbend  $XDG_RUNTIME_DIR/bloodbend/pob.wayland" b compositor list
+has "niri's WAYLAND_DISPLAY" "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" sh -c "bloodbend compositor list | grep '^niri '"
 has "niri is attached" "  attached" sh -c "bloodbend compositor list | grep '^niri '"
 has "what can be started" ", niri 26" b compositor list
 has "the cage around niri is found too" "can't control yet: cage" b compositor list
@@ -28,6 +30,14 @@ does control click --ref "$(ref "$sums" 'toggle button "Main Menu"')"
 does window wait-for-text --window "$sums" --text "Result Format"
 does mouse click --window "$sums" --x 30 --y 400
 does window wait-for-text-gone --window "$sums" --text "Result Format"
+
+display=$(b execute --code 'return (await tools.compositor.list()).compositors.find((c) => c.name === "pob").wayland_display')
+WAYLAND_DISPLAY=$display zenity --entry --title=Alone --text=x &
+alone=$!
+for _ in $(seq 100); do b window list | grep -q '^pob:.*Alone' && break; sleep 0.05; done
+has "a program started without bloodbend opens there" "Alone" sh -c "bloodbend window list | grep '^pob:'"
+kill $alone; wait $alone 2> /dev/null || true
+for _ in $(seq 100); do b window list | grep -q Alone || break; sleep 0.05; done
 
 quiet=$(opened_on pob zenity --entry --title=Quiet --text=x)
 does window focus --window "$sums"
@@ -84,7 +94,7 @@ of_pob() { grep -lzxF "WAYLAND_DISPLAY=$work/run/bloodbend/pob.wayland" /proc/[0
 for _ in $(seq 100); do [ -z "$(of_pob)" ] && break; sleep 0.05; done
 [ -z "$(of_pob)" ] || fail "its apps end with it" "$(of_pob)"
 
-kill -9 "$(pgrep -f '^[^ ]*wlandr .*two.wayland')"
+crash "$(pgrep -f '^[^ ]*wlandr .*two.wayland')"
 for _ in $(seq 100); do b compositor list | grep -q '^two .*gone' && break; sleep 0.05; done
 no "a compositor that died says so" "compositor two is gone" b window focus --window two:1
 does compositor stop --name two

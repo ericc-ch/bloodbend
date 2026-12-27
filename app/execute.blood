@@ -21,12 +21,16 @@ priv fn find_tool(name: str) -> Option<Tool> {
         Tool { name: "control.fill", request: "fill_control", acts: true }
         Tool { name: "control.focus", request: "focus_control", acts: true }
         Tool { name: "mouse.click", request: "click_mouse", acts: true }
+        Tool { name: "mouse.down", request: "hold_button", acts: true }
+        Tool { name: "mouse.up", request: "release_button", acts: true }
         Tool { name: "mouse.move", request: "move_mouse", acts: true }
         Tool { name: "mouse.scroll", request: "scroll_mouse", acts: true }
         Tool { name: "mouse.drag", request: "drag_mouse", acts: true }
         Tool { name: "keyboard.type", request: "type_text", acts: true }
         Tool { name: "keyboard.insert", request: "insert_text", acts: true }
         Tool { name: "keyboard.press", request: "press_keys", acts: true }
+        Tool { name: "keyboard.down", request: "hold_keys", acts: true }
+        Tool { name: "keyboard.up", request: "release_keys", acts: true }
         Tool { name: "screen.screenshot", request: "screenshot", acts: false }
     ]
     for t in all { if t.name == name { return .Some(t.clone()) } }
@@ -37,10 +41,10 @@ const MAX_SAFE: f64 = 9007199254740991.0
 const CALL: str = "__call_tool"
 const ASYNC_CALL: str = "__tool"
 
-priv fn request_for(tool: Tool, input: str) -> Request needs { std.sys.Fs } fails { desktop.Error, std.json.Bad, std.sys.IoError } {
+priv fn request_for(tool: Tool, input: str, program: str) -> Request needs { std.sys.Fs } fails { desktop.Error, std.json.Bad, std.sys.IoError } {
     let here = if tool.request == "launch" { ",\"directory\":${std.json.encode(std.path.resolve(".")?)}" } else { "" }
     let named = "{\"do\":\"${tool.request}\"$here${if input == "{}" { "}" } else { ",${input[1..input.len()]}" }}"
-    if tool.acts { return .Act { step: std.json.decode<Step>(named)? } }
+    if tool.acts { return .Act { step: std.json.decode<Step>(named)?, program: .Some(program.clone()) } }
     match std.json.decode<Request>(named)? {
         .ScreenshotWindow { window, save_to: .Some(p) } => .ScreenshotWindow { window: window.clone(), save_to: .Some(absolute(p)?) }
         .Screenshot { compositor, save_to: .Some(p), r#region } => .Screenshot { compositor: compositor.clone(), save_to: .Some(absolute(p)?), r#region }
@@ -48,14 +52,14 @@ priv fn request_for(tool: Tool, input: str) -> Request needs { std.sys.Fs } fail
     }
 }
 
-priv layer Tools(runtime: str): ps.Host needs { std.sys.Fs, std.sys.Net, std.sys.Unix, std.tasks.Tasks } {
+priv layer Tools(runtime: str, program: str): ps.Host needs { std.sys.Fs, std.sys.Net, std.sys.Unix, std.tasks.Tasks } {
     fn call(_name: str, args: Vec<ps.Value>) -> ps.Return {
         let name = if args.len() > 0 { args[0].text() ?? "" } else { "" }
         let input = if args.len() > 1 { to_json(args[1]) } else { "{}" }
         if name == "sleep" { return sleep_for(input) }
         let tool = find_tool(name) ?? return refuse(no_tool(name))
         if !input.starts_with("{") { return refuse(bad_input(name, input, "expected one object")) }
-        let request = request_for(tool, input) catch {
+        let request = request_for(tool, input, program) catch {
             std.json.Bad { field, expected, .. } => return refuse(bad_input(name, input, wrong_field(field, expected)))
             std.sys.IoError { path, kind } => return refuse("$path: $kind")
             e => return refuse(e.message())
@@ -170,8 +174,10 @@ pub fn execute(code: str, timeout_ms: u64, paths: Paths) -> Ran needs { std.sys.
         limits: ps.Limits { timeout_ms: .Some(timeout_ms), ..ps.limits_default() }
         ..ps.run_spec_default()
     }
-    let program = "$BEFORE_PROGRAM$code$AFTER_PROGRAM"
-    let out = provide { Tools(paths.runtime), ps.InternalSecrets } { ps.run_pure(spec, ps.Script { name: "program.js", code: program }) }
+    let script = ps.Script { name: "program.js", code: "$BEFORE_PROGRAM$code$AFTER_PROGRAM" }
+    let program = "${std.sys.Clock.wall().ns}"
+    let out = provide { Tools(paths.runtime, program), ps.InternalSecrets } { ps.run_pure(spec, script) }
+    let _ = ask(.EndProgram { program }, paths)
     match out.result {
         .Done { value } => returned(out.logs, value)
         .Failed { error } => Ran { logs: out.logs, value: .None, error: .Some(in_program(error, code)) }

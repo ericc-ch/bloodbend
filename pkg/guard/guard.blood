@@ -42,13 +42,17 @@ pub service Hands {
     fn focus(window: desktop.WindowId) fails { desktop.Error };
     fn close(window: desktop.WindowId) fails { desktop.Error };
     fn launch(command: Vec<str>) fails { desktop.Error };
-    fn click(window: desktop.WindowId, at: desktop.Point, button: desktop.Button, count: u32, holding: str, pace: desktop.Pace) -> desktop.Point fails { desktop.Error };
+    fn click(window: desktop.WindowId, at: desktop.Point, button: desktop.Button, count: u32, holding: str, already_held: u32, pace: desktop.Pace) -> desktop.Point fails { desktop.Error };
     fn hover(window: desktop.WindowId, at: desktop.Point, pace: desktop.Pace) -> desktop.Point fails { desktop.Error };
     fn drag(window: desktop.WindowId, from_at: desktop.Point, to_at: desktop.Point, pace: desktop.Pace) -> desktop.Point fails { desktop.Error };
     fn scroll(window: desktop.WindowId, at: desktop.Point, down: i32, right: i32, pace: desktop.Pace) -> desktop.Point fails { desktop.Error };
     fn type_text(window: desktop.WindowId, text: str, instant: bool) fails { desktop.Error };
     fn insert_text(window: desktop.WindowId, text: str) fails { desktop.Error };
-    fn press(window: desktop.WindowId, keys: str, instant: bool) fails { desktop.Error };
+    fn press(window: desktop.WindowId, keys: str, already_held: u32, instant: bool) fails { desktop.Error };
+    fn hold_keys(window: desktop.WindowId, chord: desktop.Chord, already_held: u32) fails { desktop.Error };
+    fn hold_button(window: desktop.WindowId, at: desktop.Point, button: desktop.Button, pace: desktop.Pace) -> desktop.Point fails { desktop.Error };
+    fn release_keys(chord: desktop.Chord, still_held: u32) fails { desktop.Error };
+    fn release_button(button: desktop.Button) fails { desktop.Error };
     fn press_control(window: desktop.WindowId, at: desktop.Handle) fails { desktop.Error };
     fn fill_control(window: desktop.WindowId, at: desktop.Handle, text: str) fails { desktop.Error };
     fn focus_control(window: desktop.WindowId, at: desktop.Handle) fails { desktop.Error };
@@ -75,12 +79,12 @@ pub layer Hands.Guarded: Hands needs { Gate, desktop.Input, desktop.Tree, deskto
         desktop.Input.hover(desktop.Windows.bounds()?, there, pace)?
         there
     }
-    fn click(window: desktop.WindowId, at: desktop.Point, button: desktop.Button, count: u32, holding: str, pace: desktop.Pace) -> desktop.Point fails { desktop.Error } {
+    fn click(window: desktop.WindowId, at: desktop.Point, button: desktop.Button, count: u32, holding: str, already_held: u32, pace: desktop.Pace) -> desktop.Point fails { desktop.Error } {
         if count == 0 || count > 3 { fail .Invalid("count is 1, 2 or 3") }
         Gate.admit_focused(window)?
         let before = desktop.Windows.list()?
         let there = on_desk(at)?
-        desktop.Input.click(desktop.Windows.bounds()?, there, button, count, holding, pace)?
+        desktop.Input.click(desktop.Windows.bounds()?, there, button, count, holding, already_held, pace)?
         landed_on(window, before)?
         there
     }
@@ -100,7 +104,21 @@ pub layer Hands.Guarded: Hands needs { Gate, desktop.Input, desktop.Tree, deskto
     }
     fn type_text(window: desktop.WindowId, text: str, instant: bool) fails { desktop.Error } { type_into(window, text, instant)? }
     fn insert_text(window: desktop.WindowId, text: str) fails { desktop.Error } { insert_into(window, text)? }
-    fn press(window: desktop.WindowId, keys: str, instant: bool) fails { desktop.Error } { press_in(window, keys, instant)? }
+    fn press(window: desktop.WindowId, keys: str, already_held: u32, instant: bool) fails { desktop.Error } { press_in(window, keys, already_held, instant)? }
+    fn hold_keys(window: desktop.WindowId, chord: desktop.Chord, already_held: u32) fails { desktop.Error } {
+        Gate.admit_focused(window)?
+        desktop.Input.hold_keys(chord, already_held)?
+    }
+    fn hold_button(window: desktop.WindowId, at: desktop.Point, button: desktop.Button, pace: desktop.Pace) -> desktop.Point fails { desktop.Error } {
+        Gate.admit_focused(window)?
+        let before = desktop.Windows.list()?
+        let there = on_desk(at)?
+        desktop.Input.hold_button(desktop.Windows.bounds()?, there, button, pace)?
+        landed_on(window, before) catch { e => { desktop.Input.release_button(button) ?? (); fail e } }
+        there
+    }
+    fn release_keys(chord: desktop.Chord, still_held: u32) fails { desktop.Error } { desktop.Input.release_keys(chord, still_held)? }
+    fn release_button(button: desktop.Button) fails { desktop.Error } { desktop.Input.release_button(button)? }
     fn press_control(window: desktop.WindowId, at: desktop.Handle) fails { desktop.Error } { let _ = Gate.admit(window)?; desktop.Tree.press(at)? }
     fn fill_control(window: desktop.WindowId, at: desktop.Handle, text: str) fails { desktop.Error } {
         let _ = Gate.admit(window)?
@@ -169,9 +187,9 @@ priv fn with_progress(e: desktop.Error, verb: str, done: u64, total: u64) -> des
     }
 }
 
-priv fn press_in(window: desktop.WindowId, keys: str, instant: bool) needs { Gate, desktop.Input } fails { desktop.Error } {
+priv fn press_in(window: desktop.WindowId, keys: str, already_held: u32, instant: bool) needs { Gate, desktop.Input } fails { desktop.Error } {
     Gate.admit_focused(window)?
-    desktop.Input.press(keys, instant)?
+    desktop.Input.press(keys, already_held, instant)?
 }
 
 priv fn on_desk(p: desktop.Point) -> desktop.Point needs { desktop.Windows } fails { desktop.Error } {

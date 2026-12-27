@@ -22,6 +22,12 @@ Never add a delay, or tune one, to make something work. Wait for a real signal f
 compositor, or act the way a person does, which is the default for the mouse and the keyboard. If there
 is no signal, say in the result what isn't known.
 
+## Explicit
+
+No magic, in the commands and in the code, even if that is longer. A function takes what it depends on as an
+argument or names it in `needs`. A state, a reason or a choice has its own type, not a string. What runs after
+something else is written after it.
+
 ## Comments
 
 Write none, in any language. Use names that explain themselves. The one exception is a workaround that

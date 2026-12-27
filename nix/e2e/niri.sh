@@ -13,7 +13,7 @@ has "typing in it" 'text="tiled"' b window read --window "$left"
 has "its screen" "tiles.png $size" b screen screenshot --compositor tiles --save-to "$work/tiles.png"
 does mouse click --window "$left" --x "$((${size%x*} / 2))" --y "$((${size#*x} / 2))"
 niri_of() { pgrep -f "^niri -c $work/.*/$1.kdl"; }
-kill -9 "$(niri_of tiles)"
+crash "$(niri_of tiles)"
 for _ in $(seq 100); do b compositor list | grep -q '^tiles .*gone' && break; sleep 0.05; done
 no "a started niri that died says so" "compositor tiles is gone: niri ended" b window focus --window "$right"
 does compositor stop --name tiles
@@ -41,7 +41,7 @@ does window wait-for-text --window "$inside" --text Cancel
 does keyboard type --window "$inside" --text second
 does window wait-for-text --window "$inside" --text second
 has "typing in a second niri" 'text="second"' b window read --window "$inside"
-kill -9 $other_niri; wait $other_niri 2> /dev/null || true
+crash "$other_niri"
 no "a niri that ended is forgotten" "there is no compositor $other" b window read --window "$inside"
 
 screen=$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY
@@ -60,7 +60,7 @@ desktop_appears() {
 }
 desktop_appears
 does_bare launch --compositor niri -- zenity --entry
-kill -9 $other_niri; wait $other_niri 2> /dev/null || true
+crash "$other_niri"
 no "niri died" "there is no compositor niri" bare bloodbend launch --compositor niri -- zenity
 has "the rest goes on without it" "work:1 zenity" bare sh -c "bloodbend launch --compositor work -- zenity --entry && bloodbend window list"
 desktop_appears
@@ -69,4 +69,4 @@ kill -9 "$(bare bloodbend status | sed -n 's/.*pid \([0-9]*\).*/\1/p')"
 for _ in $(seq 100); do niri_of tiles > /dev/null || pgrep -f "^$work/bare/bloodbend/wlandr" > /dev/null || break; sleep 0.05; done
 if niri_of tiles || pgrep -f "^$work/bare/bloodbend/wlandr"; then fail "what it started ends when the daemon crashes" ""; fi
 checks=$((checks + 1))
-kill -9 $other_niri; wait $other_niri 2> /dev/null || true
+crash "$other_niri"

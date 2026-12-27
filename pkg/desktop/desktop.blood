@@ -65,9 +65,11 @@ pub enum Error {
     Undescribed(str)
 }
 
+pub fn Error.reason(e: Error) -> str { match e { .Unavailable(m) | .Refused(m) | .Invalid(m) | .Undescribed(m) | .Protocol(m) | .Blocked(m) => m.clone() } }
+
 pub fn Error.message(e: Error) -> str {
     match e {
-        .Unavailable(m) | .Refused(m) | .Invalid(m) | .Undescribed(m) => m.clone()
+        .Unavailable(_) | .Refused(_) | .Invalid(_) | .Undescribed(_) => e.reason()
         .Protocol(m) => "unexpected reply: $m"
         .Blocked(m) => "blocked: $m"
     }
@@ -104,19 +106,37 @@ pub enum Button { Left, Right, Middle }
 pub fn Button.name(b: Button) -> str { match b { .Left => "left", .Right => "right", .Middle => "middle" } }
 
 @derive(Copy, Eq, Show)
+pub struct Chord { pub key: Option<u32>, pub modifiers: u32 }
+
+@derive(Copy, Eq, Show)
+pub enum Grip { Keys(Chord), Button(Button) }
+
+pub fn Grip.overlaps(one: Grip, other: Grip) -> bool {
+    match (one, other) {
+        (.Button(a), .Button(b)) => a == b
+        (.Keys(a), .Keys(b)) => a.modifiers & b.modifiers != 0 || a.key.is_some() && a.key == b.key
+        _ => false
+    }
+}
+
+@derive(Copy, Eq, Show)
 pub enum Pace {
     Instant
     HumanLike { mouse_at: Option<Point> }
 }
 
 pub service Input {
-    fn click(desk: Rect, at: Point, button: Button, count: u32, holding: str, pace: Pace) fails { Error };
+    fn click(desk: Rect, at: Point, button: Button, count: u32, holding: str, already_held: u32, pace: Pace) fails { Error };
     fn hover(desk: Rect, at: Point, pace: Pace) fails { Error };
     fn drag(desk: Rect, from_at: Point, to_at: Point, pace: Pace) fails { Error };
     fn scroll(desk: Rect, at: Point, down: i32, right: i32, pace: Pace) fails { Error };
     fn type_text(text: str, instant: bool) fails { Error };
     fn commit_text(text: str) -> bool fails { Error };
-    fn press(keys: str, instant: bool) fails { Error };
+    fn press(keys: str, already_held: u32, instant: bool) fails { Error };
+    fn hold_keys(chord: Chord, already_held: u32) fails { Error };
+    fn release_keys(chord: Chord, still_held: u32) fails { Error };
+    fn hold_button(desk: Rect, at: Point, button: Button, pace: Pace) fails { Error };
+    fn release_button(button: Button) fails { Error };
 }
 
 pub service Lock { fn locked() -> bool fails { Error }; }

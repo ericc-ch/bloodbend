@@ -114,6 +114,7 @@
             "mouse"
             "keyboard"
             "execute"
+            "holding"
             "coverage"
             "gtk"
             "reading"

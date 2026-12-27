@@ -50,6 +50,7 @@ pub enum Cmd {
     a JSON form, as for JSON.stringify: a BigInt, Map, Set, function or Promise is an error.
     Variables don't outlive the program. Window ids and refs do. Refs end when the daemon
     restarts.
+    What a program still holds with mouse.down or keyboard.down is let go when it ends, also when it fails.
     A compositor has one mouse, keyboard and focus, so two programs that use them at once garble each other.
 
     It's plain JavaScript. There are no files, network, timers or imports, only `tools`:
@@ -59,7 +60,7 @@ pub enum Cmd {
       type Window = { id: string, app_id: string, title: string, pid: number | null,
         workspace: number | null, focused: boolean, floating: boolean, visible: boolean }
       type Done = { text: string, window: string | null }
-      type Compositor = { name: string, version: string, w: number, h: number, started_by_bloodbend: boolean, gone: string | null }
+      type Compositor = { name: string, version: string, w: number, h: number, started_by_bloodbend: boolean, wayland_display: string, gone: string | null }
       type Startable = { type: "wland" | "niri", version: string }
 
       tools.compositor.list(): Promise<{ compositors: Compositor[], can_start: Startable[], x11_apps: boolean, cannot_control: string[] }>
@@ -77,12 +78,16 @@ pub enum Cmd {
       tools.control.fill({ ref: string, text: string }): Promise<Done>
       tools.control.focus({ ref: string }): Promise<Done>
       tools.mouse.click({ window: string, x: number, y: number, button?: "left" | "right" | "middle", count?: 1 | 2 | 3, holding?: string, instant?: boolean }): Promise<Done>
+      tools.mouse.down({ window: string, x: number, y: number, button?: "left" | "right" | "middle", release_after_ms: number, instant?: boolean }): Promise<Done>
+      tools.mouse.up({ window: string, button?: "left" | "right" | "middle" }): Promise<Done>
       tools.mouse.move({ window: string, x: number, y: number, instant?: boolean }): Promise<Done>
       tools.mouse.scroll({ window: string, x: number, y: number, down?: number, right?: number, instant?: boolean }): Promise<Done>
       tools.mouse.drag({ window: string, from: Point, to: Point, instant?: boolean }): Promise<Done>
       tools.keyboard.type({ window: string, text: string, instant?: boolean }): Promise<Done>
       tools.keyboard.insert({ window: string, text: string }): Promise<Done>
       tools.keyboard.press({ window: string, keys: string, instant?: boolean }): Promise<Done>
+      tools.keyboard.down({ window: string, keys: string, release_after_ms: number }): Promise<Done>
+      tools.keyboard.up({ window: string, keys: string }): Promise<Done>
       tools.screen.screenshot({ compositor: string, region?: Rect, save_to?: string }): Promise<{ monitor: string, path: string, w: number, h: number }>
       tools.launch({ compositor: string, command: string[] }): Promise<Done>   // window is the new one's id. Your directory, the compositor's environment
       tools.sleep({ ms: number }): Promise<void>   // at most 60000. When there is no text to wait for: sleep, then look
@@ -114,9 +119,9 @@ pub enum Cmd {
     Window(WindowCmd)
     @cli.Command(help: "Buttons, fields and other controls, by the ref that `window read` gives them")
     Control(ControlCmd)
-    @cli.Command(help: "A compositor's mouse: click, move, scroll and drag at a position")
+    @cli.Command(help: "A compositor's mouse: click, move, scroll, drag and hold a button at a position")
     Mouse(MouseCmd)
-    @cli.Command(help: "A compositor's keyboard: type or insert text and press keys")
+    @cli.Command(help: "A compositor's keyboard: type or insert text, press and hold keys")
     Keyboard(KeyboardCmd)
     @cli.Command(help: "Pictures of the screen, for apps that `window read` can't describe")
     Screen(ScreenCmd)
@@ -188,21 +193,23 @@ pub enum CompositorCmd {
     @cli.Command(help: """
     List the compositors that run, and those that you can start
 
-    Looks each time you ask. Prints a line for each one that runs: NAME VERSION WIDTHxHEIGHT, and whether
-    bloodbend started it, or found it running and attached to it
-      niri  niri 26.04   1920x1080  attached
-      work  wland 0.1.0  1600x1000  started by bloodbend
+    Looks each time you ask. Prints a line for each one that runs: NAME VERSION WIDTHxHEIGHT, whether
+    bloodbend started it, or found it running and attached to it, and its WAYLAND_DISPLAY
+      niri  niri 26.04   1920x1080  attached              /run/user/1000/wayland-1
+      work  wland 0.1.0  1600x1000  started by bloodbend  /run/user/1000/bloodbend/work.wayland
 
       can start: wland 0.1.0, niri 26.04
       can't control yet: cage, plasma
 
+    WAYLAND_DISPLAY: set it to run any other Wayland program in that compositor:
+      WAYLAND_DISPLAY=/run/user/1000/bloodbend/work.wayland wl-paste
     can start: what `compositor start --type` can run here now. A niri needs a running desktop.
     can't control yet: running or installed here, but no command works in them.
     The first niri it finds is called niri, and another one niri-wayland-2, after its display.
     One that you started and that ended by itself stays in the list as gone, with the reason, until you stop it.
     X11 apps need xwayland-satellite in compositors that you start. The list says so when it isn't installed.
     """)
-    List { @cli.Command(help: "Print JSON: { compositors: [{ name, version, w, h, started_by_bloodbend, gone }], can_start: [{ type, version }], x11_apps, cannot_control }") json: bool }
+    List { @cli.Command(help: "Print JSON: { compositors: [{ name, version, w, h, started_by_bloodbend, wayland_display, gone }], can_start: [{ type, version }], x11_apps, cannot_control }") json: bool }
     @cli.Command(help: """
     Start a compositor of your own
 
@@ -438,6 +445,45 @@ pub enum MouseCmd {
         acting: Acting
     }
     @cli.Command(help: """
+    Press a mouse button at a position and keep it down
+
+    For a drag that stops on the way, or a button that a game needs held. The mouse moves there along a curve,
+    as a person does. Then `mouse move`, `mouse scroll` and the keyboard work while it's down, and
+    `mouse up` lets go.
+
+    It's let go by itself after --release-after-ms, and earlier when the window loses the focus or closes, at
+    `bloodbend stop`, when the daemon stops, and when the `execute` program that pressed it ends. Then
+    `mouse up` fails and says why. A program that is killed counts as running until the time is over.
+
+    Example:
+      bloodbend mouse down --window niri:12 --x 100 --y 200 --release-after-ms 10000
+      bloodbend mouse move --window niri:12 --x 400 --y 200
+      bloodbend mouse up --window niri:12
+    """)
+    Down {
+        @cli.Command(help: "The window you mean. Fails if it doesn't have the focus", value_name: "ID") window: desktop.WindowId
+        @cli.Command(help: "Pixels from the left of the screen") x: i32
+        @cli.Command(help: "Pixels from the top of the screen") y: i32
+        @cli.Command(help: "Which button", default: "left") button: desktop.Button
+        @cli.Command(help: "Let go after this many milliseconds at the latest. 1 to 60000", value_name: "MS") release_after_ms: u64
+        @cli.Command(help: "Jump there and press without pauses. Games and other apps that check the mouse now and then can miss it") instant: bool
+        acting: Acting
+    }
+    @cli.Command(help: """
+    Let go of a mouse button that `mouse down` holds
+
+    Where the mouse is: `mouse move` it first. Fails if the button isn't held, and says why when it was let go
+    by itself.
+
+    Example:
+      bloodbend mouse up --window niri:12
+    """)
+    Up {
+        @cli.Command(help: "The window it was pressed in", value_name: "ID") window: desktop.WindowId
+        @cli.Command(help: "Which button", default: "left") button: desktop.Button
+        acting: Acting
+    }
+    @cli.Command(help: """
     Move the mouse to a position without clicking
 
     Opens tooltips and hover menus. The window on top at that point gets it. The mouse moves along a
@@ -546,6 +592,42 @@ pub enum KeyboardCmd {
         @cli.Command(help: "The window you mean. Fails if it doesn't have the focus", value_name: "ID") window: desktop.WindowId
         @cli.Command(help: "One character of the US keyboard, or a name (Enter, Tab, Escape, Backspace, Delete, Up, PageDown, F5; plus for +), after any of ctrl+, shift+, alt+ and super+", value_name: "KEYS") keys: str
         @cli.Command(help: "Let go of the key at once. Games and other apps that check the keyboard now and then can miss it") instant: bool
+        acting: Acting
+    }
+    @cli.Command(help: """
+    Press a key and keep it down
+
+    To walk in a game, or to hold a modifier over several clicks or a drag. `keyboard press` and the mouse work
+    while it's down, and `keyboard up` lets go. Text fields repeat a held character, as on a real keyboard.
+    `keyboard type` fails while a key is held.
+
+    It's let go by itself after --release-after-ms, and earlier when the window loses the focus or closes, at
+    `bloodbend stop`, when the daemon stops, and when the `execute` program that pressed it ends. Then
+    `keyboard up` fails and says why. A program that is killed counts as running until the time is over.
+
+    Examples:
+      bloodbend keyboard down --window niri:12 --keys w --release-after-ms 5000
+      bloodbend mouse click --window niri:12 --x 400 --y 300
+      bloodbend keyboard up --window niri:12 --keys w
+      bloodbend keyboard down --window niri:12 --keys shift --release-after-ms 5000
+    """)
+    Down {
+        @cli.Command(help: "The window you mean. Fails if it doesn't have the focus", value_name: "ID") window: desktop.WindowId
+        @cli.Command(help: "A key as for `keyboard press`, or only modifiers, such as shift or ctrl+alt. For two other keys at once, run it twice", value_name: "KEYS") keys: str
+        @cli.Command(help: "Let go after this many milliseconds at the latest. 1 to 60000", value_name: "MS") release_after_ms: u64
+        acting: Acting
+    }
+    @cli.Command(help: """
+    Let go of a key that `keyboard down` holds
+
+    Fails if the key isn't held, and says why when it was let go by itself.
+
+    Example:
+      bloodbend keyboard up --window niri:12 --keys w
+    """)
+    Up {
+        @cli.Command(help: "The window it was pressed in", value_name: "ID") window: desktop.WindowId
+        @cli.Command(help: "The same keys as for `keyboard down`", value_name: "KEYS") keys: str
         acting: Acting
     }
 }

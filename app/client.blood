@@ -83,7 +83,7 @@ priv fn render_compositors(all: Vec<Compositor>) -> str {
     let rows: Vec<Vec<str>> = []
     for c in all {
         if c.gone is .Some(why) { rows.push([c.name.clone(), "gone: $why"]) }
-        else { rows.push([c.name.clone(), c.version.clone(), "${c.w}x${c.h}", if c.started_by_bloodbend { "started by bloodbend" } else { "attached" }]) }
+        else { rows.push([c.name.clone(), c.version.clone(), "${c.w}x${c.h}", if c.started_by_bloodbend { "started by bloodbend" } else { "attached" }, c.wayland_display.clone()]) }
     }
     aligned(rows)
 }

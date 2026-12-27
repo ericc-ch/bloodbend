@@ -3,7 +3,11 @@ grep -q '"action":"type [0-9]* characters in window' "$log" || fail "the log has
 if grep -qE 'Zoë|日本' "$log"; then fail "the log must never hold what was typed" ""; fi
 
 does compositor start --name brief --type wland --size 800x600
+does window focus --window "$viewer"
+mark
+does keyboard down --window "$viewer" --keys w --release-after-ms 20000
 does daemon stop
+comes "a daemon that stops lets go first" '^25down 25up $'
 no "a daemon that stopped" "daemon start --background" b window list
 no "stopping it twice" "isn't running" b daemon stop
 no "a daemon that can't start" "DBUS_SESSION_BUS_ADDRESS" env -u DBUS_SESSION_BUS_ADDRESS bloodbend daemon start --background

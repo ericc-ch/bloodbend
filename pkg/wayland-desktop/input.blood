@@ -5,41 +5,44 @@ const ACTIVATE_MS: u64 = 1000
 const NOTCH: i32 = 15
 
 pub layer Input.Wlr(path: str): desktop.Input needs { fds.Fds, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Unix, std.tasks.Tasks } {
-    fn click(desk: desktop.Rect, at: desktop.Point, button: desktop.Button, count: u32, holding: str, pace: desktop.Pace) fails { desktop.Error } {
+    fn click(desk: desktop.Rect, at: desktop.Point, button: desktop.Button, count: u32, holding: str, already_held: u32, pace: desktop.Pace) fails { desktop.Error } {
         let rng = std.rand.seeded(std.sys.Clock.now())
-        let plan = gestures.plan_click(desk, at, button, count, gestures.parse_holding(holding)?, pace, mut rng)
-        let conn = dial(path)?
-        defer std.sys.Net.close_quiet(move conn)
-        try { with_timeout(std.time.millis(INPUT_TIMEOUT_MS + gestures.length_ms(plan).to_i64())) { play(conn, desk, plan)? } } catch { std.tasks.Timeout => fail stalled(), e => fail adapted(e) }
+        play_out(path, desk, gestures.plan_click(desk, at, button, count, gestures.parse_holding(holding)?, already_held, pace, mut rng))?
     }
     fn hover(desk: desktop.Rect, at: desktop.Point, pace: desktop.Pace) fails { desktop.Error } {
         let rng = std.rand.seeded(std.sys.Clock.now())
-        let plan = gestures.plan_hover(desk, at, pace, mut rng)
-        let conn = dial(path)?
-        defer std.sys.Net.close_quiet(move conn)
-        try { with_timeout(std.time.millis(INPUT_TIMEOUT_MS + gestures.length_ms(plan).to_i64())) { play(conn, desk, plan)? } } catch { std.tasks.Timeout => fail stalled(), e => fail adapted(e) }
+        play_out(path, desk, gestures.plan_hover(desk, at, pace, mut rng))?
     }
     fn drag(desk: desktop.Rect, from_at: desktop.Point, to_at: desktop.Point, pace: desktop.Pace) fails { desktop.Error } {
         let rng = std.rand.seeded(std.sys.Clock.now())
-        let plan = gestures.plan_drag(desk, from_at, to_at, pace, mut rng)
-        let conn = dial(path)?
-        defer std.sys.Net.close_quiet(move conn)
-        try { with_timeout(std.time.millis(INPUT_TIMEOUT_MS + gestures.length_ms(plan).to_i64())) { play(conn, desk, plan)? } } catch { std.tasks.Timeout => fail stalled(), e => fail adapted(e) }
+        play_out(path, desk, gestures.plan_drag(desk, from_at, to_at, pace, mut rng))?
     }
     fn scroll(desk: desktop.Rect, at: desktop.Point, down: i32, right: i32, pace: desktop.Pace) fails { desktop.Error } {
         let rng = std.rand.seeded(std.sys.Clock.now())
-        let plan = gestures.plan_scroll(desk, at, down, right, pace, mut rng)
-        let conn = dial(path)?
-        defer std.sys.Net.close_quiet(move conn)
-        try { with_timeout(std.time.millis(INPUT_TIMEOUT_MS + gestures.length_ms(plan).to_i64())) { play(conn, desk, plan)? } } catch { std.tasks.Timeout => fail stalled(), e => fail adapted(e) }
+        play_out(path, desk, gestures.plan_scroll(desk, at, down, right, pace, mut rng))?
     }
-    fn type_text(text: str, instant: bool) fails { desktop.Error } { strike(path, gestures.plan(text), instant)? }
+    fn type_text(text: str, instant: bool) fails { desktop.Error } { strike(path, gestures.plan(text), 0, instant)? }
     fn commit_text(text: str) -> bool fails { desktop.Error } {
         let conn = dial(path)?
         defer std.sys.Net.close_quiet(move conn)
         try { with_timeout(std.time.millis(INPUT_TIMEOUT_MS)) { commit_on(conn, text)? } } catch { std.tasks.Timeout => fail stalled(), e => fail adapted(e) }
     }
-    fn press(keys: str, instant: bool) fails { desktop.Error } { strike(path, [gestures.Typing { strokes: [gestures.parse_keys(keys)?], lent: [] }], instant)? }
+    fn press(keys: str, already_held: u32, instant: bool) fails { desktop.Error } { strike(path, [gestures.Typing { strokes: [gestures.parse_keys(keys)?], lent: [] }], already_held, instant)? }
+    fn hold_keys(chord: desktop.Chord, already_held: u32) fails { desktop.Error } {
+        switch_keys(path, chord.key, already_held | chord.modifiers, .Pressed)?
+    }
+    fn release_keys(chord: desktop.Chord, still_held: u32) fails { desktop.Error } {
+        switch_keys(path, chord.key, still_held, .Released)?
+    }
+    fn hold_button(desk: desktop.Rect, at: desktop.Point, button: desktop.Button, pace: desktop.Pace) fails { desktop.Error } {
+        let rng = std.rand.seeded(std.sys.Clock.now())
+        play_out(path, desk, gestures.plan_hold(desk, at, button, pace, mut rng))?
+    }
+    fn release_button(button: desktop.Button) fails { desktop.Error } {
+        let conn = dial(path)?
+        defer std.sys.Net.close_quiet(move conn)
+        try { with_timeout(std.time.millis(INPUT_TIMEOUT_MS)) { release_on(conn, button)? } } catch { std.tasks.Timeout => fail stalled(), e => fail adapted(e) }
+    }
 }
 
 priv fn stalled() -> desktop.Error { desktop.Error.Unavailable("the compositor didn't take the input in time") }
@@ -55,6 +58,12 @@ priv fn switch_button(mut out: wayland.Requests, mouse: wayland.VirtualPointer, 
     let how: wayland.Press = match press { .Pressed => .Pressed, .Released => .Released }
     mouse.button(mut out, millis(), which, how)
     mouse.frame(mut out)
+}
+
+priv fn play_out(path: str, desk: desktop.Rect, plan: [gestures.Timed]) needs { fds.Fds, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error } {
+    let conn = dial(path)?
+    defer std.sys.Net.close_quiet(move conn)
+    try { with_timeout(std.time.millis(INPUT_TIMEOUT_MS + gestures.length_ms(plan).to_i64())) { play(conn, desk, plan)? } } catch { std.tasks.Timeout => fail stalled(), e => fail adapted(e) }
 }
 
 priv fn play(conn: std.os.Fd, desk: desktop.Rect, plan: [gestures.Timed]) needs { fds.Fds, std.sys.Clock, std.sys.Fs, std.sys.Net } fails { wayland.Error } {
@@ -92,17 +101,44 @@ priv fn let_go(c: wayland.Connection, mouse: wayland.VirtualPointer, held: Optio
     c.send(out.bytes) ?? ()
 }
 
-priv fn strike(path: str, batches: Vec<gestures.Typing>, instant: bool) needs { fds.Fds, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error } {
+priv fn release_on(conn: std.os.Fd, button: desktop.Button) needs { std.sys.Clock, std.sys.Net } fails { wayland.Error } {
+    let c = wayland.Connection.new(conn)
+    c.load_globals()?
+    let mouse = wayland.VirtualPointer.create(mut c)?
+    let_go(c, mouse, .Some(button))
+    let _ = c.sync()?
+}
+
+priv fn switch_keys(path: str, key: Option<u32>, modifiers: u32, press: wayland.Press) needs { fds.Fds, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error } {
+    let conn = dial(path)?
+    defer std.sys.Net.close_quiet(move conn)
+    try { with_timeout(std.time.millis(INPUT_TIMEOUT_MS)) { switch_keys_on(conn, key, modifiers, press)? } } catch { std.tasks.Timeout => fail stalled(), e => fail adapted(e) }
+}
+
+priv fn switch_keys_on(conn: std.os.Fd, key: Option<u32>, modifiers: u32, press: wayland.Press) needs { fds.Fds, std.sys.Clock, std.sys.Fs, std.sys.Net } fails { wayland.Error } {
+    let c = wayland.Connection.new(conn)
+    c.load_globals()?
+    let board = wayland.VirtualKeyboard.create(mut c)?
+    board.set_keymap(c, keymap([]))?
+    let out = wayland.Requests.new()
+    if press == .Released && key is .Some(k) { board.key(mut out, millis(), k, press) }
+    board.modifiers(mut out, modifiers, 0, 0, 0)
+    if press == .Pressed && key is .Some(k) { board.key(mut out, millis(), k, press) }
+    c.send(out.bytes)?
+    let _ = c.sync()?
+}
+
+priv fn strike(path: str, batches: Vec<gestures.Typing>, already_held: u32, instant: bool) needs { fds.Fds, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error } {
     let rng = std.rand.seeded(std.sys.Clock.now())
     let beats = batches.map { one => gestures.rhythm(one.strokes, instant, mut rng) }
     let lasts: u64 = 0
     for one in beats { for b in one { lasts += b.hold_ms + b.rest_ms } }
     let conn = dial(path)?
     defer std.sys.Net.close_quiet(move conn)
-    try { with_timeout(std.time.millis(INPUT_TIMEOUT_MS + lasts.to_i64())) { strike_on(conn, batches, beats)? } } catch { std.tasks.Timeout => fail stalled(), e => fail adapted(e) }
+    try { with_timeout(std.time.millis(INPUT_TIMEOUT_MS + lasts.to_i64())) { strike_on(conn, batches, beats, already_held)? } } catch { std.tasks.Timeout => fail stalled(), e => fail adapted(e) }
 }
 
-priv fn strike_on(conn: std.os.Fd, batches: Vec<gestures.Typing>, beats: Vec<Vec<gestures.Beat>>) needs { fds.Fds, std.sys.Clock, std.sys.Fs, std.sys.Net } fails { wayland.Error } {
+priv fn strike_on(conn: std.os.Fd, batches: Vec<gestures.Typing>, beats: Vec<Vec<gestures.Beat>>, already_held: u32) needs { fds.Fds, std.sys.Clock, std.sys.Fs, std.sys.Net } fails { wayland.Error } {
     let c = wayland.Connection.new(conn)
     c.load_globals()?
     let board = wayland.VirtualKeyboard.create(mut c)?
@@ -111,14 +147,14 @@ priv fn strike_on(conn: std.os.Fd, batches: Vec<gestures.Typing>, beats: Vec<Vec
         let out = wayland.Requests.new()
         for n in 0..batches[i].strokes.len() {
             let s = batches[i].strokes[n]
-            board.modifiers(mut out, s.modifiers, 0, 0, 0)
+            board.modifiers(mut out, already_held | s.modifiers, 0, 0, 0)
             board.key(mut out, millis(), s.key, .Pressed)
             send_and_wait(c, mut out, beats[i][n].hold_ms)?
             board.key(mut out, millis(), s.key, .Released)
-            if beats[i][n].rest_ms > 0 { board.modifiers(mut out, 0, 0, 0, 0) }
+            if beats[i][n].rest_ms > 0 { board.modifiers(mut out, already_held, 0, 0, 0) }
             send_and_wait(c, mut out, beats[i][n].rest_ms)?
         }
-        board.modifiers(mut out, 0, 0, 0, 0)
+        board.modifiers(mut out, already_held, 0, 0, 0)
         c.send(out.bytes)?
         let _ = c.sync()?
     }

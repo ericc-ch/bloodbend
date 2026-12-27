@@ -21,6 +21,7 @@ pub struct Desk {
     pub state: std.sync.Mutex<State>
     pub lines: Lines
     pub compositors: Compositors
+    pub holds: Holds
 }
 
 pub fn Desk.running(desk: Desk) -> Vec<str> needs { std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Unix } fails { std.sys.IoError } {
@@ -30,10 +31,11 @@ pub fn Desk.running(desk: Desk) -> Vec<str> needs { std.sys.Fs, std.sys.Net, std
 }
 
 priv fn Desk.close(move desk: Desk) {
-    let Desk { paths: _, sockets: _, state, lines, compositors } = desk
+    let Desk { paths: _, sockets: _, state, lines, compositors, holds } = desk
     let _ = std.sync.Mutex.into_inner<State>(move state)
     Lines.close(move lines)
     Compositors.close(move compositors)
+    Holds.close(move holds)
 }
 
 priv fn listen(path: str) -> std.os.Fd needs { std.sys.Fs, std.sys.Unix } fails { std.sys.IoError } {
@@ -53,7 +55,7 @@ pub fn serve(paths: Paths, sockets: Sockets, state_dir: str) needs { fds.Fds, st
     defer std.sys.Fs.remove(paths.socket())?
     let desk = Desk {
         paths: paths.clone(), sockets: sockets.clone()
-        state: std.sync.Mutex.new<State>(State.new(next_start(state_dir)?)), lines: Lines.new(), compositors: Compositors.new()
+        state: std.sync.Mutex.new<State>(State.new(next_start(state_dir)?)), lines: Lines.new(), compositors: Compositors.new(), holds: Holds.new()
     }
     std.sys.Stdio.eprintln("bloodbend: listening on ${paths.socket()}")
     scope {
@@ -71,7 +73,7 @@ priv fn host(desk: Desk) needs { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys
 priv fn staff(left: u64, listener: std.os.Fd, desk: Desk, signals: std.sys.SignalWatcher, everything: std.tasks.CancelToken) needs { fds.Fds, std.Log, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Signals, std.sys.Stdio, std.tasks.Tasks } {
     if left == 0 {
         wait_for_the_end(signals)
-        everything.cancel()
+        end_everything(desk, everything)
         return
     }
     scope {
@@ -79,6 +81,11 @@ priv fn staff(left: u64, listener: std.os.Fd, desk: Desk, signals: std.sys.Signa
         staff(left - 1, listener, desk, signals, everything)
         std.tasks.Task.join_ok(move worker)
     }
+}
+
+priv fn end_everything(desk: Desk, everything: std.tasks.CancelToken) needs { std.tasks.Tasks } {
+    desk.holds.end_all(.DaemonStopped) ?? ()
+    everything.cancel()
 }
 
 priv fn wait_for_the_end(signals: std.sys.SignalWatcher) needs { std.sys.Poll, std.sys.Signals, std.sys.Stdio } {
@@ -107,33 +114,47 @@ priv fn work(listener: std.os.Fd, desk: Desk, everything: std.tasks.CancelToken)
 priv fn answer(listener: std.os.Fd, desk: Desk, everything: std.tasks.CancelToken) needs { fds.Fds, std.Log, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Stdio, std.sys.Unix, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, std.tasks.Timeout } {
     let conn = std.sys.Unix.accept(listener)?
     defer std.sys.Net.close_quiet(move conn)
-    let stopped_before = last_stop(desk.paths)
+    let caller = Caller { ticket: desk.holds.new_ticket(), stopped_before: last_stop(desk.paths) }
     let line = with_timeout(std.time.millis(CLIENT_TIMEOUT_MS)) { socket.read_line(conn)? }
     let ends = false
     let response: Option<Response> = try {
         let request = std.json.decode<Request>(line)?
         ends = request is .StopDaemon {}
-        unless_interrupted(conn, request, desk, stopped_before)
+        unless_interrupted(conn, request, desk, caller)
     } catch { std.json.Bad { .. } => Option<Response>.Some(.Failed("the daemon can't read this request; restart it if you upgraded bloodbend")) }
-    if response is .Some(r) { give(conn, r)? }
-    if ends { everything.cancel() }
+    let given = if response is .Some(r) { give(conn, r) } else { false }
+    if desk.holds.find(caller.ticket) is .Some(hold) {
+        if !given { desk.holds.end(caller.ticket, .CallerLeft) }
+        keep_held(hold, desk, conn, caller)
+    }
+    if ends { end_everything(desk, everything) }
 }
 
-priv fn give(conn: std.os.Fd, response: Response) needs { std.sys.Net, std.tasks.Tasks } fails { std.sys.IoError, std.tasks.Timeout } {
+priv fn keep_held(hold: Hold, desk: Desk, conn: std.os.Fd, caller: Caller) needs { fds.Fds, std.Log, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Unix, std.tasks.Tasks } {
+    if handle(.Keep(hold.window.clone()), desk, conn, caller) is .Failed(why) { desk.holds.forget(caller.ticket, .Unreachable { why }) }
+}
+
+priv fn give(conn: std.os.Fd, response: Response) -> bool needs { std.sys.Net, std.sys.Stdio, std.tasks.Tasks } {
     let line = "${std.json.encode(response)}\n"
-    with_timeout(std.time.millis(CLIENT_TIMEOUT_MS)) { std.sys.Net.send(conn, std.bytes.of_str(line))? }
+    try {
+        with_timeout(std.time.millis(CLIENT_TIMEOUT_MS)) { std.sys.Net.send(conn, std.bytes.of_str(line))? }
+        true
+    } catch {
+        std.sys.IoError { path, kind } => { std.sys.Stdio.eprintln("bloodbend: client: $path $kind"); false }
+        std.tasks.Timeout => { std.sys.Stdio.eprintln("bloodbend: a client didn't take its answer"); false }
+    }
 }
 
-priv fn unless_interrupted(conn: std.os.Fd, request: Request, desk: Desk, stopped_before: str) -> Option<Response> needs { fds.Fds, std.Log, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Stdio, std.sys.Unix, std.tasks.Tasks } {
-    let accepted_at = stopped_before.clone()
+priv fn unless_interrupted(conn: std.os.Fd, request: Request, desk: Desk, caller: Caller) -> Option<Response> needs { fds.Fds, std.Log, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Stdio, std.sys.Unix, std.tasks.Tasks } {
+    let handled_for = caller.clone()
     let done = std.sync.Mutex.new<Option<Response>>(.None)
     let why: Option<Interruption> = race {
         {
-            let response = handle(request, desk, conn, accepted_at)
+            let response = handle(.Answer(request.clone()), desk, conn, handled_for)
             done.with { mut slot => slot = .Some(response.clone()) }
             Option<Interruption>.None
         },
-        interrupted(conn, desk.paths, stopped_before),
+        interrupted(conn, desk.paths, caller.stopped_before),
     }
     let response = std.sync.Mutex.into_inner<Option<Response>>(move done)
     match why {

@@ -1,0 +1,167 @@
+namespace bloodbend
+
+const KEEP_STEP_MS: i64 = 20
+const REMEMBERED: u64 = 50
+
+@derive(Eq, Show)
+pub struct Hold {
+    pub ticket: u64
+    pub window: desktop.WindowId
+    pub grip: desktop.Grip
+    pub named: str
+    pub program: Option<str>
+    pub since_ns: u64
+    pub release_after_ms: u64
+    pub stopped_before: str
+}
+
+@derive(Eq, Show)
+pub enum Ending {
+    LetGo
+    TimeRanOut { ms: u64 }
+    ProgramEnded
+    UserStopped
+    DaemonStopped
+    CallerLeft
+    FocusLost
+    WindowClosed
+    Unreachable { why: str }
+}
+
+pub fn Ending.sentence(e: Ending) -> str {
+    match e {
+        .LetGo => "`up` let go of it"
+        .TimeRanOut { ms } => "its $ms ms ran out"
+        .ProgramEnded => "the program that pressed it ended"
+        .UserStopped => "the user pressed stop"
+        .DaemonStopped => "the daemon stopped"
+        .CallerLeft => "the command that pressed it was killed"
+        .FocusLost => "the window lost the focus"
+        .WindowClosed => "the window closed"
+        .Unreachable { why } => why.clone()
+    }
+}
+
+@derive(Eq, Show)
+priv struct Past { window: desktop.WindowId, grip: desktop.Grip, why: Ending }
+
+priv struct Held {
+    last_ticket: u64
+    now: Vec<Hold>
+    asked_to_end: Map<u64, Ending>
+    past: Vec<Past>
+}
+
+pub struct Holds { priv held: std.sync.Mutex<Held> }
+
+pub fn Holds.new() -> Holds { Holds { held: std.sync.Mutex.new<Held>(Held { last_ticket: 0, now: [], asked_to_end: Map.new(), past: [] }) } }
+
+pub fn Holds.close(move holds: Holds) {
+    let Holds { held } = holds
+    let _ = std.sync.Mutex.into_inner<Held>(move held)
+}
+
+pub fn Holds.new_ticket(holds: Holds) -> u64 { holds.held.with { mut h => h.last_ticket += 1; h.last_ticket } }
+
+pub fn Holds.add(holds: Holds, hold: Hold) { holds.held.with { mut h => h.now.push(hold.clone()) } }
+
+fn Holds.find(holds: Holds, ticket: u64) -> Option<Hold> { holds.held.with { mut h => h.now.find({ one => one.ticket == ticket }) } }
+
+fn Holds.on(holds: Holds, compositor: str) -> Vec<Hold> { holds.held.with { mut h => h.now.filter({ one => one.window.compositor == compositor }) } }
+
+fn Holds.asked_to_end(holds: Holds, ticket: u64) -> Option<Ending> { holds.held.with { mut h => h.asked_to_end.lookup(ticket) } }
+
+fn Holds.end(holds: Holds, ticket: u64, why: Ending) {
+    holds.held.with { mut h => if h.now.any({ one => one.ticket == ticket }) && !h.asked_to_end.contains(ticket) { h.asked_to_end.insert(ticket, why.clone()) } }
+}
+
+fn Holds.forget(holds: Holds, ticket: u64, why: Ending) {
+    holds.held.with { mut h =>
+        for one in h.now { if one.ticket == ticket {
+            h.past = h.past.filter { p => !(p.window == one.window && p.grip == one.grip) }
+            h.past.push(Past { window: one.window.clone(), grip: one.grip, why: why.clone() })
+        } }
+        if h.past.len() > REMEMBERED { let _ = h.past.try_remove(0) }
+        h.now = h.now.filter { one => one.ticket != ticket }
+        let _ = h.asked_to_end.remove(ticket)
+    }
+}
+
+pub fn Holds.end_and_wait(holds: Holds, ended: Vec<Hold>, why: Ending) needs { std.tasks.Tasks } fails { desktop.Error } {
+    for one in ended { holds.end(one.ticket, why) }
+    for one in ended { while holds.find(one.ticket).is_some() { pause(KEEP_STEP_MS)? } }
+}
+
+pub fn Holds.end_all(holds: Holds, why: Ending) needs { std.tasks.Tasks } fails { desktop.Error } {
+    holds.end_and_wait(holds.held.with({ mut h => h.now.clone() }), why)?
+}
+
+pub fn Holds.end_program(holds: Holds, program: str) needs { std.tasks.Tasks } fails { desktop.Error } {
+    holds.end_and_wait(holds.held.with({ mut h => h.now.filter({ one => one.program == .Some(program.clone()) }) }), .ProgramEnded)?
+}
+
+pub fn Holds.end_those_that_are_over(holds: Holds, compositor: str, paths: Paths) needs { desktop.Windows, guard.Gate, std.sys.Clock, std.sys.Fs, std.tasks.Tasks } fails { desktop.Error } {
+    for one in holds.on(compositor) { if why_let_go(one, holds, paths) is .Some(why) { holds.end_and_wait([one.clone()], why)? } }
+}
+
+priv fn lost(hold: Hold) -> Option<Ending> needs { desktop.Windows, guard.Gate } {
+    let windows = try { guard.Gate.open()?; desktop.Windows.list()? } catch { e => return .Some(.Unreachable { why: e.reason() }) }
+    let window = windows.find({ w => w.id == hold.window }) ?? return .Some(.WindowClosed)
+    if window.focused { .None } else { .Some(.FocusLost) }
+}
+
+fn Holds.last_ending(holds: Holds, window: desktop.WindowId, grip: desktop.Grip) -> Option<Ending> {
+    let past = holds.held.with { mut h => h.past.find({ p => p.window == window && p.grip == grip }) }
+    past.map { move p => p.why.clone() }
+}
+
+pub fn Holds.let_go(holds: Holds, window: desktop.WindowId, grip: desktop.Grip, named: str) needs { std.tasks.Tasks } fails { desktop.Error } {
+    if holds.on(window.compositor).find({ one => one.window == window && one.grip == grip }) is .Some(hold) {
+        holds.end_and_wait([hold.clone()], .LetGo)?
+        if holds.last_ending(window, grip) == .Some(.LetGo) { return }
+    }
+    fail .Refused("$named isn't held in window $window${if holds.last_ending(window, grip) is .Some(why) { ": ${why.sentence()}" } else { "" }}")
+}
+
+pub fn Holds.check_free(holds: Holds, compositor: str, grip: desktop.Grip) fails { desktop.Error } {
+    if holds.on(compositor).find({ one => one.grip.overlaps(grip) }) is .Some(hold) { fail .Refused("${hold.named} is already held in window ${hold.window}; let go of it first") }
+}
+
+pub fn Holds.check_no_keys(holds: Holds, compositor: str) fails { desktop.Error } {
+    if holds.on(compositor).find({ one => one.grip is .Keys(_) }) is .Some(hold) { fail .Refused("${hold.named} is held in window ${hold.window}, which would change what is typed; let go of it first") }
+}
+
+pub fn Holds.modifiers(holds: Holds, compositor: str) -> u32 {
+    let out: u32 = 0
+    for one in holds.on(compositor) { if one.grip is .Keys(chord) { out = out | chord.modifiers } }
+    out
+}
+
+pub fn keep(ticket: u64, holds: Holds, paths: Paths) -> str needs { desktop.Windows, guard.Gate, guard.Hands, std.Log, std.sys.Clock, std.sys.Fs, std.tasks.Tasks } fails { desktop.Error } {
+    loop {
+        let hold = holds.find(ticket) ?? fail .Refused("nothing is held under ticket $ticket")
+        let why = why_let_go(hold, holds, paths) ?? { pause(KEEP_STEP_MS)?; continue }
+        release(hold, holds) catch { e => {
+            holds.forget(ticket, .Unreachable { why: e.reason() })
+            fail e
+        } }
+        holds.forget(ticket, why)
+        let what = "let go of ${named_in_log(hold.named)} in window ${hold.window}: ${why.sentence()}"
+        std.Log.info("done", [.Str("action", what)])
+        return what
+    }
+}
+
+priv fn release(hold: Hold, holds: Holds) needs { guard.Hands } fails { desktop.Error } {
+    match hold.grip {
+        .Keys(chord) => guard.Hands.release_keys(chord, gestures.without(holds.modifiers(hold.window.compositor), chord.modifiers))?
+        .Button(button) => guard.Hands.release_button(button)?
+    }
+}
+
+priv fn why_let_go(hold: Hold, holds: Holds, paths: Paths) -> Option<Ending> needs { desktop.Windows, guard.Gate, std.sys.Clock, std.sys.Fs } {
+    if holds.asked_to_end(hold.ticket) is .Some(why) { return .Some(why.clone()) }
+    if std.sys.Clock.now() >= hold.since_ns + hold.release_after_ms * 1_000_000 { return .Some(.TimeRanOut { ms: hold.release_after_ms }) }
+    if last_stop(paths) != hold.stopped_before { return .Some(.UserStopped) }
+    lost(hold)
+}

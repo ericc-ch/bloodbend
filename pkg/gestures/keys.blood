@@ -68,20 +68,30 @@ const NAMED: [(str, u32); 49] = [
     ("pgup", 104), ("pgdn", 109), ("arrowup", 103), ("arrowdown", 108), ("arrowleft", 105), ("arrowright", 106)
 ]
 
-priv fn modifier(name: str) -> u32 fails { desktop.Error } {
+priv fn modifier_called(name: str) -> Option<u32> {
     match std.text.lower(name.trim()) {
-        "ctrl" | "control" => CTRL
-        "shift" => SHIFT
-        "alt" => ALT
-        "super" | "mod" | "meta" | "win" => SUPER
-        _ => fail .Invalid("'$name' can't be held: use ctrl, shift, alt or super")
+        "ctrl" | "control" => .Some(CTRL)
+        "shift" => .Some(SHIFT)
+        "alt" => .Some(ALT)
+        "super" | "mod" | "meta" | "win" => .Some(SUPER)
+        _ => .None
     }
 }
+
+priv fn modifier(name: str) -> u32 fails { desktop.Error } { modifier_called(name) ?? fail .Invalid("'$name' can't be held: use ctrl, shift, alt or super") }
 
 pub fn parse_holding(text: str) -> u32 fails { desktop.Error } {
     let modifiers: u32 = 0
     if !text.is_empty() { for name in text.split("+") { modifiers = modifiers | modifier(name)? } }
     modifiers
+}
+
+pub fn without(modifiers: u32, others: u32) -> u32 { modifiers ^ (modifiers & others) }
+
+pub fn parse_chord(text: str) -> desktop.Chord fails { desktop.Error } {
+    if text.split("+").all({ part => modifier_called(part).is_some() }) { return desktop.Chord { key: .None, modifiers: parse_holding(text)? } }
+    let stroke = parse_keys(text)?
+    desktop.Chord { key: .Some(stroke.key), modifiers: stroke.modifiers }
 }
 
 pub fn parse_keys(text: str) -> Stroke fails { desktop.Error } {

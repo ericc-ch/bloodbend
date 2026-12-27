@@ -38,14 +38,20 @@ pub fn plan_hover(desk: desktop.Rect, at: desktop.Point, pace: desktop.Pace, mut
     }
 }
 
-pub fn plan_click(desk: desktop.Rect, at: desktop.Point, button: desktop.Button, count: u32, modifiers: u32, pace: desktop.Pace, mut rng: std.rand.Rng) -> Vec<Timed> {
+pub fn plan_click(desk: desktop.Rect, at: desktop.Point, button: desktop.Button, count: u32, holding: u32, already_held: u32, pace: desktop.Pace, mut rng: std.rand.Rng) -> Vec<Timed> {
     let out = plan_hover(desk, at, pace, mut rng)
-    if modifiers != 0 { out.push(Timed { after_ms: pause_of(pace, 40, 110, mut rng), deed: .Hold(modifiers) }) }
+    if holding != 0 { out.push(Timed { after_ms: pause_of(pace, 40, 110, mut rng), deed: .Hold(already_held | holding) }) }
     for _ in 0..count {
         out.push(Timed { after_ms: pause_of(pace, 60, 130, mut rng), deed: .Button(button, .Pressed) })
         out.push(Timed { after_ms: pause_of(pace, 50, 110, mut rng), deed: .Button(button, .Released) })
     }
-    if modifiers != 0 { out.push(Timed { after_ms: pause_of(pace, 30, 90, mut rng), deed: .Hold(0) }) }
+    if holding != 0 { out.push(Timed { after_ms: pause_of(pace, 30, 90, mut rng), deed: .Hold(already_held) }) }
+    out
+}
+
+pub fn plan_hold(desk: desktop.Rect, at: desktop.Point, button: desktop.Button, pace: desktop.Pace, mut rng: std.rand.Rng) -> Vec<Timed> {
+    let out = plan_hover(desk, at, pace, mut rng)
+    out.push(Timed { after_ms: pause_of(pace, 60, 130, mut rng), deed: .Button(button, .Pressed) })
     out
 }
 

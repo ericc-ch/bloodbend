@@ -23,8 +23,8 @@ Every window is in a compositor, and its id says which. `compositor list` looks 
 $ bloodbend compositor start --name pob --type wland --size 1600x1000
 started pob
 $ bloodbend compositor list
-niri  niri 26.04 (Nixpkgs)  1920x1080  attached
-pob   wland 0.1.0-e72f4c9   1600x1000  started by bloodbend
+niri  niri 26.04 (Nixpkgs)  1920x1080  attached              /run/user/1000/wayland-1
+pob   wland 0.1.0-e72f4c9   1600x1000  started by bloodbend  /run/user/1000/bloodbend/pob.wayland
 
 can start: wland 0.1.0-e72f4c9, niri 26.04 (Nixpkgs)
 can't control yet: cage, plasma
@@ -42,6 +42,7 @@ stopped pob
 - The same commands work in all of them. Each has its own screen, mouse, keyboard, focus and clipboard, so work in one doesn't disturb you or another agent in the next.
 - `--type wland` is always there: [wland](https://github.com/pithings/wland) is inside the bloodbend binary. Nobody sees it, only `screen screenshot` shows it, at the `--size` you give. Each app fills the screen, and `window focus` picks the one in front. Apps in it draw without the graphics card.
 - `--type niri` runs the niri you have installed. It opens as a window on your desktop and has that window's size, so it takes no `--size`. It has none of your niri settings and key bindings. While its window is out of sight, it draws about once a second.
+- The last column is the compositor's `WAYLAND_DISPLAY`. Set it to run any other Wayland program there, such as `wl-paste`.
 - X11 apps work in both when `xwayland-satellite` is installed.
 - Apps there use your files, settings, logins and D-Bus session like any other. An app that is already open elsewhere may open its window there instead, and then `launch` fails and says so. A browser needs its own `--user-data-dir`.
 - `compositor stop` ends one with its apps. So does the daemon when it stops, also when it crashes.
@@ -56,8 +57,8 @@ Each does one thing, takes named values, and fails when it can't do what it was 
 | `compositor` | `list`, `start`, `stop` | |
 | `window` | `list`, `read`, `wait-for-text`, `wait-for-text-gone`, `screenshot`, `focus`, `close` | in the background, apart from `focus`. `screenshot` replaces your clipboard on niri |
 | `control` | `read`, `click`, `fill`, `focus`, by the refs that `window read` prints | in the background, apart from `focus` |
-| `mouse` | `click`, `move`, `scroll`, `drag` | in the focused window, with the compositor's mouse: yours on niri |
-| `keyboard` | `type`, `insert`, `press` | in the focused window, with the compositor's keyboard: yours on niri |
+| `mouse` | `click`, `move`, `scroll`, `drag`, `down`, `up` | in the focused window, with the compositor's mouse: yours on niri |
+| `keyboard` | `type`, `insert`, `press`, `down`, `up` | in the focused window, with the compositor's keyboard: yours on niri |
 | `screen` | `screenshot` | on the compositor's screen: the focused monitor on niri |
 | | `execute`, `launch`, `status` | |
 | for you | `stop`, `resume`, `daemon start [--background]`, `daemon stop` | |
@@ -65,6 +66,8 @@ Each does one thing, takes named values, and fails when it can't do what it was 
 `window read` is the cheapest way to look. When an app doesn't describe itself, use `screen screenshot`.
 
 `keyboard type` presses a key for each character. `keyboard insert` puts text into the focused text field in one piece, as a paste does, over the compositor's input method protocol.
+
+`keyboard down` and `mouse down` hold a key or a button until `up`, so an agent can walk and click, or stop halfway in a drag. Every hold has a time limit, `--release-after-ms`. It also ends when the window loses the focus or closes, when the program that pressed it ends, and at `bloodbend stop`.
 
 The mouse moves along a curve, and clicks and keys have uneven pauses, as from a person. `--instant` turns that off for a mouse command, `keyboard type` or `keyboard press`: much faster, but a game can miss it.
 

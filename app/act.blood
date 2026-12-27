@@ -3,9 +3,9 @@ namespace bloodbend
 const MOVING_MS: u64 = 1000
 const MAY_MOVE: str = "; the screen is still changing, so it may still be moving: look before you use the mouse"
 
-pub fn act(step: Step, paths: Paths, state: std.sync.Mutex<State>) -> Done needs { desktop.Screen, desktop.Tree, desktop.Windows, guard.Hands, std.Log, std.sys.Clock, std.sys.Fs, std.tasks.Tasks } fails { desktop.Error } {
+pub fn act(step: Step, paths: Paths, state: std.sync.Mutex<State>, holds: Holds, caller: Caller, program: Option<str>) -> Done needs { desktop.Screen, desktop.Tree, desktop.Windows, guard.Hands, std.Log, std.sys.Clock, std.sys.Fs, std.tasks.Tasks } fails { desktop.Error } {
     let what = state.with({ mut s => step.describe(s.outlines) })
-    let done = perform(step, paths, state) catch { e => {
+    let done = perform(step, paths, state, holds, caller, program) catch { e => {
         std.Log.warn("failed", [.Str("action", what), .Str("why", e.message())])
         fail e
     } }
@@ -25,11 +25,17 @@ pub fn Step.describe(s: Step, known: Outlines) -> str {
         .FillControl { r#ref, text } => "fill ${known.describe(r#ref)} with ${text.char_count()} characters"
         .TypeText { window, text, instant: _ } => "type ${text.char_count()} characters in window $window"
         .InsertText { window, text } => "insert ${text.char_count()} characters in window $window"
-        .PressKeys { window, keys, instant: _ } => "press ${if keys.contains("+") || keys.len() > 1 { keys } else { "one character" }} in window $window"
+        .PressKeys { window, keys, instant: _ } => "press ${named_in_log(keys)} in window $window"
+        .HoldKeys { window, keys, release_after_ms } => "hold ${named_in_log(keys)} for at most $release_after_ms ms in window $window"
+        .ReleaseKeys { window, keys } => "let go of ${named_in_log(keys)} in window $window"
+        .HoldButton { window, x, y, button, release_after_ms, instant: _ } => "hold the ${button.name()} button at $x,$y for at most $release_after_ms ms in window $window"
+        .ReleaseButton { window, button } => "let go of the ${button.name()} button in window $window"
         .ScrollMouse { window, x, y, down, right, instant: _ } => "scroll $down down and $right right at $x,$y in window $window"
         .DragMouse { window, from, to, instant: _ } => "drag ${from.x},${from.y} to ${to.x},${to.y} in window $window"
     }
 }
+
+pub fn named_in_log(keys: str) -> str { if keys.contains("+") || keys.len() > 1 { keys.clone() } else { "one character" } }
 
 pub fn Step.compositor(s: Step, known: Outlines) -> str fails { desktop.Error } {
     match s {
@@ -37,11 +43,12 @@ pub fn Step.compositor(s: Step, known: Outlines) -> str fails { desktop.Error } 
         .FocusWindow { window } | .CloseWindow { window } | .InsertText { window, .. } => window.compositor.clone()
         .ClickMouse { window, .. } | .MoveMouse { window, .. } | .ScrollMouse { window, .. } | .DragMouse { window, .. } => window.compositor.clone()
         .TypeText { window, .. } | .PressKeys { window, .. } => window.compositor.clone()
+        .HoldKeys { window, .. } | .ReleaseKeys { window, .. } | .HoldButton { window, .. } | .ReleaseButton { window, .. } => window.compositor.clone()
         .ClickControl { r#ref } | .FillControl { r#ref, .. } | .FocusControl { r#ref } => known.find(r#ref)?.window.compositor.clone()
     }
 }
 
-priv fn perform(step: Step, paths: Paths, state: std.sync.Mutex<State>) -> Done needs { desktop.Screen, desktop.Tree, desktop.Windows, guard.Hands, std.Log, std.sys.Clock, std.sys.Fs, std.tasks.Tasks } fails { desktop.Error } {
+priv fn perform(step: Step, paths: Paths, state: std.sync.Mutex<State>, holds: Holds, caller: Caller, program: Option<str>) -> Done needs { desktop.Screen, desktop.Tree, desktop.Windows, guard.Hands, std.Log, std.sys.Clock, std.sys.Fs, std.tasks.Tasks } fails { desktop.Error } {
     let opened: Option<desktop.WindowId> = .None
     let text = match step {
         .FocusWindow { window } => {
@@ -69,19 +76,62 @@ priv fn perform(step: Step, paths: Paths, state: std.sync.Mutex<State>) -> Done 
             guard.Hands.focus_control(r.window, r.handle)?
             "focused ${r.id}"
         }
-        .ClickMouse { window, x, y, button, count, holding, instant } => { left_at(state, window, guard.Hands.click(window, desktop.Point { x, y }, button, count, holding, pace(state, window, instant))?); "clicked $x,$y" }
+        .ClickMouse { window, x, y, button, count, holding, instant } => {
+            holds.check_free(window.compositor, .Button(button))?
+            left_at(state, window, guard.Hands.click(window, desktop.Point { x, y }, button, count, holding, holds.modifiers(window.compositor), pace(state, window, instant))?)
+            "clicked $x,$y"
+        }
         .MoveMouse { window, x, y, instant } => { left_at(state, window, guard.Hands.hover(window, desktop.Point { x, y }, pace(state, window, instant))?); "moved the mouse to $x,$y" }
         .TypeText { window, text, instant } => {
+            holds.check_no_keys(window.compositor)?
             guard.Hands.type_text(window, text, instant)?
             let warning = if past_bmp(text) { "; Chromium and Electron apps corrupt emoji and other characters above U+FFFF, so use `keyboard insert` there" } else { "" }
             "typed ${counted(text)}$warning"
         }
         .InsertText { window, text } => { guard.Hands.insert_text(window, text)?; "inserted ${counted(text)}" }
-        .PressKeys { window, keys, instant } => { guard.Hands.press(window, keys, instant)?; "pressed $keys" }
+        .PressKeys { window, keys, instant } => {
+            holds.check_free(window.compositor, .Keys(desktop.Chord { modifiers: 0, ..gestures.parse_chord(keys)? }))?
+            guard.Hands.press(window, keys, holds.modifiers(window.compositor), instant)?
+            "pressed $keys"
+        }
+        .HoldKeys { window, keys, release_after_ms } => {
+            let chord = gestures.parse_chord(keys)?
+            check_hold(holds, window, .Keys(chord), release_after_ms)?
+            guard.Hands.hold_keys(window, chord, holds.modifiers(window.compositor))?
+            note_hold(holds, Hold { ticket: caller.ticket, window: window.clone(), grip: .Keys(chord), named: keys.clone(), program: program.clone(), since_ns: std.sys.Clock.now(), release_after_ms, stopped_before: caller.stopped_before.clone() })
+        }
+        .ReleaseKeys { window, keys } => {
+            holds.let_go(window, .Keys(gestures.parse_chord(keys)?), keys)?
+            "let go of $keys"
+        }
+        .HoldButton { window, x, y, button, release_after_ms, instant } => {
+            check_hold(holds, window, .Button(button), release_after_ms)?
+            left_at(state, window, guard.Hands.hold_button(window, desktop.Point { x, y }, button, pace(state, window, instant))?)
+            note_hold(holds, Hold { ticket: caller.ticket, window: window.clone(), grip: .Button(button), named: "the ${button.name()} button", program: program.clone(), since_ns: std.sys.Clock.now(), release_after_ms, stopped_before: caller.stopped_before.clone() })
+        }
+        .ReleaseButton { window, button } => {
+            let named = "the ${button.name()} button"
+            holds.let_go(window, .Button(button), named)?
+            "let go of $named"
+        }
         .ScrollMouse { window, x, y, down, right, instant } => { left_at(state, window, guard.Hands.scroll(window, desktop.Point { x, y }, down, right, pace(state, window, instant))?); "scrolled" }
-        .DragMouse { window, from, to, instant } => { left_at(state, window, guard.Hands.drag(window, from, to, pace(state, window, instant))?); "dragged to ${to.x},${to.y}" }
+        .DragMouse { window, from, to, instant } => {
+            holds.check_free(window.compositor, .Button(.Left))?
+            left_at(state, window, guard.Hands.drag(window, from, to, pace(state, window, instant))?)
+            "dragged to ${to.x},${to.y}"
+        }
     }
     Done { text, window: opened }
+}
+
+priv fn check_hold(holds: Holds, window: desktop.WindowId, grip: desktop.Grip, release_after_ms: u64) fails { desktop.Error } {
+    if release_after_ms == 0 || release_after_ms > MAX_WAIT_MS { fail .Invalid("the time until it's let go is 1 to $MAX_WAIT_MS milliseconds") }
+    holds.check_free(window.compositor, grip)?
+}
+
+priv fn note_hold(holds: Holds, hold: Hold) -> str {
+    holds.add(hold)
+    "holding ${hold.named} for at most ${hold.release_after_ms} ms"
 }
 
 priv fn pace(state: std.sync.Mutex<State>, window: desktop.WindowId, instant: bool) -> desktop.Pace {

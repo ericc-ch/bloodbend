@@ -86,23 +86,23 @@ pub layer Screen.Wland(link: view Link): desktop.Screen {
 }
 
 pub layer Input.Wland(link: view Link): desktop.Input needs { std.sys.Clock } {
-    fn click(desk: desktop.Rect, at: desktop.Point, button: desktop.Button, count: u32, holding: str, pace: desktop.Pace) fails { desktop.Error } {
+    fn click(desk: desktop.Rect, at: desktop.Point, button: desktop.Button, count: u32, holding: str, already_held: u32, pace: desktop.Pace) fails { desktop.Error } {
         let rng = std.rand.seeded(std.sys.Clock.now())
-        play(link, gestures.plan_click(desk, at, button, count, gestures.parse_holding(holding)?, pace, mut rng))?
+        play(link, gestures.plan_click(desk, at, button, count, gestures.parse_holding(holding)?, already_held, pace, mut rng), already_held)?
     }
     fn hover(desk: desktop.Rect, at: desktop.Point, pace: desktop.Pace) fails { desktop.Error } {
         let rng = std.rand.seeded(std.sys.Clock.now())
-        play(link, gestures.plan_hover(desk, at, pace, mut rng))?
+        play(link, gestures.plan_hover(desk, at, pace, mut rng), 0)?
     }
     fn drag(desk: desktop.Rect, from_at: desktop.Point, to_at: desktop.Point, pace: desktop.Pace) fails { desktop.Error } {
         let rng = std.rand.seeded(std.sys.Clock.now())
-        play(link, gestures.plan_drag(desk, from_at, to_at, pace, mut rng))?
+        play(link, gestures.plan_drag(desk, from_at, to_at, pace, mut rng), 0)?
     }
     fn scroll(desk: desktop.Rect, at: desktop.Point, down: i32, right: i32, pace: desktop.Pace) fails { desktop.Error } {
         let rng = std.rand.seeded(std.sys.Clock.now())
-        play(link, gestures.plan_scroll(desk, at, down, right, pace, mut rng))?
+        play(link, gestures.plan_scroll(desk, at, down, right, pace, mut rng), 0)?
     }
-    fn type_text(text: str, instant: bool) fails { desktop.Error } { strike(link, gestures.plan(text), instant)? }
+    fn type_text(text: str, instant: bool) fails { desktop.Error } { strike(link, gestures.plan(text), 0, instant)? }
     fn commit_text(text: str) -> bool fails { desktop.Error } {
         let deadline = std.sys.Clock.now() + FIELD_MS * 1_000_000
         while std.sys.Clock.now() < deadline {
@@ -116,7 +116,36 @@ pub layer Input.Wland(link: view Link): desktop.Input needs { std.sys.Clock } {
         }
         false
     }
-    fn press(keys: str, instant: bool) fails { desktop.Error } { strike(link, [gestures.Typing { strokes: [gestures.parse_keys(keys)?], lent: [] }], instant)? }
+    fn press(keys: str, already_held: u32, instant: bool) fails { desktop.Error } { strike(link, [gestures.Typing { strokes: [gestures.parse_keys(keys)?], lent: [] }], already_held, instant)? }
+    fn hold_keys(chord: desktop.Chord, already_held: u32) fails { desktop.Error } {
+        link.check()?
+        let time = millis()
+        std.sync.Shared.with_mutex(link.scene) { mut s =>
+            s.lend_keys([])
+            hold(mut s, gestures.without(chord.modifiers, already_held), true, time)
+            if chord.key is .Some(key) { s.key(key, true, time) }
+        }
+        link.send()
+    }
+    fn release_keys(chord: desktop.Chord, still_held: u32) fails { desktop.Error } {
+        link.check()?
+        let time = millis()
+        std.sync.Shared.with_mutex(link.scene) { mut s =>
+            if chord.key is .Some(key) { s.key(key, false, time) }
+            hold(mut s, gestures.without(chord.modifiers, still_held), false, time)
+        }
+        link.send()
+    }
+    fn hold_button(desk: desktop.Rect, at: desktop.Point, button: desktop.Button, pace: desktop.Pace) fails { desktop.Error } {
+        let rng = std.rand.seeded(std.sys.Clock.now())
+        play(link, gestures.plan_hold(desk, at, button, pace, mut rng), 0)?
+    }
+    fn release_button(button: desktop.Button) fails { desktop.Error } {
+        link.check()?
+        let time = millis()
+        std.sync.Shared.with_mutex(link.scene) { mut s => s.release_button(button, time) }
+        link.send()
+    }
 }
 
 priv fn x11_display(display: str) -> Option<str> needs { std.sys.Fs } {
@@ -128,9 +157,9 @@ priv fn millis() -> u32 needs { std.sys.Clock } { (std.sys.Clock.now() / 1_000_0
 
 priv fn rest(ms: u64) needs { std.sys.Clock } { if ms > 0 { std.sys.Clock.sleep(std.time.millis(ms.to_i64())) } }
 
-priv fn play(link: Link, plan: [gestures.Timed]) needs { std.sys.Clock } fails { desktop.Error } {
+priv fn play(link: Link, plan: [gestures.Timed], already_held: u32) needs { std.sys.Clock } fails { desktop.Error } {
     std.sync.Shared.with_mutex(link.scene) { mut s => s.lend_keys([]) }
-    let held: u32 = 0
+    let held = already_held
     for t in plan {
         rest(t.after_ms)
         link.check()?
@@ -139,8 +168,8 @@ priv fn play(link: Link, plan: [gestures.Timed]) needs { std.sys.Clock } fails {
             match t.deed {
                 .Move(at) => s.move_mouse(at, time)
                 .Hold(modifiers) => {
-                    hold(mut s, held, false, time)
-                    hold(mut s, modifiers, true, time)
+                    hold(mut s, gestures.without(held, modifiers), false, time)
+                    hold(mut s, gestures.without(modifiers, held), true, time)
                     held = modifiers
                 }
                 .Button(button, .Pressed) => s.press_button(button, time)
@@ -156,7 +185,7 @@ priv fn hold(mut s: Scene, modifiers: u32, pressed: bool, time: u32) {
     for (modifier, key) in MODIFIER_KEYS { if modifiers & modifier != 0 { s.key(key, pressed, time) } }
 }
 
-priv fn strike(link: Link, batches: Vec<gestures.Typing>, instant: bool) needs { std.sys.Clock } fails { desktop.Error } {
+priv fn strike(link: Link, batches: Vec<gestures.Typing>, already_held: u32, instant: bool) needs { std.sys.Clock } fails { desktop.Error } {
     let rng = std.rand.seeded(std.sys.Clock.now())
     for batch in batches {
         std.sync.Shared.with_mutex(link.scene) { mut s => s.lend_keys(batch.lent) }
@@ -165,11 +194,12 @@ priv fn strike(link: Link, batches: Vec<gestures.Typing>, instant: bool) needs {
             let stroke = batch.strokes[n]
             link.check()?
             let pressed_at = millis()
-            std.sync.Shared.with_mutex(link.scene) { mut s => hold(mut s, stroke.modifiers, true, pressed_at); s.key(stroke.key, true, pressed_at) }
+            let added = gestures.without(stroke.modifiers, already_held)
+            std.sync.Shared.with_mutex(link.scene) { mut s => hold(mut s, added, true, pressed_at); s.key(stroke.key, true, pressed_at) }
             link.send()
             rest(beats[n].hold_ms)
             let released_at = millis()
-            std.sync.Shared.with_mutex(link.scene) { mut s => s.key(stroke.key, false, released_at); hold(mut s, stroke.modifiers, false, released_at) }
+            std.sync.Shared.with_mutex(link.scene) { mut s => s.key(stroke.key, false, released_at); hold(mut s, added, false, released_at) }
             link.send()
             rest(beats[n].rest_ms)
         }

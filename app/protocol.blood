@@ -22,7 +22,8 @@ pub enum Request {
     ScreenshotWindow { window: desktop.WindowId, save_to: Option<str> }
     WaitForText { window: desktop.WindowId, text: str, timeout_ms: u64 = 10000 }
     WaitForTextGone { window: desktop.WindowId, text: str, timeout_ms: u64 = 10000 }
-    Act { step: Step }
+    Act { step: Step, program: Option<str> }
+    EndProgram { program: str }
     StopDaemon {}
 }
 
@@ -42,6 +43,10 @@ pub enum Step {
     TypeText { window: desktop.WindowId, text: str, instant: bool = false }
     InsertText { window: desktop.WindowId, text: str }
     PressKeys { window: desktop.WindowId, keys: str, instant: bool = false }
+    HoldKeys { window: desktop.WindowId, keys: str, release_after_ms: u64 }
+    ReleaseKeys { window: desktop.WindowId, keys: str }
+    HoldButton { window: desktop.WindowId, x: i32, y: i32, button: desktop.Button = desktop.Button.Left, release_after_ms: u64, instant: bool = false }
+    ReleaseButton { window: desktop.WindowId, button: desktop.Button = desktop.Button.Left }
 }
 
 @derive(Eq, Show, std.Json)
@@ -51,6 +56,7 @@ pub struct Compositor {
     pub w: i32
     pub h: i32
     pub started_by_bloodbend: bool
+    pub wayland_display: str
     pub gone: Option<str>
 }
 

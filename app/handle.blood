@@ -5,19 +5,33 @@ pub struct State {
     pub mouse_at: Map<str, desktop.Point>
 }
 
+@derive(Eq, Show)
+pub struct Caller { pub ticket: u64, pub stopped_before: str }
+
+@derive(Eq, Show)
+pub enum Errand { Answer(Request), Keep(desktop.WindowId) }
+
+@derive(Eq, Show)
+priv struct Place { name: str, wayland_display: str, ours: bool }
+
 pub fn State.new(start: i64) -> State { State { outlines: Outlines.new(start), mouse_at: Map.new() } }
 
 pub fn State.mouse_on(s: State, compositor: str) -> Option<desktop.Point> { s.mouse_at.lookup(compositor) }
 
-pub fn handle(request: Request, desk: Desk, conn: std.os.Fd, stopped_before: str) -> Response needs { fds.Fds, std.Log, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Unix, std.tasks.Tasks } {
-    try { answer_to(request, desk, conn, stopped_before)? } catch {
+pub fn handle(errand: Errand, desk: Desk, conn: std.os.Fd, caller: Caller) -> Response needs { fds.Fds, std.Log, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Unix, std.tasks.Tasks } {
+    try {
+        match errand {
+            .Answer(request) => answer_to(request, desk, conn, caller)?
+            .Keep(window) => answer_on(window.compositor, errand, desk, conn, caller)?
+        }
+    } catch {
         std.sys.IoError { path, kind } => .Failed("$path: $kind")
         image.Error.Malformed | image.Error.Unsupported | image.Error.PixelLimit { .. } => .Failed("the picture can't be encoded")
         e => .Failed(e.message())
     }
 }
 
-priv fn answer_to(request: Request, desk: Desk, conn: std.os.Fd, stopped_before: str) -> Response needs { fds.Fds, std.Log, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, image.Error, std.sys.IoError } {
+priv fn answer_to(request: Request, desk: Desk, conn: std.os.Fd, caller: Caller) -> Response needs { fds.Fds, std.Log, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, image.Error, std.sys.IoError } {
     match request {
         .Status {} => .Status(Status {
             pid: std.sys.Process.pid()
@@ -26,12 +40,12 @@ priv fn answer_to(request: Request, desk: Desk, conn: std.os.Fd, stopped_before:
             stopped: std.sys.Fs.exists(desk.paths.stop_file())?
         })
         .ListCompositors {} => .Compositors(Overview {
-            compositors: every_compositor(desk, conn, stopped_before)?
+            compositors: every_compositor(desk, conn, caller)?
             can_start: startable(desk.paths.runtime)?
             x11_apps: can_run_x11()
             cannot_control: uncontrolled(desk.paths.runtime)?
         })
-        .ListWindows {} => .Windows(every_window(desk, conn, stopped_before)?)
+        .ListWindows {} => .Windows(every_window(desk, conn, caller)?)
         .StartCompositor { name, r#type, size } => {
             check_not_stopped(desk)?
             let shown = match r#type {
@@ -50,12 +64,13 @@ priv fn answer_to(request: Request, desk: Desk, conn: std.os.Fd, stopped_before:
             .Text("stopped $name")
         }
         .StopDaemon {} => .Text("stopped the daemon")
-        .Screenshot { compositor, .. } => answer_on(compositor, request, desk, conn, stopped_before)?
-        .ReadWindow { window, .. } | .ScreenshotWindow { window, .. } | .WaitForText { window, .. } | .WaitForTextGone { window, .. } => answer_on(window.compositor, request, desk, conn, stopped_before)?
-        .ReadControl { r#ref } => answer_on(found(desk.state, r#ref)?.window.compositor, request, desk, conn, stopped_before)?
-        .Act { step } => {
+        .EndProgram { program } => { desk.holds.end_program(program)?; .Text("let go of what it held") }
+        .Screenshot { compositor, .. } => answer_on(compositor, .Answer(request.clone()), desk, conn, caller)?
+        .ReadWindow { window, .. } | .ScreenshotWindow { window, .. } | .WaitForText { window, .. } | .WaitForTextGone { window, .. } => answer_on(window.compositor, .Answer(request.clone()), desk, conn, caller)?
+        .ReadControl { r#ref } => answer_on(found(desk.state, r#ref)?.window.compositor, .Answer(request.clone()), desk, conn, caller)?
+        .Act { step, .. } => {
             let where: std.Result<str, desktop.Error> = desk.state.with({ mut s => try step.compositor(s.outlines) })
-            match where { .Ok(name) => answer_on(name, request, desk, conn, stopped_before)?, .Err(e) => fail e.clone() }
+            match where { .Ok(name) => answer_on(name, .Answer(request.clone()), desk, conn, caller)?, .Err(e) => fail e.clone() }
         }
     }
 }
@@ -64,34 +79,34 @@ priv fn check_not_stopped(desk: Desk) needs { std.sys.Fs } fails { desktop.Error
     if std.sys.Fs.exists(desk.paths.stop_file())? { fail desktop.Error.Blocked(guard.STOPPED.clone()) }
 }
 
-priv fn every_compositor(desk: Desk, conn: std.os.Fd, stopped_before: str) -> Vec<Compositor> needs { fds.Fds, std.Log, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, image.Error, std.sys.IoError } {
+priv fn every_compositor(desk: Desk, conn: std.os.Fd, caller: Caller) -> Vec<Compositor> needs { fds.Fds, std.Log, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, image.Error, std.sys.IoError } {
     let out: Vec<Compositor> = []
-    for name in desk.running()? { if answer_on(name, .ListCompositors {}, desk, conn, stopped_before)? is .Compositors(some) { for c in some.compositors { out.push(c.clone()) } } }
-    for (name, why) in desk.compositors.gone() { out.push(Compositor { name: name.clone(), version: "", w: 0, h: 0, started_by_bloodbend: true, gone: .Some(why.clone()) }) }
+    for name in desk.running()? { if answer_on(name, .Answer(.ListCompositors {}), desk, conn, caller)? is .Compositors(some) { for c in some.compositors { out.push(c.clone()) } } }
+    for (name, why) in desk.compositors.gone() { out.push(Compositor { name: name.clone(), version: "", w: 0, h: 0, started_by_bloodbend: true, wayland_display: "", gone: .Some(why.clone()) }) }
     out
 }
 
-priv fn every_window(desk: Desk, conn: std.os.Fd, stopped_before: str) -> Vec<desktop.Window> needs { fds.Fds, std.Log, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, image.Error, std.sys.IoError } {
+priv fn every_window(desk: Desk, conn: std.os.Fd, caller: Caller) -> Vec<desktop.Window> needs { fds.Fds, std.Log, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, image.Error, std.sys.IoError } {
     let out: Vec<desktop.Window> = []
-    for name in desk.running()? { if answer_on(name, .ListWindows {}, desk, conn, stopped_before)? is .Windows(some) { for w in some { out.push(w.clone()) } } }
+    for name in desk.running()? { if answer_on(name, .Answer(.ListWindows {}), desk, conn, caller)? is .Windows(some) { for w in some { out.push(w.clone()) } } }
     out
 }
 
-priv fn answer_on(name: str, request: Request, desk: Desk, conn: std.os.Fd, stopped_before: str) -> Response needs { fds.Fds, std.Log, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, image.Error, std.sys.IoError } {
+priv fn answer_on(name: str, errand: Errand, desk: Desk, conn: std.os.Fd, caller: Caller) -> Response needs { fds.Fds, std.Log, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, image.Error, std.sys.IoError } {
     let sockets = desk.sockets
     let picture = "${desk.paths.root}/$name.png"
     if desk.compositors.attached(desk.paths.runtime)?.find({ n => n.name == name }) is .Some(found) {
         return provide {
             niri.Windows.Niri(found, .TheUsers, picture), wayland_desktop.Screen.Wlr(found.display), wayland_desktop.Input.Wlr(found.display)
             session.Lock.Logind(sockets.system_bus), accessibility.Tree.Live(sockets.session_bus, .None)
-        } { answer_here(name, false, request, desk, conn, stopped_before)? }
+        } { answer_here(Place { name: name.clone(), wayland_display: found.display.clone(), ours: false }, errand, desk, conn, caller)? }
     }
     desk.compositors.check_running(name)?
     if desk.compositors.niri_in(name) is .Some(found) {
         return provide {
             niri.Windows.Niri(found, .Started, picture), wayland_desktop.Screen.Wlr(found.display), wayland_desktop.Input.Wlr(found.display)
             session.Lock.Never, accessibility.Tree.Live(sockets.session_bus, .None)
-        } { answer_here(name, true, request, desk, conn, stopped_before)? }
+        } { answer_here(Place { name: name.clone(), wayland_display: found.display.clone(), ours: true }, errand, desk, conn, caller)? }
     }
     let .Some(link) = desk.compositors.link(name) else { fail desktop.Error.Unavailable("compositor $name was stopped") }
     defer wland.Link.release(move link)
@@ -99,19 +114,24 @@ priv fn answer_on(name: str, request: Request, desk: Desk, conn: std.os.Fd, stop
     provide {
         wland.Windows.Wland(link, setup), wland.Screen.Wland(link), wland.Input.Wland(link)
         session.Lock.Never, accessibility.Tree.Live(sockets.session_bus, .Some(setup.display(name)))
-    } { answer_here(name, true, request, desk, conn, stopped_before)? }
+    } { answer_here(Place { name: name.clone(), wayland_display: setup.display(name), ours: true }, errand, desk, conn, caller)? }
 }
 
-priv fn answer_here(name: str, ours: bool, request: Request, desk: Desk, conn: std.os.Fd, stopped_before: str) -> Response needs { desktop.Input, desktop.Lock, desktop.Screen, desktop.Tree, desktop.Windows, std.Log, std.sys.Clock, std.sys.Fs, std.sys.Poll, std.tasks.Tasks } fails { desktop.Error, image.Error, std.sys.IoError } {
-    provide { guard.Gate.Live(desk.paths.stop_file()), guard.Hands.Guarded } { respond(name, ours, request, desk, conn, stopped_before)? }
+priv fn answer_here(place: Place, errand: Errand, desk: Desk, conn: std.os.Fd, caller: Caller) -> Response needs { desktop.Input, desktop.Lock, desktop.Screen, desktop.Tree, desktop.Windows, std.Log, std.sys.Clock, std.sys.Fs, std.sys.Poll, std.tasks.Tasks } fails { desktop.Error, image.Error, std.sys.IoError } {
+    provide { guard.Gate.Live(desk.paths.stop_file()), guard.Hands.Guarded } {
+        match errand {
+            .Answer(request) => respond(place, request, desk, conn, caller)?
+            .Keep(_) => .Text(keep(caller.ticket, desk.holds, desk.paths)?)
+        }
+    }
 }
 
-priv fn respond(name: str, ours: bool, request: Request, desk: Desk, conn: std.os.Fd, stopped_before: str) -> Response needs { desktop.Screen, desktop.Tree, desktop.Windows, guard.Gate, guard.Hands, std.Log, std.sys.Clock, std.sys.Fs, std.sys.Poll, std.tasks.Tasks } fails { desktop.Error, image.Error, std.sys.IoError } {
+priv fn respond(place: Place, request: Request, desk: Desk, conn: std.os.Fd, caller: Caller) -> Response needs { desktop.Screen, desktop.Tree, desktop.Windows, guard.Gate, guard.Hands, std.Log, std.sys.Clock, std.sys.Fs, std.sys.Poll, std.tasks.Tasks } fails { desktop.Error, image.Error, std.sys.IoError } {
     match request {
         .ListCompositors {} => {
             let screen = desktop.Windows.focused_output()?
             .Compositors(Overview {
-                compositors: [Compositor { name: name.clone(), version: desktop.Windows.version()?, w: screen.w, h: screen.h, started_by_bloodbend: ours, gone: .None }]
+                compositors: [Compositor { name: place.name.clone(), version: desktop.Windows.version()?, w: screen.w, h: screen.h, started_by_bloodbend: place.ours, wayland_display: place.wayland_display.clone(), gone: .None }]
                 can_start: [], x11_apps: false, cannot_control: []
             })
         }
@@ -120,7 +140,7 @@ priv fn respond(name: str, ours: bool, request: Request, desk: Desk, conn: std.o
         .ReadControl { r#ref } => .Control(read_control(r#ref, desk.state)?)
         .Screenshot { save_to, r#region, .. } => .Screenshot(screenshot(save_to, r#region, desk.paths)?)
         .ScreenshotWindow { window, save_to } => {
-            let line = "$name camera"
+            let line = "${place.name} camera"
             let turn = desk.lines.join(line)
             defer desk.lines.leave(line, turn)
             desk.lines.wait(line, turn)?
@@ -128,13 +148,14 @@ priv fn respond(name: str, ours: bool, request: Request, desk: Desk, conn: std.o
         }
         .WaitForText { window, text, timeout_ms } => .Text(wait_for_text(window, text, true, timeout_ms)?)
         .WaitForTextGone { window, text, timeout_ms } => .Text(wait_for_text(window, text, false, timeout_ms)?)
-        .Act { step } => {
-            let turn = desk.lines.join(name)
-            defer desk.lines.leave(name, turn)
-            desk.lines.wait(name, turn)?
-            still_wanted(conn, desk.paths, stopped_before)?
-            .Done(act(step, desk.paths, desk.state)?)
+        .Act { step, program } => {
+            let turn = desk.lines.join(place.name)
+            defer desk.lines.leave(place.name, turn)
+            desk.lines.wait(place.name, turn)?
+            still_wanted(conn, desk.paths, caller.stopped_before)?
+            desk.holds.end_those_that_are_over(place.name, desk.paths)?
+            .Done(act(step, desk.paths, desk.state, desk.holds, caller, program)?)
         }
-        .Status {} | .StartCompositor { .. } | .StopCompositor { .. } | .StopDaemon {} => fail desktop.Error.Invalid("this isn't about one compositor")
+        .Status {} | .StartCompositor { .. } | .StopCompositor { .. } | .StopDaemon {} | .EndProgram { .. } => fail desktop.Error.Invalid("this isn't about one compositor")
     }
 }

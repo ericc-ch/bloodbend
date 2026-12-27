@@ -16,6 +16,12 @@ fail() { { echo "FAILED: $1"; echo "$2" | head -20; echo "--- log"; tail -5 "$XD
 has() { local name=$1 text=$2 out; shift 2; out=$("$@" 2>&1) || fail "$name" "$out"; grep -qF -- "$text" <<< "$out" || fail "$name" "$out"; checks=$((checks + 1)); }
 no() { local name=$1 text=$2 out; shift 2; if out=$("$@" 2>&1); then fail "$name (it worked)" "$out"; fi; grep -qF -- "$text" <<< "$out" || fail "$name" "$out"; checks=$((checks + 1)); }
 b() { bloodbend "$@"; }
+crash() {
+  local lock
+  kill -9 "$1"
+  wait "$1" 2> /dev/null || true
+  for lock in /tmp/.X*-lock; do [ "$(tr -dc 0-9 < "$lock")" != "$1" ] || rm -f "$lock"; done
+}
 does() { local out; out=$(bloodbend "$@" 2>&1) || fail "$*" "$out"; }
 ref() { b window read --window "$1" --containing "$2" --only-controls | grep -o 'ref=e[0-9-]*' | head -1 | cut -c5-; }
 opened_on() { local out on=$1; shift; out=$(b launch --compositor "$on" -- "$@" 2>&1) || fail "launch $*" "$out"; grep -o "window $on:[0-9]*" <<< "$out" | cut -d' ' -f2 | grep . || fail "launch $* (no window)" "$out"; }
