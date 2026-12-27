@@ -10,9 +10,6 @@ const PROGRAMS: [(str, str); 10] = [
 ]
 
 @derive(Eq, Show)
-pub struct Niri { pub name: str, pub pid: u32, pub display: str, pub socket: str }
-
-@derive(Eq, Show)
 priv struct Found { program: str, pid: u32, display: str }
 
 priv fn compositors_in(runtime: str) -> Vec<Found> needs { std.sys.Fs, std.sys.Net, std.sys.Unix } fails { std.sys.IoError } {
@@ -41,7 +38,7 @@ priv fn owner_of(path: str) -> Option<u32> needs { std.sys.Net, std.sys.Unix } {
     .Some(pid.to_u32())
 }
 
-pub fn niris_in(runtime: str, known: Vec<Niri>) -> Vec<Niri> needs { std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Unix } fails { std.sys.IoError } {
+pub fn niris_in(runtime: str, known: Vec<niri.Instance>) -> Vec<niri.Instance> needs { std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Unix } fails { std.sys.IoError } {
     let me = std.sys.Process.pid().to_i64()
     let found = compositors_in(runtime)?.filter { f => f.program == NIRI && accessibility.parent_of(f.pid.to_i64()) != .Some(me) }
     let out = known.filter { n => found.any({ f => f.pid == n.pid }) }
@@ -53,20 +50,20 @@ pub fn niris_in(runtime: str, known: Vec<Niri>) -> Vec<Niri> needs { std.sys.Fs,
     out
 }
 
-priv fn Found.niri(f: Found, name: str, runtime: str) -> Niri { Niri { name: name.clone(), pid: f.pid, display: "$runtime/${f.display}", socket: "$runtime/niri.${f.display}.${f.pid}.sock" } }
+priv fn Found.niri(f: Found, name: str, runtime: str) -> niri.Instance { niri.Instance { name: name.clone(), pid: f.pid, display: "$runtime/${f.display}", socket: "$runtime/niri.${f.display}.${f.pid}.sock" } }
 
-pub fn niri_of(pid: u32, name: str, runtime: str) -> Option<Niri> needs { std.sys.Fs, std.sys.Net, std.sys.Unix } fails { std.sys.IoError } {
-    for f in compositors_in(runtime)? { if f.pid == pid { return .Some(f.niri(name, runtime)) } }
-    .None
+pub fn desktop_in(runtime: str) -> Option<str> needs { std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Unix } fails { std.sys.IoError } {
+    let me = std.sys.Process.pid().to_i64()
+    let others = compositors_in(runtime)?.filter { f => accessibility.parent_of(f.pid.to_i64()) != .Some(me) }
+    if others.is_empty() { return .None }
+    let on = others.find({ f => f.program == NIRI }) ?? others[0].clone()
+    .Some("$runtime/${on.display}")
 }
 
-pub fn startable() -> Vec<Startable> needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+pub fn startable(runtime: str) -> Vec<Startable> needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Unix } fails { std.sys.IoError } {
     let out: Vec<Startable> = [Startable { r#type: .Wland, version: wland.version() }]
-    if !is_installed(NIRI) { return out }
-    let ask = std.sys.command(NIRI)
-    ask.args = ["--version"]
-    let answer = std.sys.Process.run(ask) catch { std.sys.IoError { .. } | std.sys.Nonzero { .. } => return out }
-    out.push(Startable { r#type: .Niri, version: answer.stdout.trim() })
+    if !is_installed(NIRI) || desktop_in(runtime)?.is_none() { return out }
+    if niri.version() is .Some(version) { out.push(Startable { r#type: .Niri, version: version.clone() }) }
     out
 }
 

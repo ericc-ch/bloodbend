@@ -9,11 +9,11 @@ pub fn enable(session: dbus.Address) needs { std.sys.Clock, std.sys.Net, std.sys
     atspi.enable(session, std.time.millis(ACT_TIMEOUT_MS)) catch { e => fail failed(e) }
 }
 
-pub layer Tree.Live(session: dbus.Address, display: Option<str>): desktop.Tree needs { desktop.Windows, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Unix } {
+pub layer Tree.Live(session: dbus.Address): desktop.Tree needs { desktop.Compositor, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Unix } {
     fn read(of: desktop.Window) -> Vec<desktop.Node> fails { desktop.Error } {
         let client = open(session, READ_TIMEOUT_MS)?
         defer client.close()
-        read_window(mut client, of, display) catch {
+        read_window(mut client, of) catch {
             desktop.Error.Unavailable(why) if why == atspi.Error.message(.Timeout) => fail .Unavailable("the app took too long to describe its window"),
             e => fail e
         }

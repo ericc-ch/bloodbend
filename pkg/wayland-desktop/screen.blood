@@ -14,14 +14,12 @@ priv fn dial(path: str) -> std.os.Fd needs { std.sys.Unix } fails { desktop.Erro
     try { wayland.connect(path)? } catch { e => fail adapted(e) }
 }
 
-pub layer Screen.Wlr(path: str): desktop.Screen needs { fds.Fds, std.sys.Fs, std.sys.Net, std.sys.Unix, std.tasks.Tasks } {
-    fn capture(output: str) -> image.Image fails { desktop.Error } {
-        let conn = dial(path)?
-        defer std.sys.Net.close_quiet(move conn)
-        try { with_timeout(std.time.millis(TIMEOUT_MS)) { capture_on(conn, output)? } } catch {
-            std.tasks.Timeout => fail .Unavailable("the compositor didn't finish the capture in time")
-            e => fail adapted(e)
-        }
+pub fn capture(path: str, output: str) -> image.Image needs { fds.Fds, std.sys.Fs, std.sys.Net, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error } {
+    let conn = dial(path)?
+    defer std.sys.Net.close_quiet(move conn)
+    try { with_timeout(std.time.millis(TIMEOUT_MS)) { capture_on(conn, output)? } } catch {
+        std.tasks.Timeout => fail .Unavailable("the compositor didn't finish the capture in time")
+        e => fail adapted(e)
     }
 }
 

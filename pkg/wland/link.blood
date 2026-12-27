@@ -2,15 +2,7 @@ namespace wland
 
 const START_MS: u64 = 5000
 const START_STEP_MS: i64 = 5
-const END_MS: u64 = 1000
 const LISTENING: u64 = 1
-const STOPPED: str = "it was stopped"
-
-const STARTER: str = """
-exec 3<&0
-(read -r _; kill 0) <&3 &
-exec "$$@" < /dev/null 3<&-
-"""
 
 pub struct Setup { pub folder: str }
 
@@ -24,68 +16,32 @@ priv enum News { CallsWait }
 
 pub struct Link {
     pub name: str
+    pub life: desktop.Life
     priv scene: std.sync.Shared<std.sync.Mutex<Scene>>
     priv news: std.sync.Shared<std.sync.Channel<News>>
-    priv ready: std.sync.Shared<std.sync.WaitFlag>
-    priv ended: std.sync.Shared<std.sync.WaitFlag>
 }
 
-pub fn Link.new(name: str, w: i32, h: i32) -> Link {
-    Link {
-        name: name.clone(), scene: std.sync.Shared.new_mutex(Scene.new(w, h)), news: std.sync.Shared.new(std.sync.Channel.unbounded<News>())
-        ready: std.sync.Shared.new(std.sync.WaitFlag.new()), ended: std.sync.Shared.new(std.sync.WaitFlag.new())
-    }
+pub fn Link.new(name: str, life: desktop.Life, w: i32, h: i32) -> Link {
+    Link { name: name.clone(), life: life.share(), scene: std.sync.Shared.new_mutex(Scene.new(w, h)), news: std.sync.Shared.new(std.sync.Channel.unbounded<News>()) }
 }
 
-pub fn Link.share(link: Link) -> Link { Link { name: link.name.clone(), scene: link.scene.share(), news: link.news.share(), ready: link.ready.share(), ended: link.ended.share() } }
+pub fn Link.share(link: Link) -> Link { Link { name: link.name.clone(), life: link.life.share(), scene: link.scene.share(), news: link.news.share() } }
 
 pub fn Link.release(move link: Link) {
-    let Link { name: _, scene, news, ready, ended } = link
+    let Link { name: _, life, scene, news } = link
+    desktop.Life.release(move life)
     std.sync.Shared.release_mutex(move scene)
     std.sync.Shared.release_with(move news) { move c => std.sync.Channel.release(move c) }
-    std.sync.Shared.release(move ready)
-    std.sync.Shared.release(move ended)
 }
-
-pub fn Link.stop(link: Link) { link.news.with { c => c.close() } }
-
-pub fn Link.phase(link: Link) -> Phase { std.sync.Shared.with_mutex(link.scene, { mut s => s.phase.clone() }) }
 
 fn Link.send(link: Link) { link.news.with { c => let _ = c.try_send(.CallsWait) } }
 
-pub fn Link.readiness(link: Link) -> std.sync.Shared<std.sync.WaitFlag> { link.ready.share() }
-
-pub fn Link.wait_until_ready(link: Link) -> bool { link.ready.with({ f => f.wait_cancel(.None) }) }
-
-pub fn Link.wait_until_ended(link: Link) -> bool { link.ended.with({ f => f.wait_cancel(.None) }) }
-
-pub fn Link.end(link: Link, why: str) {
-    std.sync.Shared.with_mutex(link.scene) { mut s => s.phase = .Ended { why: why.clone() } }
-    link.ready.with { f => f.notify_all() }
-    link.ended.with { f => f.notify_all() }
-}
-
 pub fn Link.run(link: Link, setup: Setup) -> str needs { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Unix, std.tasks.Tasks } {
-    defer link.stop()
     try { host(link, setup)? } catch {
         std.sys.IoError { path, kind } => if path.is_empty() { "$kind" } else { "$path: $kind" }
         Malformed { what } => "wlandr sent a message bloodbend can't read: $what"
         Damaged {} => "this bloodbend is damaged: the wlandr inside it can't be unpacked"
     }
-}
-
-pub fn Link.run_inside(link: Link, setup: Setup, program: Vec<str>, log: str) -> std.sys.IoChild needs { std.sys.Process } fails { std.sys.IoError } {
-    let words: Vec<str> = ["env", "-u", "NIRI_SOCKET", "-u", "DISPLAY", "XDG_SESSION_TYPE=wayland", "WAYLAND_DISPLAY=${setup.display(link.name)}"]
-    for word in program { words.push(word.clone()) }
-    tied(words, log)?
-}
-
-priv fn tied(program: Vec<str>, log: str) -> std.sys.IoChild needs { std.sys.Process } fails { std.sys.IoError } {
-    let command = std.sys.command("sh")
-    let words: Vec<str> = ["-c", STARTER.clone(), "sh"]
-    for word in program { words.push(word.clone()) }
-    command.args = move words
-    std.sys.spawn_io(command, std.sys.SpawnOptions { stdin: .Pipe, stdout: .Null, stderr: .File { path: log.clone() }, own_group: true, reset_sigpipe: true })?
 }
 
 priv fn host(link: Link, setup: Setup) -> str needs { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Unix, std.tasks.Tasks } fails { std.sys.IoError, Damaged, Malformed } {
@@ -96,9 +52,9 @@ priv fn host(link: Link, setup: Setup) -> str needs { std.sys.Clock, std.sys.Fs,
     let listener = std.sys.Unix.listen_with_mode(path, 1, 0o600)?
     defer std.sys.Net.close_quiet(move listener)
     defer std.sys.Fs.remove(path)?
-    let child = tied(["env", "XDG_RUNTIME_DIR=${setup.folder}", program, "--profile", "session", "--link", "unix:$path", "--display", "${link.name}.wayland", "--xwayland", "auto"], log)?
-    defer end(move child)
-    if !dials(listener, mut child)? { return "wlandr didn't start; see $log" }
+    let server = child.tied(["env", "XDG_RUNTIME_DIR=${setup.folder}", program, "--profile", "session", "--link", "unix:$path", "--display", "${link.name}.wayland", "--xwayland", "auto"], log)?
+    defer child.end(move server)
+    if !dials(listener, mut server)? { return "wlandr didn't start; see $log" }
     let conn = std.sys.Unix.accept(listener)?
     defer std.sys.Net.close_quiet(move conn)
     race { hear(conn, link, log)?, speak(conn, link)? }
@@ -112,12 +68,6 @@ priv fn unpack(folder: str) -> str needs { std.sys.Fs } fails { std.sys.IoError,
     file.write_all(program) catch { e => { std.sys.AtomicFile.abort(move file); fail e } }
     std.sys.AtomicFile.commit(move file)?
     path
-}
-
-pub fn end(move child: std.sys.IoChild) needs { std.sys.Process } {
-    child.close_stdin()
-    let _ = child.wait_within(END_MS * 1_000_000) catch { std.sys.IoError { .. } => .None }
-    std.sys.IoChild.abort(move child)
 }
 
 priv fn dials(listener: std.os.Fd, mut child: std.sys.IoChild) -> bool needs { std.sys.Clock, std.sys.Poll } fails { std.sys.IoError } {
@@ -135,16 +85,12 @@ priv fn dials(listener: std.os.Fd, mut child: std.sys.IoChild) -> bool needs { s
 priv fn hear(conn: std.os.Fd, link: Link, log: str) -> str needs { std.sys.Net } fails { std.sys.IoError, Malformed } {
     let inbox = std.bytes.Bytes.new()
     while std.sys.Net.recv(conn, mut inbox)? > 0 {
-        if link.news.with({ c => c.is_closed() }) { return STOPPED }
         while inbox.len() >= 4 {
             let size = std.bytes.load_u32_le(inbox, 0).to_u64() + 4
             if inbox.len() < size { inbox.reserve(size - inbox.len()); break }
             let frames = read_frames(inbox.view_of()[4..size])?
-            let phase = std.sync.Shared.with_mutex(link.scene) { mut s =>
-                for frame in frames { s.receive(frame) }
-                s.phase.clone()
-            }
-            if phase == .Running { link.ready.with { f => f.notify_all() } }
+            std.sync.Shared.with_mutex(link.scene) { mut s => for frame in frames { s.receive(frame) } }
+            if frames.any({ f => f is .Synced }) { link.life.begin() }
             link.send()
             inbox.consume(size)
         }
@@ -157,5 +103,5 @@ priv fn speak(conn: std.os.Fd, link: Link) -> str needs { std.sys.Net } fails { 
         let calls = std.sync.Shared.with_mutex(link.scene, { mut s => s.take_calls() })
         if !calls.is_empty() { std.sys.Net.send(conn, message_of(calls))? }
     }
-    STOPPED
+    "it was stopped"
 }

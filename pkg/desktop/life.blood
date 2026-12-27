@@ -1,0 +1,51 @@
+namespace desktop
+
+@derive(Eq, Show)
+pub enum Phase { Starting, Running, Ended { why: str } }
+
+pub struct Life {
+    priv now: std.sync.Shared<std.sync.Mutex<Phase>>
+    priv started: std.sync.Shared<std.sync.WaitFlag>
+    priv stopping: std.sync.Shared<std.sync.WaitFlag>
+    priv ended: std.sync.Shared<std.sync.WaitFlag>
+}
+
+pub fn Life.new() -> Life {
+    Life {
+        now: std.sync.Shared.new_mutex<Phase>(.Starting), started: std.sync.Shared.new(std.sync.WaitFlag.new())
+        stopping: std.sync.Shared.new(std.sync.WaitFlag.new()), ended: std.sync.Shared.new(std.sync.WaitFlag.new())
+    }
+}
+
+pub fn Life.share(life: Life) -> Life { Life { now: life.now.share(), started: life.started.share(), stopping: life.stopping.share(), ended: life.ended.share() } }
+
+pub fn Life.release(move life: Life) {
+    let Life { now, started, stopping, ended } = life
+    std.sync.Shared.release_mutex(move now)
+    std.sync.Shared.release(move started)
+    std.sync.Shared.release(move stopping)
+    std.sync.Shared.release(move ended)
+}
+
+pub fn Life.phase(life: Life) -> Phase { std.sync.Shared.with_mutex(life.now, { mut p => p.clone() }) }
+
+pub fn Life.begin(life: Life) {
+    std.sync.Shared.with_mutex(life.now) { mut p => p = .Running }
+    life.started.with { f => f.notify_all() }
+}
+
+pub fn Life.stop(life: Life) { life.stopping.with { f => f.notify_all() } }
+
+pub fn Life.end(life: Life, why: str) {
+    std.sync.Shared.with_mutex(life.now) { mut p => p = .Ended { why: why.clone() } }
+    life.started.with { f => f.notify_all() }
+    life.ended.with { f => f.notify_all() }
+}
+
+pub fn Life.wait_until_started(life: Life) fails { Error } { wait(life.started)? }
+
+pub fn Life.wait_until_stopping(life: Life) fails { Error } { wait(life.stopping)? }
+
+pub fn Life.wait_until_ended(life: Life) fails { Error } { wait(life.ended)? }
+
+priv fn wait(flag: std.sync.Shared<std.sync.WaitFlag>) fails { Error } { if !flag.with({ f => f.wait_cancel(.None) }) { fail .Blocked("cancelled") } }

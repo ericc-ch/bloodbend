@@ -1,0 +1,23 @@
+namespace child
+
+const END_MS: u64 = 1000
+
+const STARTER: str = """
+exec 3<&0
+(read -r _; kill 0) <&3 &
+exec "$$@" < /dev/null 3<&-
+"""
+
+pub fn tied(program: Vec<str>, log: str) -> std.sys.IoChild needs { std.sys.Process } fails { std.sys.IoError } {
+    let command = std.sys.command("sh")
+    let words: Vec<str> = ["-c", STARTER.clone(), "sh"]
+    for word in program { words.push(word.clone()) }
+    command.args = move words
+    std.sys.spawn_io(command, std.sys.SpawnOptions { stdin: .Pipe, stdout: .Null, stderr: .File { path: log.clone() }, own_group: true, reset_sigpipe: true })?
+}
+
+pub fn end(move child: std.sys.IoChild) needs { std.sys.Process } {
+    child.close_stdin()
+    let _ = child.wait_within(END_MS * 1_000_000) catch { std.sys.IoError { .. } => .None }
+    std.sys.IoChild.abort(move child)
+}

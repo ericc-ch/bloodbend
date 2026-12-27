@@ -3,7 +3,7 @@ namespace bloodbend
 const MOVING_MS: u64 = 1000
 const MAY_MOVE: str = "; the screen is still changing, so it may still be moving: look before you use the mouse"
 
-pub fn act(step: Step, paths: Paths, state: std.sync.Mutex<State>) -> Done needs { desktop.Screen, desktop.Tree, desktop.Windows, guard.Hands, std.Log, std.sys.Clock, std.sys.Fs, std.tasks.Tasks } fails { desktop.Error } {
+pub fn act(step: Step, paths: Paths, state: std.sync.Mutex<State>) -> Done needs { desktop.Compositor, desktop.Tree, guard.Hands, std.Log, std.sys.Clock, std.sys.Fs, std.tasks.Tasks } fails { desktop.Error } {
     let what = state.with({ mut s => step.describe(s.outlines) })
     let done = perform(step, paths, state) catch { e => {
         std.Log.warn("failed", [.Str("action", what), .Str("why", e.message())])
@@ -41,12 +41,12 @@ pub fn Step.compositor(s: Step, known: Outlines) -> str fails { desktop.Error } 
     }
 }
 
-priv fn perform(step: Step, paths: Paths, state: std.sync.Mutex<State>) -> Done needs { desktop.Screen, desktop.Tree, desktop.Windows, guard.Hands, std.Log, std.sys.Clock, std.sys.Fs, std.tasks.Tasks } fails { desktop.Error } {
+priv fn perform(step: Step, paths: Paths, state: std.sync.Mutex<State>) -> Done needs { desktop.Compositor, desktop.Tree, guard.Hands, std.Log, std.sys.Clock, std.sys.Fs, std.tasks.Tasks } fails { desktop.Error } {
     let opened: Option<desktop.WindowId> = .None
     let text = match step {
         .FocusWindow { window } => {
             guard.Hands.focus(window)?
-            "focused window $window${if !desktop.Windows.focus_slides() || comes_to_rest(now_ms() + MOVING_MS)? { "" } else { MAY_MOVE }}"
+            "focused window $window${if !desktop.Compositor.focus_slides() || comes_to_rest(now_ms() + MOVING_MS)? { "" } else { MAY_MOVE }}"
         }
         .Launch { command, directory, background, .. } => {
             let Launched { window: w, had_focus } = launch(command, directory, background, paths)?

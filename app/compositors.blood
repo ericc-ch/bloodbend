@@ -3,147 +3,145 @@ namespace bloodbend
 const MAX_NAME: u64 = 32
 const MAX_SIDE: i32 = 8192
 
-priv struct Started { link: wland.Link, r#type: CompositorType, niri: Option<Niri>, settled: std.sync.Shared<std.sync.WaitFlag> }
-
-priv fn Started.name(one: Started) -> str { one.link.name.clone() }
-
-priv fn Started.phase(one: Started) -> wland.Phase {
-    let phase = one.link.phase()
-    if phase == .Running && one.r#type == .Niri && one.niri.is_none() { .Starting } else { phase }
-}
+priv struct Started { name: str, life: desktop.Life, link: Option<wland.Link>, niri: Option<niri.Instance> }
 
 priv fn Started.release(move one: Started) {
-    let Started { link, r#type: _, niri: _, settled } = one
-    std.sync.Shared.release(move settled)
-    wland.Link.release(move link)
+    let Started { name: _, life, link, niri: _ } = one
+    desktop.Life.release(move life)
+    match move link {
+        .Some(l) => wland.Link.release(move l)
+        .None => {}
+    }
 }
 
 pub struct Compositors {
-    priv links: std.sync.Mutex<Vec<Started>>
+    priv started: std.sync.Mutex<Vec<Started>>
     priv starts: std.sync.Channel<Plan>
-    priv niris: std.sync.Mutex<Vec<Niri>>
+    priv niris: std.sync.Mutex<Vec<niri.Instance>>
 }
 
 pub fn Compositors.new() -> Compositors {
-    Compositors { links: std.sync.Mutex.new<Vec<Started>>(Vec.new_linear<Started>()), starts: std.sync.Channel.unbounded<Plan>(), niris: std.sync.Mutex.new<Vec<Niri>>([]) }
+    Compositors { started: std.sync.Mutex.new<Vec<Started>>(Vec.new_linear<Started>()), starts: std.sync.Channel.unbounded<Plan>(), niris: std.sync.Mutex.new<Vec<niri.Instance>>([]) }
 }
 
 pub fn Compositors.close(move all: Compositors) {
-    let Compositors { links, starts, niris } = all
-    Vec.drain_with(std.sync.Mutex.into_inner<Vec<Started>>(move links)) { move one => Started.release(move one) }
+    let Compositors { started, starts, niris } = all
+    Vec.drain_with(std.sync.Mutex.into_inner<Vec<Started>>(move started)) { move one => Started.release(move one) }
     std.sync.Channel.release(move starts)
-    let _ = std.sync.Mutex.into_inner<Vec<Niri>>(move niris)
+    let _ = std.sync.Mutex.into_inner<Vec<niri.Instance>>(move niris)
 }
 
-fn Compositors.shared(all: Compositors, name: str) -> Option<wland.Link> {
-    all.links.with { mut links =>
-        for i in 0..links.len() { if links[i].name() == name { return .Some(links[i].link.share()) } }
+fn Compositors.life(all: Compositors, name: str) -> Option<desktop.Life> {
+    all.started.with { mut started =>
+        for i in 0..started.len() { if started[i].name == name { return .Some(started[i].life.share()) } }
         .None
     }
 }
 
-priv fn Compositors.phase(all: Compositors, name: str) -> wland.Phase {
-    all.links.with { mut links =>
-        for i in 0..links.len() { if links[i].name() == name { return links[i].phase() } }
-        .Ended { why: "it was stopped" }
-    }
-}
-
-fn Compositors.has_niri(all: Compositors, name: str) -> bool { all.niri_in(name).is_some() }
-
-fn Compositors.note_niri(all: Compositors, found: Niri) {
-    all.links.with { mut links =>
-        for i in 0..links.len() { if links[i].name() == found.name { links[i].niri = .Some(found.clone()) } }
-    }
-    all.settle(found.name)
-}
-
-fn Compositors.settle(all: Compositors, name: str) {
-    all.links.with { mut links =>
-        for i in 0..links.len() { if links[i].name() == name { links[i].settled.with { f => f.notify_all() } } }
-    }
-}
-
-pub fn Compositors.niri_in(all: Compositors, name: str) -> Option<Niri> {
-    all.links.with { mut links =>
-        for i in 0..links.len() { if links[i].name() == name { return links[i].niri.clone() } }
+pub fn Compositors.link(all: Compositors, name: str) -> Option<wland.Link> {
+    all.started.with { mut started =>
+        for i in 0..started.len() { if started[i].name == name && started[i].link is .Some(link) { return .Some(link.share()) } }
         .None
     }
 }
 
-pub fn Compositors.find(all: Compositors, name: str) -> wland.Link fails { desktop.Error } {
-    let .Some(link) = all.shared(name) else { fail .Refused("there is no compositor $name; see `bloodbend compositor list`") }
-    if all.phase(name) == .Starting {
-        wland.Link.release(move link)
-        fail .Unavailable("compositor $name is still starting")
+pub fn Compositors.niri_in(all: Compositors, name: str) -> Option<niri.Instance> {
+    all.started.with { mut started =>
+        for i in 0..started.len() { if started[i].name == name { return started[i].niri.clone() } }
+        .None
     }
-    link
 }
 
-pub fn Compositors.attached(all: Compositors, runtime: str) -> Vec<Niri> needs { std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Unix } fails { std.sys.IoError } {
+fn Compositors.note_niri(all: Compositors, found: niri.Instance) {
+    all.started.with { mut started =>
+        for i in 0..started.len() { if started[i].name == found.name { started[i].niri = .Some(found.clone()) } }
+    }
+}
+
+pub fn Compositors.check_running(all: Compositors, name: str) fails { desktop.Error } {
+    let .Some(life) = all.life(name) else { fail .Refused("there is no compositor $name; see `bloodbend compositor list`") }
+    defer desktop.Life.release(move life)
+    match life.phase() {
+        .Starting => fail .Unavailable("compositor $name is still starting")
+        .Running => {}
+        .Ended { why } => fail .Unavailable("compositor $name is gone: $why")
+    }
+}
+
+pub fn Compositors.attached(all: Compositors, runtime: str) -> Vec<niri.Instance> needs { std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Unix } fails { std.sys.IoError } {
     let found = niris_in(runtime, all.niris.with({ mut n => n.clone() }))?
     all.niris.with { mut n => n = found.clone() }
     found
 }
 
-pub fn Compositors.names(all: Compositors) -> Vec<str> {
-    all.links.with { mut links =>
-        let out: Vec<str> = []
-        for i in 0..links.len() { out.push(links[i].name()) }
-        out
-    }
-}
-
 pub fn Compositors.running(all: Compositors) -> Vec<str> {
-    all.links.with { mut links =>
+    all.started.with { mut started =>
         let out: Vec<str> = []
-        for i in 0..links.len() { if links[i].phase() == .Running { out.push(links[i].name()) } }
+        for i in 0..started.len() { if started[i].life.phase() == .Running { out.push(started[i].name.clone()) } }
         out
     }
 }
 
 pub fn Compositors.gone(all: Compositors) -> Vec<(str, str)> {
-    all.links.with { mut links =>
+    all.started.with { mut started =>
         let out: Vec<(str, str)> = []
-        for i in 0..links.len() { if links[i].phase() is .Ended { why } { out.push((links[i].name(), why.clone())) } }
+        for i in 0..started.len() { if started[i].life.phase() is .Ended { why } { out.push((started[i].name.clone(), why.clone())) } }
         out
     }
 }
 
-pub fn Compositors.start(all: Compositors, name: str, r#type: CompositorType, size: Size) fails { desktop.Error } {
+priv fn check_new(all: Compositors, name: str) fails { desktop.Error } {
     let plain = !name.is_empty() && name.len() <= MAX_NAME && std.slice.all(std.bytes.of_str(name), { c => c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-' })
     if !plain { fail .Invalid("a compositor's name has lowercase letters, digits and - only, at most $MAX_NAME of them") }
-    if size.w < 1 || size.h < 1 || size.w > MAX_SIDE || size.h > MAX_SIDE { fail .Invalid("each side of a compositor's screen is 1 to $MAX_SIDE pixels") }
     if is_name_of_found(name) { fail .Invalid("names such as $NIRI are for compositors that bloodbend finds running; choose another") }
-    if all.names().contains(name) { fail .Invalid("there already is a compositor $name") }
-    let link = wland.Link.new(name, size.w, size.h)
-    let settled = match r#type {
-        .Wland => link.readiness()
-        .Niri => std.sync.Shared.new(std.sync.WaitFlag.new())
+    let taken = all.started.with { mut started =>
+        for i in 0..started.len() { if started[i].name == name { return true } }
+        false
     }
-    defer std.sync.Shared.release(move settled)
-    all.links.with { mut links => links.push_linear(Started { link: move link, r#type, niri: .None, settled: settled.share() }) }
-    let _ = all.starts.try_send(Plan { name: name.clone(), r#type, size })
-    if !settled.with({ f => f.wait_cancel(.None) }) { fail .Blocked("cancelled") }
-    if all.phase(name) is .Ended { why } {
-        all.remove(name)
+    if taken { fail .Invalid("there already is a compositor $name") }
+}
+
+pub fn Compositors.start_wland(all: Compositors, name: str, size: Option<Size>) fails { desktop.Error } {
+    check_new(all, name)?
+    let screen = size ?? fail .Invalid("a wland needs the size of its screen, such as 1600x1000")
+    if screen.w < 1 || screen.h < 1 || screen.w > MAX_SIDE || screen.h > MAX_SIDE { fail .Invalid("each side of a compositor's screen is 1 to $MAX_SIDE pixels") }
+    let life = desktop.Life.new()
+    let link = wland.Link.new(name, life, screen.w, screen.h)
+    all.start(move life, .Some(move link), Plan { name: name.clone(), how: .Wland })?
+}
+
+pub fn Compositors.start_niri(all: Compositors, name: str, size: Option<Size>, runtime: str) needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Unix } fails { desktop.Error, std.sys.IoError } {
+    check_new(all, name)?
+    if size.is_some() { fail desktop.Error.Invalid("a niri is a window on the user's desktop and has that window's size, so leave the size out") }
+    if !is_installed(NIRI) { fail desktop.Error.Unavailable("niri isn't installed") }
+    let inside = desktop_in(runtime)? ?? fail desktop.Error.Unavailable("a niri opens as a window on the user's desktop, and no desktop is running here; start a wland instead")
+    all.start(desktop.Life.new(), .None, Plan { name: name.clone(), how: .Niri { inside } })?
+}
+
+priv fn Compositors.start(all: Compositors, move life: desktop.Life, move link: Option<wland.Link>, plan: Plan) fails { desktop.Error } {
+    defer desktop.Life.release(move life)
+    all.started.with { mut started => started.push_linear(Started { name: plan.name.clone(), life: life.share(), link: move link, niri: .None }) }
+    let _ = all.starts.try_send(plan.clone())
+    life.wait_until_started()?
+    if life.phase() is .Ended { why } {
+        all.remove(plan.name)
         fail .Unavailable(why.clone())
     }
 }
 
 pub fn Compositors.stop(all: Compositors, name: str) fails { desktop.Error } {
     if is_name_of_found(name) { fail .Refused("bloodbend didn't start $name, so it can't stop it") }
-    let link = all.find(name)?
-    defer wland.Link.release(move link)
-    link.stop()
-    if !link.wait_until_ended() { fail .Blocked("cancelled") }
+    let .Some(life) = all.life(name) else { fail .Refused("there is no compositor $name; see `bloodbend compositor list`") }
+    defer desktop.Life.release(move life)
+    life.stop()
+    life.wait_until_ended()?
     all.remove(name)
 }
 
 priv fn Compositors.remove(all: Compositors, name: str) {
-    all.links.with { mut links =>
-        for i in 0..links.len() { if links[i].name() == name {
-            let gone = links.remove(i) catch { std.NotFound { .. } => return }
+    all.started.with { mut started =>
+        for i in 0..started.len() { if started[i].name == name {
+            let gone = started.remove(i) catch { std.NotFound { .. } => return }
             Started.release(move gone)
             return
         } }

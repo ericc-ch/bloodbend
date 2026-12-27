@@ -16,7 +16,7 @@ pub service Gate {
     fn admit_focused(window: desktop.WindowId) fails { desktop.Error };
 }
 
-pub layer Gate.Live(stop_file: str): Gate needs { desktop.Lock, desktop.Windows, std.sys.Fs } {
+pub layer Gate.Live(stop_file: str): Gate needs { desktop.Compositor, std.sys.Fs } {
     fn open() fails { desktop.Error } { check_open(stop_file)? }
     fn admit(window: desktop.WindowId) -> desktop.Window fails { desktop.Error } {
         check_open(stop_file)?
@@ -24,7 +24,7 @@ pub layer Gate.Live(stop_file: str): Gate needs { desktop.Lock, desktop.Windows,
     }
     fn admit_focused(window: desktop.WindowId) fails { desktop.Error } {
         check_open(stop_file)?
-        let all = desktop.Windows.list()?
+        let all = desktop.Compositor.windows()?
         let target = all.find({ w => w.id == window }) ?? fail .Refused("there is no window $window")
         if target.focused { return }
         let now = if all.find({ w => w.focused }) is .Some(f) { "window ${f.id} (${f.app_id})" } else { "no window" }
@@ -32,10 +32,10 @@ pub layer Gate.Live(stop_file: str): Gate needs { desktop.Lock, desktop.Windows,
     }
 }
 
-priv fn check_open(stop_file: str) needs { desktop.Lock, std.sys.Fs } fails { desktop.Error } {
+priv fn check_open(stop_file: str) needs { desktop.Compositor, std.sys.Fs } fails { desktop.Error } {
     let stopped = std.sys.Fs.exists(stop_file) catch { std.sys.IoError { kind, .. } => fail .Unavailable("$stop_file: $kind") }
     if stopped { fail .Blocked(STOPPED.clone()) }
-    if desktop.Lock.locked()? { fail .Blocked("the screen is locked") }
+    if desktop.Compositor.locked()? { fail .Blocked("the screen is locked") }
 }
 
 pub service Hands {
@@ -55,46 +55,46 @@ pub service Hands {
     fn focus_control(window: desktop.WindowId, at: desktop.Handle) fails { desktop.Error };
 }
 
-pub layer Hands.Guarded: Hands needs { Gate, desktop.Input, desktop.Tree, desktop.Windows, std.sys.Clock } {
+pub layer Hands.Guarded: Hands needs { Gate, desktop.Compositor, desktop.Tree, std.sys.Clock } {
     fn focus(window: desktop.WindowId) fails { desktop.Error } {
         let _ = Gate.admit(window)?
-        desktop.Windows.focus(window)?
+        desktop.Compositor.focus_window(window)?
         for _ in 0..FOCUS_TRIES {
             if desktop.find_window(window)?.focused { return }
             std.sys.Clock.sleep(std.time.millis(FOCUS_WAIT_MS))
         }
         fail .Refused("window $window didn't get the focus")
     }
-    fn close(window: desktop.WindowId) fails { desktop.Error } { let _ = Gate.admit(window)?; desktop.Windows.close(window)? }
+    fn close(window: desktop.WindowId) fails { desktop.Error } { let _ = Gate.admit(window)?; desktop.Compositor.close_window(window)? }
     fn launch(command: Vec<str>) fails { desktop.Error } {
         Gate.open()?
-        desktop.Windows.launch(command)?
+        desktop.Compositor.launch(command)?
     }
     fn hide(window: desktop.WindowId, keep_focus_on: Option<desktop.WindowId>) fails { desktop.Error } {
         Gate.open()?
-        desktop.Windows.hide(window)?
+        desktop.Compositor.hide_window(window)?
         let user = keep_focus_on ?? return
-        if desktop.Windows.list()?.any({ w => w.id == user && !w.focused }) { desktop.Windows.focus(user)? }
+        if desktop.Compositor.windows()?.any({ w => w.id == user && !w.focused }) { desktop.Compositor.focus_window(user)? }
     }
     fn hover(window: desktop.WindowId, at: desktop.Point, pace: desktop.Pace) -> desktop.Point fails { desktop.Error } {
         Gate.admit_focused(window)?
         let there = on_desk(at)?
-        desktop.Input.hover(desktop.Windows.bounds()?, there, pace)?
+        desktop.Compositor.hover(desktop.Compositor.bounds()?, there, pace)?
         there
     }
     fn click(window: desktop.WindowId, at: desktop.Point, button: desktop.Button, count: u32, holding: str, pace: desktop.Pace) -> desktop.Point fails { desktop.Error } {
         if count == 0 || count > 3 { fail .Invalid("count is 1, 2 or 3") }
         Gate.admit_focused(window)?
-        let before = desktop.Windows.list()?
+        let before = desktop.Compositor.windows()?
         let there = on_desk(at)?
-        desktop.Input.click(desktop.Windows.bounds()?, there, button, count, holding, pace)?
+        desktop.Compositor.click(desktop.Compositor.bounds()?, there, button, count, holding, pace)?
         landed_on(window, before)?
         there
     }
     fn drag(window: desktop.WindowId, from_at: desktop.Point, to_at: desktop.Point, pace: desktop.Pace) -> desktop.Point fails { desktop.Error } {
         Gate.admit_focused(window)?
         let there = on_desk(to_at)?
-        desktop.Input.drag(desktop.Windows.bounds()?, on_desk(from_at)?, there, pace)?
+        desktop.Compositor.drag(desktop.Compositor.bounds()?, on_desk(from_at)?, there, pace)?
         there
     }
     fn scroll(window: desktop.WindowId, at: desktop.Point, down: i32, right: i32, pace: desktop.Pace) -> desktop.Point fails { desktop.Error } {
@@ -102,7 +102,7 @@ pub layer Hands.Guarded: Hands needs { Gate, desktop.Input, desktop.Tree, deskto
         if down < -50 || down > 50 || right < -50 || right > 50 { fail .Invalid("scroll at most 50 notches at a time") }
         Gate.admit_focused(window)?
         let there = on_desk(at)?
-        desktop.Input.scroll(desktop.Windows.bounds()?, there, down, right, pace)?
+        desktop.Compositor.scroll(desktop.Compositor.bounds()?, there, down, right, pace)?
         there
     }
     fn type_text(window: desktop.WindowId, text: str, instant: bool) fails { desktop.Error } { type_into(window, text, instant)? }
@@ -119,8 +119,8 @@ pub layer Hands.Guarded: Hands needs { Gate, desktop.Input, desktop.Tree, deskto
     }
 }
 
-priv fn landed_on(window: desktop.WindowId, before: Vec<desktop.Window>) needs { desktop.Windows } fails { desktop.Error } {
-    let after = desktop.Windows.list()?
+priv fn landed_on(window: desktop.WindowId, before: Vec<desktop.Window>) needs { desktop.Compositor } fails { desktop.Error } {
+    let after = desktop.Compositor.windows()?
     if !after.any({ w => w.id == window && !w.focused }) { return }
     let other = after.find({ w => w.focused }) ?? return
     if before.any({ w => w.id == other.id }) { fail .Refused("the click landed on window ${other.id} (${other.app_id}), which covers that point") }
@@ -135,26 +135,26 @@ priv fn check_text(text: str) fails { desktop.Error } {
     }
 }
 
-priv fn type_into(window: desktop.WindowId, text: str, instant: bool) needs { Gate, desktop.Input } fails { desktop.Error } {
+priv fn type_into(window: desktop.WindowId, text: str, instant: bool) needs { Gate, desktop.Compositor } fails { desktop.Error } {
     check_text(text)?
     let total = text.char_count()
     if !instant && total > HUMAN_KEY_TEXT_MAX { fail .Invalid("`keyboard type` takes at most $HUMAN_KEY_TEXT_MAX characters a call at a person's pace, so nothing was typed; use `keyboard insert`, or instant typing, which takes $KEY_TEXT_MAX") }
     if total > KEY_TEXT_MAX { fail .Invalid("`keyboard type` takes at most $KEY_TEXT_MAX characters a call, so nothing was typed; use `keyboard insert`, or type it in parts") }
     let typed: u64 = 0
     for part in chunks(text, if instant { KEY_CHUNK } else { HUMAN_KEY_CHUNK }) {
-        try { Gate.admit_focused(window)?; desktop.Input.type_text(part, instant)? } catch { e => fail with_progress(e, "typed", typed, total) }
+        try { Gate.admit_focused(window)?; desktop.Compositor.type_text(part, instant)? } catch { e => fail with_progress(e, "typed", typed, total) }
         typed += part.char_count()
     }
 }
 
-priv fn insert_into(window: desktop.WindowId, text: str) needs { Gate, desktop.Input } fails { desktop.Error } {
+priv fn insert_into(window: desktop.WindowId, text: str) needs { Gate, desktop.Compositor } fails { desktop.Error } {
     check_text(text)?
     let total = text.char_count()
     let inserted: u64 = 0
     for part in chunks(text, INSERT_CHUNK) {
         try {
             Gate.admit_focused(window)?
-            if !desktop.Input.commit_text(part)? {
+            if !desktop.Compositor.commit_text(part)? {
                 let why = "window $window has no focused text field that takes inserted text, or an input method such as fcitx or IBus is running"
                 fail desktop.Error.Refused(if inserted == 0 { "$why, so nothing was inserted; use `keyboard type`" } else { why })
             }
@@ -176,15 +176,15 @@ priv fn with_progress(e: desktop.Error, verb: str, done: u64, total: u64) -> des
     }
 }
 
-priv fn press_in(window: desktop.WindowId, keys: str, instant: bool) needs { Gate, desktop.Input } fails { desktop.Error } {
+priv fn press_in(window: desktop.WindowId, keys: str, instant: bool) needs { Gate, desktop.Compositor } fails { desktop.Error } {
     Gate.admit_focused(window)?
-    desktop.Input.press(keys, instant)?
+    desktop.Compositor.press(keys, instant)?
 }
 
-priv fn on_desk(p: desktop.Point) -> desktop.Point needs { desktop.Windows } fails { desktop.Error } {
-    let on = desktop.Windows.focused_output()?
+priv fn on_desk(p: desktop.Point) -> desktop.Point needs { desktop.Compositor } fails { desktop.Error } {
+    let on = desktop.Compositor.focused_output()?
     if p.x < 0 || p.y < 0 || p.x >= on.w || p.y >= on.h { fail .Invalid("${p.x},${p.y} is outside ${on.name} (${on.w}x${on.h})") }
-    let desk = desktop.Windows.bounds()?
+    let desk = desktop.Compositor.bounds()?
     desktop.Point { x: on.x - desk.x + p.x, y: on.y - desk.y + p.y }
 }
 

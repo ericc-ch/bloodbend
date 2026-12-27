@@ -1,6 +1,6 @@
 # bloodbend
 
-Lets an agent see and use a Wayland desktop from the command line. Written in [Blood](https://blood-lang.org). It works in your niri, and in compositors it starts for an agent alone, also on a computer without a desktop.
+Lets an agent see and use a Wayland desktop from the command line. Written in [Blood](https://blood-lang.org). It works in your niri, and in compositors it starts for an agent, also on a computer without a desktop.
 
 ```sh
 bloodbend execute --file - <<'JS'
@@ -40,12 +40,10 @@ stopped pob
 ```
 
 - The same commands work in all of them. Each has its own screen, mouse, keyboard, focus and clipboard, so work in one doesn't disturb you or another agent in the next.
-- One that bloodbend started has no window or monitor: `screen screenshot` shows it.
-- `--type wland` is always there: [wland](https://github.com/pithings/wland) is inside the bloodbend binary. Each app fills the screen, and `window focus` picks the one in front.
-- `--type niri` puts windows side by side. It runs the niri you have installed, inside a hidden wland, without your niri settings and key bindings.
+- `--type wland` is always there: [wland](https://github.com/pithings/wland) is inside the bloodbend binary. Nobody sees it, only `screen screenshot` shows it, at the `--size` you give. Each app fills the screen, and `window focus` picks the one in front. Apps in it draw without the graphics card.
+- `--type niri` runs the niri you have installed. It opens as a window on your desktop and has that window's size, so it takes no `--size`. It has none of your niri settings and key bindings. While its window is out of sight, it draws about once a second.
 - X11 apps work in both when `xwayland-satellite` is installed.
 - Apps there use your files, settings, logins and D-Bus session like any other. An app that is already open elsewhere may open its window there instead, and then `launch` fails and says so. A browser needs its own `--user-data-dir`.
-- Apps there draw without the graphics card.
 - `compositor stop` ends one with its apps. So does the daemon when it stops, also when it crashes.
 - A niri that was already running is found when it starts and forgotten when it ends, and bloodbend never stops it. The rest goes on without it.
 
@@ -152,13 +150,14 @@ One Blood workspace. `nix develop` puts Psychoscript in `vendor/`, because Blood
 | Package | Holds |
 |---|---|
 | `app` | the command, the daemon and what they say to each other |
-| `pkg/desktop` | the services every adapter provides |
+| `pkg/desktop` | the `Compositor` service: what a command can ask of any compositor |
 | `pkg/guard` | whether an agent may act. The only way to the mouse and keyboard |
-| `pkg/niri` | windows, over niri's JSON socket |
-| `pkg/wland` | the wland compositors that bloodbend starts, over the protocol of `wlandr` |
+| `pkg/niri` | `niri.Compositor`: that service for a niri, the user's or a started one, and starting one; see [its README](pkg/niri/README.md) |
+| `pkg/wland` | `wland.Compositor`: that service for a wland, and starting one, over the protocol of `wlandr` |
 | `pkg/gestures` | which mouse moves and key presses make a click, a drag or a text |
 | `pkg/wayland` | a Wayland client library for screenshots and virtual input; see [its README](pkg/wayland/README.md) |
-| `pkg/wayland-desktop` | screenshots, mouse and keyboard on niri, on top of `pkg/wayland` |
+| `pkg/wayland-desktop` | screenshots, mouse and keyboard over standard Wayland protocols, on top of `pkg/wayland`. niri uses it |
+| `pkg/child` | a program that ends when the daemon does |
 | `pkg/atspi` | a typed AT-SPI client library; see [its README](pkg/atspi/README.md) |
 | `pkg/accessibility` | reading and pressing an app's controls, on top of it |
 | `pkg/session` | the screen lock and notifications |

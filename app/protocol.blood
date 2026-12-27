@@ -13,7 +13,7 @@ pub struct Size { pub w: i32, pub h: i32 }
 pub enum Request {
     Status {}
     ListCompositors {}
-    StartCompositor { name: str, r#type: CompositorType, size: Size }
+    StartCompositor { name: str, r#type: CompositorType, size: Option<Size> }
     StopCompositor { name: str }
     ListWindows {}
     ReadWindow { window: desktop.WindowId, containing: Option<str>, only_controls: bool = false }

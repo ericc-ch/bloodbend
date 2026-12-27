@@ -2,9 +2,6 @@ namespace wland
 
 const LEFT: u32 = 0x110
 
-@derive(Eq, Show)
-pub enum Phase { Starting, Running, Ended { why: str } }
-
 pub struct Surface {
     pub at: SurfaceId
     pub record: Record
@@ -26,7 +23,6 @@ pub struct Surface {
 pub struct Scene {
     pub w: i32
     pub h: i32
-    pub phase: Phase = .Starting
     pub surfaces: Vec<Surface> = []
     pub calls: Vec<Call> = []
     priv births: u64 = 0
@@ -171,7 +167,7 @@ priv fn Scene.point_on(s: Scene, at: SurfaceId) -> Option<Hit> {
 pub fn Scene.receive(mut s: Scene, frame: Frame) {
     match frame {
         .SessionReady => { s.calls.push(.Init); s.calls.push(.DesktopSize { w: s.w, h: s.h }); s.calls.push(.Resume) }
-        .Synced => s.phase = .Running
+        .Synced => {}
         .Disconnected { conn } => {
             s.surfaces = s.surfaces.filter { one => one.at.conn != conn }
             s.writable = s.writable.filter { c => c != conn }

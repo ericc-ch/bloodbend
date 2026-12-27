@@ -13,22 +13,19 @@ priv struct Names {
     notify: dbus.protocol.MemberName
 }
 
-pub layer Lock.Logind(system: dbus.Address): desktop.Lock needs { std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Unix } fails { desktop.Error } {
-    let names: Names = session_names()?
-
-    fn locked() -> bool fails { desktop.Error } {
-        let bus = open(system)?
-        defer bus.close()
-        let display = property(mut bus, names.login, names.user_object, names.user, "Display")?
-        let .Struct(parts) = display else { fail .Protocol("logind's Display is unreadable") }
-        if parts.len() != 2 { fail .Protocol("logind's Display is unreadable") }
-        let .Str(id) = parts[0] else { fail .Protocol("logind's Display is unreadable") }
-        let .Path(path) = parts[1] else { fail .Protocol("logind's Display is unreadable") }
-        if id.is_empty() { fail .Protocol("logind has no graphical session") }
-        let hint = property(mut bus, names.login, path, names.session, "LockedHint")?
-        let .Bool(locked) = hint else { fail .Protocol("logind's LockedHint isn't a bool") }
-        locked
-    }
+pub fn locked(system: dbus.Address) -> bool needs { std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Unix } fails { desktop.Error } {
+    let names = session_names()?
+    let bus = open(system)?
+    defer bus.close()
+    let display = property(mut bus, names.login, names.user_object, names.user, "Display")?
+    let .Struct(parts) = display else { fail .Protocol("logind's Display is unreadable") }
+    if parts.len() != 2 { fail .Protocol("logind's Display is unreadable") }
+    let .Str(id) = parts[0] else { fail .Protocol("logind's Display is unreadable") }
+    let .Path(path) = parts[1] else { fail .Protocol("logind's Display is unreadable") }
+    if id.is_empty() { fail .Protocol("logind has no graphical session") }
+    let hint = property(mut bus, names.login, path, names.session, "LockedHint")?
+    let .Bool(locked) = hint else { fail .Protocol("logind's LockedHint isn't a bool") }
+    locked
 }
 
 pub layer Notices.Live(user: dbus.Address): desktop.Notices needs { std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Unix } fails { desktop.Error } {

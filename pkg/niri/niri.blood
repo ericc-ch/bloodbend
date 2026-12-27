@@ -5,26 +5,24 @@ const UNFOCUSED_REDRAW_MS: i64 = 2100
 const PICTURE_TRIES: u64 = 200
 const PICTURE_STEP_MS: i64 = 10
 
-pub service Ipc { fn ask(request: str) -> str fails { desktop.Error }; }
+@derive(Eq, Show)
+pub struct Instance { pub name: str, pub pid: u32, pub display: str, pub socket: str }
 
-pub layer Ipc.Live(path: str): Ipc needs { std.sys.Net, std.sys.Unix, std.tasks.Tasks } {
-    fn ask(request: str) -> str fails { desktop.Error } {
-        try {
-            let conn = std.sys.Unix.connect(path)?
-            defer std.sys.Net.close_quiet(move conn)
-            exchange(conn, request)?
-        } catch {
-            std.sys.IoError { kind, .. } => fail .Unavailable("niri socket: $kind")
-            std.tasks.Timeout => fail .Unavailable("niri didn't answer in time")
-            std.Malformed { .. } => fail .Protocol("niri's reply was cut short or isn't UTF-8")
+@derive(Copy, Eq, Show)
+pub enum Origin { TheUsers, Started }
+
+priv fn ask(path: str, request: str) -> str needs { std.sys.Net, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error } {
+    try {
+        let conn = std.sys.Unix.connect(path)?
+        defer std.sys.Net.close_quiet(move conn)
+        with_timeout(std.time.millis(TIMEOUT_MS)) {
+            std.sys.Net.send(conn, std.bytes.of_str("$request\n"))?
+            socket.read_line(conn)?
         }
-    }
-}
-
-priv fn exchange(conn: std.os.Fd, request: str) -> str needs { std.sys.Net, std.tasks.Tasks } fails { std.sys.IoError, std.Malformed, std.tasks.Timeout } {
-    with_timeout(std.time.millis(TIMEOUT_MS)) {
-        std.sys.Net.send(conn, std.bytes.of_str("$request\n"))?
-        socket.read_line(conn)?
+    } catch {
+        std.sys.IoError { kind, .. } => fail .Unavailable("niri socket: $kind")
+        std.tasks.Timeout => fail .Unavailable("niri didn't answer in time")
+        std.Malformed { .. } => fail .Protocol("niri's reply was cut short or isn't UTF-8")
     }
 }
 
@@ -64,37 +62,41 @@ priv struct RawOutput { name: str, logical: Option<RawLogical> }
 @derive(Copy, std.Json)
 priv struct RawLogical { x: i32, y: i32, width: i32, height: i32, scale: f64 }
 
-priv fn query<T: std.Json>(request: str) -> T needs { Ipc } fails { desktop.Error } {
-    let reply = try { std.json.decode<Reply<T>>(Ipc.ask(request)?)? }
+priv fn query<T: std.Json>(path: str, request: str) -> T needs { std.sys.Net, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error } {
+    let reply = try { std.json.decode<Reply<T>>(ask(path, request)?)? }
         catch { std.json.Bad { .. } => fail .Protocol("$request got a reply bloodbend can't read"), e => fail e }
     if reply.err is .Some(message) { fail .Refused("niri: $message") }
     reply.ok ?? fail .Protocol("$request got an empty reply")
 }
 
-pub layer Windows.Niri(name: str, picture_file: str): desktop.Windows needs { Ipc, std.sys.Clock, std.sys.Fs } {
+pub fn screen(at: Instance) -> desktop.Output needs { std.sys.Net, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error } {
+    let r: OutputReply = query(at.socket, "\"FocusedOutput\"")?
+    let output = r.output ?? fail .Refused("no output is focused")
+    let logical = output.logical ?? fail .Refused("output ${output.name} is off")
+    desktop.Output { name: output.name, x: logical.x, y: logical.y, w: logical.width, h: logical.height, scale: logical.scale }
+}
+
+pub layer Compositor(at: Instance, origin: Origin, system_bus: dbus.Address, picture_file: str): desktop.Compositor needs { fds.Fds, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Unix, std.tasks.Tasks } {
     fn version() -> str fails { desktop.Error } {
-        let r: VersionReply = query("\"Version\"")?
+        let r: VersionReply = query(at.socket, "\"Version\"")?
         "niri ${r.version}"
     }
-    fn list() -> Vec<desktop.Window> fails { desktop.Error } {
-        let r: WindowsReply = query("\"Windows\"")?
+    fn locked() -> bool fails { desktop.Error } { origin == .TheUsers && session.locked(system_bus)? }
+    fn apps_display() -> Option<str> { .None }
+    fn windows() -> Vec<desktop.Window> fails { desktop.Error } {
+        let r: WindowsReply = query(at.socket, "\"Windows\"")?
         let on_screen: Vec<u64> = []
-        let all: WorkspacesReply = query("\"Workspaces\"")?
+        let all: WorkspacesReply = query(at.socket, "\"Workspaces\"")?
         for w in all.workspaces { if w.is_active { on_screen.push(w.id) } }
         r.windows.map { w => desktop.Window {
-            id: desktop.WindowId { compositor: name.clone(), number: w.id }, title: w.title.clone() ?? "", app_id: w.app_id.clone() ?? "", pid: w.pid
+            id: desktop.WindowId { compositor: at.name.clone(), number: w.id }, title: w.title.clone() ?? "", app_id: w.app_id.clone() ?? "", pid: w.pid
             workspace: w.workspace_id, focused: w.is_focused, floating: w.is_floating
             visible: if w.workspace_id is .Some(id) { on_screen.contains(id) } else { false }
         } }
     }
-    fn focused_output() -> desktop.Output fails { desktop.Error } {
-        let r: OutputReply = query("\"FocusedOutput\"")?
-        let output = r.output ?? fail .Refused("no output is focused")
-        let logical = output.logical ?? fail .Refused("output ${output.name} is off")
-        desktop.Output { name: output.name, x: logical.x, y: logical.y, w: logical.width, h: logical.height, scale: logical.scale }
-    }
+    fn focused_output() -> desktop.Output fails { desktop.Error } { screen(at)? }
     fn bounds() -> desktop.Rect fails { desktop.Error } {
-        let r: OutputsReply = query("\"Outputs\"")?
+        let r: OutputsReply = query(at.socket, "\"Outputs\"")?
         let (x0, y0) = (std.i32.MAX, std.i32.MAX)
         let (x1, y1) = (std.i32.MIN, std.i32.MIN)
         for name in r.outputs.keys() {
@@ -107,13 +109,19 @@ pub layer Windows.Niri(name: str, picture_file: str): desktop.Windows needs { Ip
         if x0 > x1 { fail .Refused("every output is off") }
         desktop.Rect { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }
     }
-    fn focus(id: desktop.WindowId) fails { desktop.Error } { act(.FocusWindow { id: id.number })? }
-    fn focus_slides() -> bool { true }
-    fn picture(id: desktop.WindowId) -> image.Image fails { desktop.Error } {
-        let r: WindowsReply = query("\"Windows\"")?
+    fn focus_window(id: desktop.WindowId) fails { desktop.Error } { act(at, .FocusWindow { id: id.number })? }
+    fn focus_slides() -> bool { origin == .TheUsers }
+    fn capture(output: str) -> image.Image fails { desktop.Error } {
+        wayland_desktop.capture(at.display, output) catch {
+            desktop.Error.Unavailable(why) if origin == .Started => fail .Unavailable("$why; ${at.name} is a window on the user's desktop, and draws slowly while it's out of sight"),
+            e => fail e
+        }
+    }
+    fn window_picture(id: desktop.WindowId) -> image.Image fails { desktop.Error } {
+        let r: WindowsReply = query(at.socket, "\"Windows\"")?
         if r.windows.any({ w => w.id == id.number && !w.is_focused }) { std.sys.Clock.sleep(std.time.millis(UNFOCUSED_REDRAW_MS)) }
         try { std.sys.Fs.write(picture_file, [])? } catch { std.sys.IoError { kind, .. } => fail .Unavailable("$picture_file: $kind") }
-        act(.ScreenshotWindow { id: id.number, write_to_disk: true, show_pointer: false, path: picture_file.clone() })?
+        act(at, .ScreenshotWindow { id: id.number, write_to_disk: true, show_pointer: false, path: picture_file.clone() })?
         for _ in 0..PICTURE_TRIES {
             if finished_picture(picture_file) is .Some(png) {
                 return image.decode(png, image.Caps {}) catch { _ => fail .Protocol("niri's picture of window $id can't be read") }
@@ -122,13 +130,20 @@ pub layer Windows.Niri(name: str, picture_file: str): desktop.Windows needs { Ip
         }
         fail .Unavailable("niri didn't take a picture of window $id in time")
     }
-    fn hide(id: desktop.WindowId) fails { desktop.Error } {
-        let empty = last_workspace(id)?
-        act(.MoveWindowToWorkspace { window_id: id.number, reference: WorkspaceRef { id: empty }, focus: false })?
+    fn hide_window(id: desktop.WindowId) fails { desktop.Error } {
+        let empty = last_workspace(at, id)?
+        act(at, .MoveWindowToWorkspace { window_id: id.number, reference: WorkspaceRef { id: empty }, focus: false })?
     }
-    fn close(id: desktop.WindowId) fails { desktop.Error } { act(.CloseWindow { id: id.number })? }
-    fn launch(command: Vec<str>) fails { desktop.Error } { act(.Spawn { command: command.clone() })? }
+    fn close_window(id: desktop.WindowId) fails { desktop.Error } { act(at, .CloseWindow { id: id.number })? }
+    fn launch(command: Vec<str>) fails { desktop.Error } { act(at, .Spawn { command: command.clone() })? }
     fn is_from_launch(_id: desktop.WindowId) -> bool { false }
+    fn click(desk: desktop.Rect, to: desktop.Point, button: desktop.Button, count: u32, holding: str, pace: desktop.Pace) fails { desktop.Error } { wayland_desktop.click(at.display, desk, to, button, count, holding, pace)? }
+    fn hover(desk: desktop.Rect, to: desktop.Point, pace: desktop.Pace) fails { desktop.Error } { wayland_desktop.hover(at.display, desk, to, pace)? }
+    fn drag(desk: desktop.Rect, from_at: desktop.Point, to_at: desktop.Point, pace: desktop.Pace) fails { desktop.Error } { wayland_desktop.drag(at.display, desk, from_at, to_at, pace)? }
+    fn scroll(desk: desktop.Rect, to: desktop.Point, down: i32, right: i32, pace: desktop.Pace) fails { desktop.Error } { wayland_desktop.scroll(at.display, desk, to, down, right, pace)? }
+    fn type_text(text: str, instant: bool) fails { desktop.Error } { wayland_desktop.type_text(at.display, text, instant)? }
+    fn commit_text(text: str) -> bool fails { desktop.Error } { wayland_desktop.commit_text(at.display, text)? }
+    fn press(keys: str, instant: bool) fails { desktop.Error } { wayland_desktop.press(at.display, keys, instant)? }
 }
 
 const PNG_END: str = "IEND"
@@ -143,17 +158,17 @@ priv fn finished_picture(path: str) -> Option<Vec<u8>> needs { std.sys.Fs } {
     .Some(png)
 }
 
-priv fn last_workspace(window: desktop.WindowId) -> u64 needs { Ipc } fails { desktop.Error } {
-    let r: WindowsReply = query("\"Windows\"")?
-    let at = (r.windows.find({ w => w.id == window.number }) ?? fail .Refused("there is no window $window")).workspace_id
-    let all: WorkspacesReply = query("\"Workspaces\"")?
-    let on = at ?? fail .Refused("window $window is on no workspace")
+priv fn last_workspace(at: Instance, window: desktop.WindowId) -> u64 needs { std.sys.Net, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error } {
+    let r: WindowsReply = query(at.socket, "\"Windows\"")?
+    let place = (r.windows.find({ w => w.id == window.number }) ?? fail .Refused("there is no window $window")).workspace_id
+    let all: WorkspacesReply = query(at.socket, "\"Workspaces\"")?
+    let on = place ?? fail .Refused("window $window is on no workspace")
     let here = all.workspaces.find({ w => w.id == on }) ?? fail .Refused("window $window is on no workspace")
     let last = here.clone()
     for w in all.workspaces { if w.output == here.output && w.idx > last.idx { last = w.clone() } }
     last.id
 }
 
-priv fn act(action: Action) needs { Ipc } fails { desktop.Error } {
-    let _: str = query(std.json.encode(ActionRequest { action: action.clone() }))?
+priv fn act(at: Instance, action: Action) needs { std.sys.Net, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error } {
+    let _: str = query(at.socket, std.json.encode(ActionRequest { action: action.clone() }))?
 }

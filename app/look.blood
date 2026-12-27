@@ -10,15 +10,15 @@ pub const MAX_WAIT_MS: u64 = 60_000
 
 pub fn now_ms() -> u64 needs { std.sys.Clock } { std.sys.Clock.now() / 1_000_000 }
 
-pub fn take_frame() -> image.Image needs { desktop.Screen, desktop.Windows } fails { desktop.Error, image.Error } {
-    let on = desktop.Windows.focused_output()?
-    let picture = desktop.Screen.capture(on.name)?
+pub fn take_frame() -> image.Image needs { desktop.Compositor } fails { desktop.Error, image.Error } {
+    let on = desktop.Compositor.focused_output()?
+    let picture = desktop.Compositor.capture(on.name)?
     if picture.w == on.w.to_u32() && picture.h == on.h.to_u32() { return picture }
     image.resize(picture, on.w.to_u32(), on.h.to_u32())?
 }
 
-pub fn screenshot(save_to: Option<str>, area: Option<desktop.Rect>, paths: Paths) -> Shot needs { desktop.Screen, desktop.Windows, std.sys.Clock, std.sys.Fs } fails { desktop.Error, image.Error, std.sys.IoError } {
-    let on = desktop.Windows.focused_output()?
+pub fn screenshot(save_to: Option<str>, area: Option<desktop.Rect>, paths: Paths) -> Shot needs { desktop.Compositor, std.sys.Clock, std.sys.Fs } fails { desktop.Error, image.Error, std.sys.IoError } {
+    let on = desktop.Compositor.focused_output()?
     if area is .Some(a) { check_area(a, on)? }
     let frame = take_frame()?
     let saved = save_picture(if area is .Some(a) { crop(frame, a) } else { frame }, save_to, paths)?
@@ -53,9 +53,9 @@ priv fn save_picture(picture: image.Image, path: Option<str>, paths: Paths) -> P
     Picture { path: target, w: picture.w, h: picture.h }
 }
 
-pub fn screenshot_window(window: desktop.WindowId, save_to: Option<str>, paths: Paths) -> Picture needs { desktop.Windows, guard.Gate, std.sys.Clock, std.sys.Fs } fails { desktop.Error, image.Error, std.sys.IoError } {
+pub fn screenshot_window(window: desktop.WindowId, save_to: Option<str>, paths: Paths) -> Picture needs { desktop.Compositor, guard.Gate, std.sys.Clock, std.sys.Fs } fails { desktop.Error, image.Error, std.sys.IoError } {
     let _ = guard.Gate.admit(window)?
-    save_picture(desktop.Windows.picture(window)?, save_to, paths)?
+    save_picture(desktop.Compositor.window_picture(window)?, save_to, paths)?
 }
 
 priv fn prune(dir: str) needs { std.sys.Fs } fails { std.sys.IoError } {
@@ -68,7 +68,7 @@ priv fn prune(dir: str) needs { std.sys.Fs } fails { std.sys.IoError } {
     }
 }
 
-pub fn comes_to_rest(deadline_ms: u64) -> bool needs { desktop.Screen, desktop.Windows, std.sys.Clock, std.tasks.Tasks } fails { desktop.Error } {
+pub fn comes_to_rest(deadline_ms: u64) -> bool needs { desktop.Compositor, std.sys.Clock, std.tasks.Tasks } fails { desktop.Error } {
     try {
         let last = take_frame()?
         let since = now_ms()
@@ -90,20 +90,20 @@ pub fn comes_to_rest(deadline_ms: u64) -> bool needs { desktop.Screen, desktop.W
     }
 }
 
-priv fn read_tree(of: desktop.Window) -> Vec<desktop.Node> needs { desktop.Tree, desktop.Windows } fails { desktop.Error } {
+priv fn read_tree(of: desktop.Window) -> Vec<desktop.Node> needs { desktop.Compositor, desktop.Tree } fails { desktop.Error } {
     desktop.Tree.read(of) catch { e => {
-        if desktop.Windows.list()?.any({ w => w.id == of.id }) { fail e }
+        if desktop.Compositor.windows()?.any({ w => w.id == of.id }) { fail e }
         fail .Refused("window ${of.id} closed")
     } }
 }
 
-pub fn read_window(window: desktop.WindowId, containing: Option<str>, only_controls: bool, state: std.sync.Mutex<State>) -> str needs { desktop.Tree, desktop.Windows, guard.Gate } fails { desktop.Error } {
+pub fn read_window(window: desktop.WindowId, containing: Option<str>, only_controls: bool, state: std.sync.Mutex<State>) -> str needs { desktop.Compositor, desktop.Tree, guard.Gate } fails { desktop.Error } {
     let target = guard.Gate.admit(window)?
     let nodes = read_tree(target)?
     state.with({ mut s => s.outlines.write(window, nodes.clone(), containing.clone() ?? "", only_controls) })
 }
 
-pub fn read_control(id: str, state: std.sync.Mutex<State>) -> Control needs { desktop.Tree, desktop.Windows, guard.Gate } fails { desktop.Error } {
+pub fn read_control(id: str, state: std.sync.Mutex<State>) -> Control needs { desktop.Compositor, desktop.Tree, guard.Gate } fails { desktop.Error } {
     let r = found(state, id)?
     let target = guard.Gate.admit(r.window)?
     let _ = same_control(r)?
@@ -113,7 +113,7 @@ pub fn read_control(id: str, state: std.sync.Mutex<State>) -> Control needs { de
 
 priv fn check_timeout(timeout_ms: u64) fails { desktop.Error } { if timeout_ms > MAX_WAIT_MS { fail .Invalid("wait at most $MAX_WAIT_MS milliseconds") } }
 
-pub fn wait_for_text(window: desktop.WindowId, text: str, present: bool, timeout_ms: u64) -> str needs { desktop.Tree, desktop.Windows, guard.Gate, std.sys.Clock, std.tasks.Tasks } fails { desktop.Error } {
+pub fn wait_for_text(window: desktop.WindowId, text: str, present: bool, timeout_ms: u64) -> str needs { desktop.Compositor, desktop.Tree, guard.Gate, std.sys.Clock, std.tasks.Tasks } fails { desktop.Error } {
     check_timeout(timeout_ms)?
     if text.is_empty() { fail .Invalid("the text to wait for is empty") }
     let started = now_ms()

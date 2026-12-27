@@ -1,13 +1,9 @@
 namespace bloodbend
 
-const NIRI_START_MS: u64 = 10_000
-const NIRI_STEP_MS: i64 = 20
-const NIRI_CONFIG: str = """
-hotkey-overlay { skip-at-startup; }
-animations { off; }
-"""
+priv struct Plan { name: str, how: How }
 
-priv struct Plan { name: str, r#type: CompositorType, size: Size }
+@derive(Eq, Show)
+priv enum How { Wland, Niri { inside: str } }
 
 pub fn Compositors.host(all: Compositors, paths: Paths) needs { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Unix, std.tasks.Tasks } {
     let plan = all.starts.recv() catch { std.sync.ChannelClosed => return }
@@ -19,43 +15,22 @@ pub fn Compositors.host(all: Compositors, paths: Paths) needs { std.sys.Clock, s
 }
 
 priv fn host_one(all: Compositors, plan: Plan, paths: Paths) needs { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Unix, std.tasks.Tasks } {
-    let .Some(link) = all.shared(plan.name) else { return }
-    defer wland.Link.release(move link)
-    let setup = paths.wland()
-    let why = match plan.r#type {
-        .Wland => link.run(setup)
-        .Niri => race { link.run(setup), run_niri(all, link, plan, paths) }
-    }
-    link.end(why)
-    all.settle(plan.name)
+    let .Some(life) = all.life(plan.name) else { return }
+    defer desktop.Life.release(move life)
+    let why = race { run_one(all, plan, life, paths), { life.wait_until_stopping() ?? (); "it was stopped" } }
+    life.end(why)
 }
 
-priv fn run_niri(all: Compositors, link: wland.Link, plan: Plan, paths: Paths) -> str needs { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Unix, std.tasks.Tasks } {
-    defer link.stop()
-    try { inside(all, link, plan, paths)? } catch { std.sys.IoError { path, kind } => "$path: $kind", e => e.message() }
-}
-
-priv fn inside(all: Compositors, link: wland.Link, plan: Plan, paths: Paths) -> str needs { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, std.sys.IoError } {
-    if !link.wait_until_ready() { fail .Blocked("cancelled") }
-    let config = "${paths.root}/${plan.name}.kdl"
-    let log = "${paths.root}/${plan.name}-niri.log"
-    std.sys.write_text(config, NIRI_CONFIG)?
-    let child = link.run_inside(paths.wland(), [NIRI.clone(), "-c", config], log)?
-    defer wland.end(move child)
-    let deadline = std.sys.Clock.now() + NIRI_START_MS * 1_000_000
-    while !all.has_niri(plan.name) {
-        if std.sys.Clock.now() > deadline { return "niri didn't start in time; see $log" }
-        if child.try_wait()?.is_some() { return "niri didn't start; see $log" }
-        if niri_of(child.pid(), plan.name, paths.runtime)? is .Some(found) { if shows(found, plan.size)? { all.note_niri(found) } }
-        pause(NIRI_STEP_MS)?
-    }
-    let _ = child.wait_within(std.u64.MAX)?
-    "niri ended; see $log"
-}
-
-priv fn shows(found: Niri, size: Size) -> bool needs { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error } {
-    provide { niri.Ipc.Live(found.socket), niri.Windows.Niri(found.name, "") } {
-        let screen = desktop.Windows.focused_output() catch { desktop.Error.Refused(_) | desktop.Error.Unavailable(_) => return false, e => fail e }
-        screen.w == size.w && screen.h == size.h
+priv fn run_one(all: Compositors, plan: Plan, life: desktop.Life, paths: Paths) -> str needs { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Unix, std.tasks.Tasks } {
+    match plan.how {
+        .Wland => {
+            let .Some(link) = all.link(plan.name) else { return "it was stopped" }
+            defer wland.Link.release(move link)
+            link.run(paths.wland())
+        }
+        .Niri { inside } => niri.run(plan.name, niri.Setup { folder: paths.root.clone(), runtime: paths.runtime.clone(), inside: inside.clone() }) { found =>
+            all.note_niri(found)
+            life.begin()
+        }
     }
 }

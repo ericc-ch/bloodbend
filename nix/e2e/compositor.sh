@@ -7,7 +7,8 @@ no "a name that's taken" "there already is a compositor pob" b compositor start 
 no "niri's name is for niri" "for compositors that bloodbend finds running" b compositor start --name niri --type wland --size 1000x700
 no "a name with a space" "lowercase letters, digits and - only" b compositor start --name "a b" --type wland --size 1000x700
 no "a type that isn't one" "expected one of: wland, niri" b compositor start --name other --type sway --size 1000x700
-no "a screen without a size" "1 to 8192 pixels" b compositor start --name other --type wland --size 0x700
+no "a wland without a size" "a wland needs the size of its screen" b compositor start --name other --type wland
+no "a screen of no width" "1 to 8192 pixels" b compositor start --name other --type wland --size 0x700
 no "a launch says where" "--compositor <NAME>" b launch -- zenity
 no "a compositor that isn't there" "there is no compositor other" b launch --compositor other -- zenity
 no "a window of a compositor that isn't there" "there is no compositor other" b window focus --window other:1

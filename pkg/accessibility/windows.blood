@@ -50,21 +50,21 @@ priv fn processes_on(display: str) -> Vec<u32> needs { std.sys.Fs } {
     out
 }
 
-priv fn owners(of: desktop.Window, display: Option<str>) -> Option<Vec<u32>> needs { std.sys.Fs } {
+priv fn owners(of: desktop.Window) -> Option<Vec<u32>> needs { desktop.Compositor, std.sys.Fs } {
     if of.pid is .Some(pid) && !is_x11(pid) { return .Some([pid.to_u32()]) }
-    if display is .Some(path) { .Some(processes_on(path)) } else { .None }
+    if desktop.Compositor.apps_display() is .Some(path) { .Some(processes_on(path)) } else { .None }
 }
 
 priv fn undescribed(of: desktop.Window) -> desktop.Error {
     .Undescribed("window ${of.id} \"${of.title}\" doesn't describe its controls; use a screenshot, or restart the app if accessibility was turned on after it started")
 }
 
-fn pick(mut client: atspi.Client, of: desktop.Window, display: Option<str>) -> Picked needs { desktop.Windows, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll } fails { desktop.Error } {
-    let owner = owners(of, display)
+fn pick(mut client: atspi.Client, of: desktop.Window) -> Picked needs { desktop.Compositor, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll } fails { desktop.Error } {
+    let owner = owners(of)
     let apps = client.applications(owner) catch { e => fail failed(e) }
     let frames = frames_of(mut client, apps)?
     if frames.is_empty() { fail undescribed(of) }
-    let siblings = desktop.Windows.list()?.filter { w => of.pid is .None || w.pid == of.pid }
+    let siblings = desktop.Compositor.windows()?.filter { w => of.pid is .None || w.pid == of.pid }
     let twins = siblings.filter { w => w.title == of.title }.len()
     let titled: Vec<Frame> = []
     for f in frames { if f.window.title == of.title { titled.push(f.clone()) } }

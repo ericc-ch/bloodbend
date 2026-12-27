@@ -23,22 +23,25 @@ priv fn answer_to(request: Request, desk: Desk, conn: std.os.Fd, stopped_before:
             pid: std.sys.Process.pid()
             version: build()
             compositors: every_compositor(desk, conn, stopped_before)?
-            locked: !desk.compositors.attached(desk.paths.runtime)?.is_empty() && provide { session.Lock.Logind(desk.sockets.system_bus) } { desktop.Lock.locked()? }
+            locked: !desk.compositors.attached(desk.paths.runtime)?.is_empty() && session.locked(desk.sockets.system_bus)?
             stopped: std.sys.Fs.exists(desk.paths.stop_file())?
         })
         .ListCompositors {} => .Compositors(Overview {
             compositors: every_compositor(desk, conn, stopped_before)?
-            can_start: startable()
+            can_start: startable(desk.paths.runtime)?
             x11_apps: can_run_x11()
             cannot_control: uncontrolled(desk.paths.runtime)?
         })
         .ListWindows {} => .Windows(every_window(desk, conn, stopped_before)?)
         .StartCompositor { name, r#type, size } => {
             check_not_stopped(desk)?
-            desk.compositors.start(name, r#type, size)?
+            let shown = match r#type {
+                .Wland => { desk.compositors.start_wland(name, size)?; "" }
+                .Niri => { desk.compositors.start_niri(name, size, desk.paths.runtime)?; ", a window on the user's desktop" }
+            }
             let what = "start compositor $name"
             std.Log.info("done", [.Str("action", what)])
-            .Text("started $name")
+            .Text("started $name$shown")
         }
         .StopCompositor { name } => {
             check_not_stopped(desk)?
@@ -81,41 +84,33 @@ priv fn every_window(desk: Desk, conn: std.os.Fd, stopped_before: str) -> Vec<de
 }
 
 priv fn answer_on(name: str, request: Request, desk: Desk, conn: std.os.Fd, stopped_before: str) -> Response needs { fds.Fds, std.Log, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, image.Error, std.sys.IoError } {
-    let sockets = desk.sockets
+    let picture = "${desk.paths.root}/$name.png"
     if desk.compositors.attached(desk.paths.runtime)?.find({ n => n.name == name }) is .Some(found) {
-        return provide { session.Lock.Logind(sockets.system_bus) } { answer_in_niri(found, false, request, desk, conn, stopped_before)? }
+        return provide { niri.Compositor(found, .TheUsers, desk.sockets.system_bus, picture) } { answer_here(name, false, request, desk, conn, stopped_before)? }
     }
-    if desk.compositors.running().contains(name) && desk.compositors.niri_in(name) is .Some(found) {
-        return provide { wland.Lock.Never } { answer_in_niri(found, true, request, desk, conn, stopped_before)? }
+    desk.compositors.check_running(name)?
+    if desk.compositors.niri_in(name) is .Some(found) {
+        return provide { niri.Compositor(found, .Started, desk.sockets.system_bus, picture) } { answer_here(name, true, request, desk, conn, stopped_before)? }
     }
-    let link = desk.compositors.find(name)?
+    let .Some(link) = desk.compositors.link(name) else { fail desktop.Error.Unavailable("compositor $name was stopped") }
     defer wland.Link.release(move link)
-    provide {
-        wland.Windows.Wland(link, desk.paths.wland()), wland.Screen.Wland(link), wland.Input.Wland(link), wland.Lock.Never
-        accessibility.Tree.Live(sockets.session_bus, .Some(desk.paths.wland().display(name)))
-        guard.Gate.Live(desk.paths.stop_file()), guard.Hands.Guarded
-    } { answer_here(name, true, request, desk, conn, stopped_before)? }
+    provide { wland.Compositor(link, desk.paths.wland()) } { answer_here(name, true, request, desk, conn, stopped_before)? }
 }
 
-priv fn answer_in_niri(found: Niri, ours: bool, request: Request, desk: Desk, conn: std.os.Fd, stopped_before: str) -> Response needs { desktop.Lock, fds.Fds, std.Log, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, image.Error, std.sys.IoError } {
-    provide {
-        niri.Ipc.Live(found.socket), niri.Windows.Niri(found.name, "${desk.paths.root}/${found.name}.png")
-        wayland_desktop.Screen.Wlr(found.display), wayland_desktop.Input.Wlr(found.display)
-        accessibility.Tree.Live(desk.sockets.session_bus, .None)
-        guard.Gate.Live(desk.paths.stop_file()), guard.Hands.Guarded
-    } { answer_here(found.name, ours, request, desk, conn, stopped_before)? }
+priv fn answer_here(name: str, ours: bool, request: Request, desk: Desk, conn: std.os.Fd, stopped_before: str) -> Response needs { desktop.Compositor, std.Log, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, image.Error, std.sys.IoError } {
+    provide { accessibility.Tree.Live(desk.sockets.session_bus), guard.Gate.Live(desk.paths.stop_file()), guard.Hands.Guarded } { respond(name, ours, request, desk, conn, stopped_before)? }
 }
 
-priv fn answer_here(name: str, ours: bool, request: Request, desk: Desk, conn: std.os.Fd, stopped_before: str) -> Response needs { desktop.Screen, desktop.Tree, desktop.Windows, guard.Gate, guard.Hands, std.Log, std.sys.Clock, std.sys.Fs, std.sys.Poll, std.tasks.Tasks } fails { desktop.Error, image.Error, std.sys.IoError } {
+priv fn respond(name: str, ours: bool, request: Request, desk: Desk, conn: std.os.Fd, stopped_before: str) -> Response needs { desktop.Compositor, desktop.Tree, guard.Gate, guard.Hands, std.Log, std.sys.Clock, std.sys.Fs, std.sys.Poll, std.tasks.Tasks } fails { desktop.Error, image.Error, std.sys.IoError } {
     match request {
         .ListCompositors {} => {
-            let screen = desktop.Windows.focused_output()?
+            let screen = desktop.Compositor.focused_output()?
             .Compositors(Overview {
-                compositors: [Compositor { name: name.clone(), version: desktop.Windows.version()?, w: screen.w, h: screen.h, started_by_bloodbend: ours, gone: .None }]
+                compositors: [Compositor { name: name.clone(), version: desktop.Compositor.version()?, w: screen.w, h: screen.h, started_by_bloodbend: ours, gone: .None }]
                 can_start: [], x11_apps: false, cannot_control: []
             })
         }
-        .ListWindows {} => .Windows(desktop.Windows.list()?)
+        .ListWindows {} => .Windows(desktop.Compositor.windows()?)
         .ReadWindow { window, containing, only_controls } => .Read(read_window(window, containing, only_controls, desk.state)?)
         .ReadControl { r#ref } => .Control(read_control(r#ref, desk.state)?)
         .Screenshot { save_to, r#region, .. } => .Screenshot(screenshot(save_to, r#region, desk.paths)?)

@@ -15,7 +15,7 @@ on docker.io/library/debian:13-slim \
   "apt-get update -q && apt-get install -qy --no-install-recommends at-spi2-core dbus dbus-daemon fonts-dejavu-core zenity" \
   "wland" > "$logs/debian" 2>&1 & debian=$!
 on registry.fedoraproject.org/fedora:45 \
-  "dnf install -y --setopt=install_weak_deps=False at-spi2-core dbus-daemon dejavu-sans-fonts libglvnd-gles mesa-dri-drivers mesa-libEGL niri xwayland-satellite zenity" \
+  "dnf install -y --setopt=install_weak_deps=False at-spi2-core cage dbus-daemon dejavu-sans-fonts libglvnd-gles mesa-dri-drivers mesa-libEGL niri xwayland-satellite zenity" \
   "wland niri" > "$logs/fedora" 2>&1 & fedora=$!
 
 failed=0

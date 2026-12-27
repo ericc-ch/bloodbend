@@ -10,7 +10,7 @@ Package {
         Dep { name: "guard", caps: [.Clock, .Fs] }
         Dep { name: "image", source: .Blood, caps: [] }
         Dep { name: "log", source: .Blood, caps: [.Clock, .Env, .Fs, .Stdio] }
-        Dep { name: "niri", caps: [.Clock, .Env, .Fs, .Net, .Scheduler] }
+        Dep { name: "niri", caps: [.Clock, .Env, .Fs, .Net, .Process, .Scheduler], allow_ffi: true }
         // WORKAROUND: vendored by nix/vendor.nix until its manifest says `source: .Blood` for regex, so that Blood can fetch it. https://github.com/anomalyco/psychoscript/blob/336a8a58be83523a3045b5095ba48cc81cdfa249/blood/psychoscript/package.blood
         Dep { name: "psychoscript", caps: [] }
         Dep { name: "session", caps: [.Clock, .Env, .Net] }

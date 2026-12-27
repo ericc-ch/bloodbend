@@ -10,7 +10,7 @@ const MODIFIER_KEYS: [(u32, u32); 4] = [(gestures.CTRL, 29), (gestures.SHIFT, SH
 pub fn version() -> str { "wland ${wlandr.VERSION}" }
 
 priv fn Link.check(link: Link) fails { desktop.Error } {
-    if link.phase() is .Ended { why } { fail .Unavailable("compositor ${link.name} is gone: $why") }
+    if link.life.phase() is .Ended { why } { fail .Unavailable("compositor ${link.name} is gone: $why") }
 }
 
 priv fn Link.surface(link: Link, id: desktop.WindowId) -> SurfaceId fails { desktop.Error } {
@@ -19,9 +19,11 @@ priv fn Link.surface(link: Link, id: desktop.WindowId) -> SurfaceId fails { desk
     found ?? fail .Refused("there is no window $id")
 }
 
-pub layer Windows.Wland(link: view Link, setup: Setup): desktop.Windows needs { std.sys.Fs, std.sys.Process } {
+pub layer Compositor(link: view Link, setup: Setup): desktop.Compositor needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
     fn version() -> str { wland.version() }
-    fn list() -> Vec<desktop.Window> fails { desktop.Error } {
+    fn locked() -> bool { false }
+    fn apps_display() -> Option<str> { .Some(setup.display(link.name)) }
+    fn windows() -> Vec<desktop.Window> fails { desktop.Error } {
         link.check()?
         std.sync.Shared.with_mutex(link.scene) { mut s =>
             let out: Vec<desktop.Window> = []
@@ -43,23 +45,23 @@ pub layer Windows.Wland(link: view Link, setup: Setup): desktop.Windows needs { 
         link.check()?
         std.sync.Shared.with_mutex(link.scene, { mut s => desktop.Rect { x: 0, y: 0, w: s.w, h: s.h } })
     }
-    fn focus(id: desktop.WindowId) fails { desktop.Error } {
+    fn focus_window(id: desktop.WindowId) fails { desktop.Error } {
         let at = link.surface(id)?
         std.sync.Shared.with_mutex(link.scene) { mut s => s.bring_forward(at) }
         link.send()
     }
     fn focus_slides() -> bool { false }
-    fn picture(id: desktop.WindowId) -> image.Image fails { desktop.Error } {
+    fn window_picture(id: desktop.WindowId) -> image.Image fails { desktop.Error } {
         let at = link.surface(id)?
         let taken: Option<image.Image> = std.sync.Shared.with_mutex(link.scene, { mut s => s.window_picture(at) })
         taken ?? fail .Refused("there is no window $id")
     }
-    fn hide(id: desktop.WindowId) fails { desktop.Error } {
+    fn hide_window(id: desktop.WindowId) fails { desktop.Error } {
         let at = link.surface(id)?
         std.sync.Shared.with_mutex(link.scene) { mut s => s.send_back(at) }
         link.send()
     }
-    fn close(id: desktop.WindowId) fails { desktop.Error } {
+    fn close_window(id: desktop.WindowId) fails { desktop.Error } {
         let at = link.surface(id)?
         std.sync.Shared.with_mutex(link.scene) { mut s => s.calls.push(.Close { at }) }
         link.send()
@@ -81,23 +83,10 @@ pub layer Windows.Wland(link: view Link, setup: Setup): desktop.Windows needs { 
         let at = link.surface(id)?
         std.sync.Shared.with_mutex(link.scene, { mut s => s.is_from_launch(at) })
     }
-}
-
-priv fn x11_display(display: str) -> Option<str> needs { std.sys.Fs } {
-    let text = std.sys.Fs.read_text("$display.x11") catch { std.sys.IoError { .. } | std.Malformed { .. } => return .None }
-    .Some(text.trim())
-}
-
-pub layer Screen.Wland(link: view Link): desktop.Screen {
     fn capture(_output: str) -> image.Image fails { desktop.Error } {
         link.check()?
         std.sync.Shared.with_mutex(link.scene, { mut s => s.picture() })
     }
-}
-
-pub layer Lock.Never: desktop.Lock { fn locked() -> bool { false } }
-
-pub layer Input.Wland(link: view Link): desktop.Input needs { std.sys.Clock } {
     fn click(desk: desktop.Rect, at: desktop.Point, button: desktop.Button, count: u32, holding: str, pace: desktop.Pace) fails { desktop.Error } {
         let rng = std.rand.seeded(std.sys.Clock.now())
         play(link, gestures.plan_click(desk, at, button, count, gestures.parse_holding(holding)?, pace, mut rng))?
@@ -129,6 +118,11 @@ pub layer Input.Wland(link: view Link): desktop.Input needs { std.sys.Clock } {
         false
     }
     fn press(keys: str, instant: bool) fails { desktop.Error } { strike(link, [gestures.Typing { strokes: [gestures.parse_keys(keys)?], lent: [] }], instant)? }
+}
+
+priv fn x11_display(display: str) -> Option<str> needs { std.sys.Fs } {
+    let text = std.sys.Fs.read_text("$display.x11") catch { std.sys.IoError { .. } | std.Malformed { .. } => return .None }
+    .Some(text.trim())
 }
 
 priv fn millis() -> u32 needs { std.sys.Clock } { (std.sys.Clock.now() / 1_000_000 % 0x1_0000_0000).to_u32() }
