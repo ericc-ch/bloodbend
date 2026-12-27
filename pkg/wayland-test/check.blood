@@ -78,6 +78,9 @@ priv fn run(args: Vec<str>) needs { fds.Fds, std.sys.Clock, std.sys.Env, std.sys
         hold(mut c)?
     } else if args[0] == "input" {
         act(mut c, args)?
+    } else if args[0] == "window" {
+        c.load_globals()?
+        std.sys.Fs.write(args[2], ppm(wayland.capture_toplevel(mut c, args[1], .Hidden)?))?
     } else {
         std.sys.Fs.write(args[2], ppm(shoot(mut c, args)?))?
     }

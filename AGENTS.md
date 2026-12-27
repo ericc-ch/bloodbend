@@ -13,10 +13,11 @@ One Blood workspace:
 | `pkg/desktop` | the services that a compositor needs: `Windows`, `Screen`, `Input` and `Lock` |
 | `pkg/guard` | whether an agent may act. The only way to the mouse and keyboard |
 | `pkg/niri` | `Windows` for a niri, the user's or a started one, and starting one; see [its README](pkg/niri/README.md) |
+| `pkg/sway` | `Windows` for a sway, the user's or a started one, and starting one; see [its README](pkg/sway/README.md) |
 | `pkg/wland` | `Windows`, `Screen` and `Input` for a wland, and starting one, over the protocol of `wlandr` |
 | `pkg/gestures` | which mouse moves and key presses make a click, a drag or a text |
 | `pkg/wayland` | a Wayland client library for screenshots and virtual input; see [its README](pkg/wayland/README.md) |
-| `pkg/wayland-desktop` | `Screen` and `Input` over standard Wayland protocols, on top of `pkg/wayland`. For niri |
+| `pkg/wayland-desktop` | `Screen` and `Input` over standard Wayland protocols, on top of `pkg/wayland`. For niri and sway |
 | `pkg/child` | a program that ends when the daemon does |
 | `pkg/atspi` | a typed AT-SPI client library; see [its README](pkg/atspi/README.md) |
 | `pkg/accessibility` | reading and pressing an app's controls, on top of it |

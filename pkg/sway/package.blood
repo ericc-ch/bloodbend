@@ -1,0 +1,11 @@
+Package {
+    name: "sway"
+    caps: [.Clock, .Env, .Fs, .Net, .Process, .Scheduler]
+    deps: [
+        Dep { name: "child", caps: [.Process] }
+        Dep { name: "desktop", caps: [] }
+        Dep { name: "fds", caps: [.Fs, .Net], allow_ffi: true }
+        Dep { name: "image", source: .Blood, caps: [] }
+        Dep { name: "wayland_desktop", caps: [.Clock, .Env, .Fs, .Net, .Scheduler], allow_ffi: true }
+    ]
+}

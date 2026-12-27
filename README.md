@@ -19,8 +19,8 @@ return (await tools.control.read({ ref })).text;
 JS
 ```
 
-It runs on any Linux on x86_64. The compositors it supports are [niri](https://github.com/niri-wm/niri) and
-[wland](https://github.com/pithings/wland), which is built in.
+It runs on any Linux on x86_64. The compositors it supports are [niri](https://github.com/niri-wm/niri),
+[sway](https://swaywm.org) and [wland](https://github.com/pithings/wland), which is built in.
 
 ## Install
 
@@ -64,12 +64,18 @@ You need three commands yourself:
 | `bloodbend resume` | lets agents act again |
 | `bloodbend daemon start [--background]`, `bloodbend daemon stop` | starts and stops the daemon |
 
-To stop every agent with a key, add this to niri's config:
+To stop every agent with a key, add this to your compositor's config:
 
 ```kdl
+// niri
 binds {
     Mod+Shift+Escape allow-inhibiting=false allow-when-locked=true { spawn "bloodbend" "stop"; }
 }
+```
+
+```text
+# sway
+bindsym --locked --inhibited Mod4+Shift+Escape exec bloodbend stop
 ```
 
 ## Commands
@@ -79,9 +85,9 @@ binds {
 | `compositor` | `list`, `start`, `stop` | |
 | `window` | `list`, `read`, `wait-for-text`, `wait-for-text-gone`, `screenshot`, `focus`, `close` | in the background, apart from `focus`. `screenshot` replaces your clipboard on niri |
 | `control` | `read`, `click`, `fill`, `focus`, by the refs that `window read` prints | in the background, apart from `focus` |
-| `mouse` | `click`, `move`, `scroll`, `drag`, `down`, `up` | in the focused window, with the compositor's mouse: yours on niri |
-| `keyboard` | `type`, `insert`, `press`, `down`, `up` | in the focused window, with the compositor's keyboard: yours on niri |
-| `screen` | `screenshot` | on the compositor's screen: the focused monitor on niri |
+| `mouse` | `click`, `move`, `scroll`, `drag`, `down`, `up` | in the focused window, with the compositor's mouse: yours on your desktop |
+| `keyboard` | `type`, `insert`, `press`, `down`, `up` | in the focused window, with the compositor's keyboard: yours on your desktop |
+| `screen` | `screenshot` | on the compositor's screen: the focused monitor if there are several |
 | | `execute`, `launch`, `status` | |
 | for you | `stop`, `resume`, `daemon start [--background]`, `daemon stop` | |
 
@@ -113,7 +119,7 @@ $ bloodbend compositor list
 {"compositors":[
 {"name":"niri","version":"niri 26.04 (Nixpkgs)","w":1920,"h":1080,"startedByBloodbend":false,"waylandDisplay":"/run/user/1000/wayland-1","gone":null},
 {"name":"pob","version":"wland 0.1.0-e72f4c9","w":1600,"h":1000,"startedByBloodbend":true,"waylandDisplay":"/run/user/1000/bloodbend/pob.wayland","gone":null}
-],"canStart":[{"type":"wland","version":"wland 0.1.0-e72f4c9"},{"type":"niri","version":"niri 26.04 (Nixpkgs)"}],"x11Apps":true,"cannotControl":["cage"]}
+],"canStart":[{"type":"wland","version":"wland 0.1.0-e72f4c9"},{"type":"sway","version":"sway 1.12"},{"type":"niri","version":"niri 26.04 (Nixpkgs)"}],"x11Apps":true,"cannotControl":["cage"]}
 $ bloodbend launch --compositor pob -- rusty-path-of-building poe2
 {"window":"pob:1","text":"opened window pob:1 (rusty-path-of-building-2)"}
 $ bloodbend mouse click --window pob:1 --x 70 --y 46
@@ -125,27 +131,31 @@ $ bloodbend compositor stop --name pob
 Each compositor has its own screen, mouse, keyboard, focus and clipboard, so an agent that works in its own doesn't disturb
 you or another agent.
 
-| | `--type wland` | `--type niri` |
-|---|---|---|
-| You see it | no | yes, as a window on your desktop |
-| Needs | nothing, it's built in | niri, and a running desktop |
-| Screen | the `--size` you give | as large as its window |
-| Windows | each fills the screen | side by side, in workspaces |
-| GPU | no | yes |
+| | `--type wland` | `--type sway` | `--type niri` |
+|---|---|---|---|
+| You see it | no | with `--size` no, with `--in` as a window | as a window |
+| Needs | nothing, it's built in | sway | niri |
+| Screen | the `--size` you give | the `--size`, or as large as its window | as large as its window |
+| Windows | each fills the screen | side by side, in workspaces | side by side, in workspaces |
+| GPU | no | yes | yes |
 
+- `--in` takes the name of a compositor that runs, from `compositor list`. For example, `--in niri` opens a window on a niri
+  desktop.
 - wland has no GPU, so apps draw with the CPU. If an app stays blank, turn off its use of the GPU. Chromium and Electron
   apps have `--disable-gpu` for that.
 - Apps use your files, settings and logins in every compositor.
 - An app that is already open may open its new window where it already runs. `launch` then fails and says so. Give a
   browser its own `--user-data-dir`.
 - `compositor stop` ends a compositor and its apps, and so does `daemon stop`. bloodbend never stops your desktop.
-- Your own niri settings and key bindings don't apply in a niri that an agent starts.
+- Your own niri or sway settings and key bindings don't apply in one that an agent starts.
 
 ## Safety
 
 - After `bloodbend stop`, nothing can act or read a window until `bloodbend resume`. `window list`, `screen screenshot` and
   `status` still work.
 - While your screen is locked, agents can't act on your desktop. They can go on in the compositors they started.
+  On sway, bloodbend can't see that the screen is locked. The mouse and keyboard don't work then, but an agent can still
+  read windows and use `control click` and `control fill`.
 - On your desktop, an agent uses the same mouse, keyboard and focus as you. If you use them at the same time, your input
   mixes with the agent's.
 - Typing only goes to the window that the agent named, and only while that window has the focus. A click that lands on

@@ -108,6 +108,13 @@ pub fn Compositors.attached(all: Compositors, runtime: str) -> Vec<str> needs { 
     }
 }
 
+pub fn Compositors.sees_a_lock(all: Compositors, runtime: str) -> bool needs { std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Unix } fails { std.sys.IoError } {
+    all.found.with { mut known =>
+        update(mut known, runtime)?
+        known.any({ one => one.reach is .Niri { .. } })
+    }
+}
+
 pub fn Compositors.running(all: Compositors) -> Vec<str> {
     all.started.with { mut started =>
         let out: Vec<str> = []
@@ -131,21 +138,44 @@ priv fn check_new(all: Compositors, name: str) fails { desktop.Error } {
     if all.started.with({ mut started => started.any({ one => one.name == name }) }) { fail .Invalid("there already is a compositor $name") }
 }
 
-pub fn Compositors.start_wland(all: Compositors, name: str, size: Option<Size>, stops_with: Option<str>) needs { std.sys.Net } fails { desktop.Error } {
+pub fn Compositors.start_wland(all: Compositors, name: str, size: Option<Size>, inside: Option<str>, stops_with: Option<str>) needs { std.sys.Net } fails { desktop.Error } {
     check_new(all, name)?
-    let screen = size ?? fail .Invalid("a wland needs the size of its screen, such as 1600x1000")
-    if screen.w < 1 || screen.h < 1 || screen.w > MAX_SIDE || screen.h > MAX_SIDE { fail .Invalid("each side of a compositor's screen is 1 to $MAX_SIDE pixels") }
+    if inside.is_some() { fail .Invalid("a wland is never a window, so leave `in` out") }
+    let screen = checked(size ?? fail .Invalid("a wland needs the size of its screen, such as 1600x1000"))?
     let life = desktop.Life.new()
     let link = wland.Link.new(name, life, screen.w, screen.h)
     all.start(move life, .Some(.Wland(move link)), stops_with, Plan { name: name.clone(), how: .Wland })?
 }
 
-pub fn Compositors.start_niri(all: Compositors, name: str, size: Option<Size>, stops_with: Option<str>, runtime: str) needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Unix } fails { desktop.Error, std.sys.IoError } {
+pub fn Compositors.start_niri(all: Compositors, name: str, size: Option<Size>, inside: Option<str>, stops_with: Option<str>, paths: Paths) needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Unix } fails { desktop.Error, std.sys.IoError } {
     check_new(all, name)?
-    if size.is_some() { fail desktop.Error.Invalid("a niri is a window on the user's desktop and has that window's size, so leave the size out") }
+    if size.is_some() { fail desktop.Error.Invalid("a niri is a window in another compositor and has that window's size, so leave the size out") }
     if !is_installed(NIRI) { fail desktop.Error.Unavailable("niri isn't installed") }
-    let inside = desktop_in(runtime)? ?? fail desktop.Error.Unavailable("a niri opens as a window on the user's desktop, and no desktop is running here; start a wland instead")
-    all.start(desktop.Life.new(), .None, stops_with, Plan { name: name.clone(), how: .Niri { inside } })?
+    let host = inside ?? fail desktop.Error.Invalid("a niri is a window in another compositor, so it needs `in`: the name of that compositor in `bloodbend compositor list`")
+    all.start(desktop.Life.new(), .None, stops_with, Plan { name: name.clone(), how: .Niri { inside: all.display_of(host, paths)? } })?
+}
+
+pub fn Compositors.start_sway(all: Compositors, name: str, size: Option<Size>, inside: Option<str>, stops_with: Option<str>, paths: Paths) needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Unix } fails { desktop.Error, std.sys.IoError } {
+    check_new(all, name)?
+    if !is_installed(SWAY) { fail desktop.Error.Unavailable("sway isn't installed") }
+    let place: sway.Place = match (size, inside) {
+        (.Some(given), .None) => { let screen = checked(given)?; .NoScreen { w: screen.w, h: screen.h } }
+        (.None, .Some(host)) => .Inside { display: all.display_of(host, paths)? }
+        _ => fail desktop.Error.Invalid("a sway needs either the size of its screen, such as 1600x1000, or `in` to open as a window: the name of a compositor in `bloodbend compositor list`")
+    }
+    all.start(desktop.Life.new(), .None, stops_with, Plan { name: name.clone(), how: .Sway { place } })?
+}
+
+priv fn checked(screen: Size) -> Size fails { desktop.Error } {
+    if screen.w < 1 || screen.h < 1 || screen.w > MAX_SIDE || screen.h > MAX_SIDE { fail .Invalid("each side of a compositor's screen is 1 to $MAX_SIDE pixels") }
+    screen
+}
+
+priv fn Compositors.display_of(all: Compositors, name: str, paths: Paths) -> str needs { std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Unix } fails { desktop.Error, std.sys.IoError } {
+    if uncontrolled_display(name, paths.runtime)? is .Some(display) { return display.clone() }
+    let Connected { started: _, reach } = all.connected(name, paths.runtime)?
+    defer Reach.release(move reach)
+    reach.display(paths)
 }
 
 priv fn Compositors.start(all: Compositors, move life: desktop.Life, move reach: Option<Reach>, stops_with: Option<str>, plan: Plan) needs { std.sys.Net } fails { desktop.Error } {

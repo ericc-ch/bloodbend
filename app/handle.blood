@@ -36,24 +36,26 @@ priv fn answer_to(request: Request, desk: Desk, conn: std.os.Fd, caller: Caller)
         .Status {} => .Status(Status {
             pid: std.sys.Process.pid()
             version: build()
-            locked: !desk.compositors.attached(desk.paths.runtime)?.is_empty() && provide { session.Lock.Logind(desk.sockets.system_bus) } { desktop.Lock.locked()? }
+            locked: desk.compositors.sees_a_lock(desk.paths.runtime)? && provide { session.Lock.Logind(desk.sockets.system_bus) } { desktop.Lock.locked()? }
             stopped: std.sys.Fs.exists(desk.paths.stop_file())?
             cannot_read: unreadable(desk)?
         })
         .ListCompositors {} => .Compositors(Overview {
             compositors: every_compositor(desk, conn, caller)?
-            can_start: startable(desk.paths.runtime)?
+            can_start: startable(desk.paths.runtime, !desk.compositors.running().is_empty())?
             x11_apps: can_run_x11()
             cannot_control: uncontrolled(desk.paths.runtime)?
         })
         .ListWindows {} => .Windows(every_window(desk, conn, caller)?)
-        .StartCompositor { name, r#type, size, stop_with_program, program } => {
+        .StartCompositor { name, r#type, size, r#in, stop_with_program, program } => {
             check_not_stopped(desk)?
             let stops_with: Option<str> = if stop_with_program { program.clone() } else { .None }
-            let shown = match r#type {
-                .Wland => { desk.compositors.start_wland(name, size, stops_with)?; "" }
-                .Niri => { desk.compositors.start_niri(name, size, stops_with, desk.paths.runtime)?; ", a window on the user's desktop" }
+            match r#type {
+                .Wland => desk.compositors.start_wland(name, size, r#in, stops_with)?
+                .Niri => desk.compositors.start_niri(name, size, r#in, stops_with, desk.paths)?
+                .Sway => desk.compositors.start_sway(name, size, r#in, stops_with, desk.paths)?
             }
+            let shown = if r#in is .Some(host) { ", a window in $host" } else { "" }
             let what = "start compositor $name"
             std.Log.info("done", [.Str("action", what)])
             .Done(Done.of("started $name$shown"))
@@ -91,22 +93,26 @@ priv fn check_not_stopped(desk: Desk) needs { std.sys.Fs } fails { desktop.Error
 
 priv fn every_compositor(desk: Desk, conn: std.os.Fd, caller: Caller) -> Vec<Compositor> needs { fds.Fds, std.Log, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, image.Error, std.sys.IoError } {
     let out: Vec<Compositor> = []
-    for name in desk.running()? { if answer_on(name, .Answer(.ListCompositors {}), desk, conn, caller)? is .Compositors(some) { for c in some.compositors { out.push(c.clone()) } } }
+    for name in desk.running()? { if asked(name, .ListCompositors {}, desk, conn, caller)? is .Compositors(some) { for c in some.compositors { out.push(c.clone()) } } }
     for (name, why) in desk.compositors.gone() { out.push(Compositor { name: name.clone(), version: "", w: 0, h: 0, started_by_bloodbend: true, wayland_display: "", gone: .Some(why.clone()) }) }
     out
 }
 
 priv fn every_window(desk: Desk, conn: std.os.Fd, caller: Caller) -> Vec<desktop.Window> needs { fds.Fds, std.Log, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, image.Error, std.sys.IoError } {
     let out: Vec<desktop.Window> = []
-    for name in desk.running()? { if answer_on(name, .Answer(.ListWindows {}), desk, conn, caller)? is .Windows(some) { for w in some { out.push(w.clone()) } } }
+    for name in desk.running()? { if asked(name, .ListWindows {}, desk, conn, caller)? is .Windows(some) { for w in some { out.push(w.clone()) } } }
     out
+}
+
+priv fn asked(name: str, request: Request, desk: Desk, conn: std.os.Fd, caller: Caller) -> Response needs { fds.Fds, std.Log, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, image.Error, std.sys.IoError } {
+    answer_on(name, .Answer(request.clone()), desk, conn, caller) catch { desktop.Error.Unavailable(why) => fail desktop.Error.Unavailable("compositor $name: $why"), e => fail e }
 }
 
 priv fn answer_on(name: str, errand: Errand, desk: Desk, conn: std.os.Fd, caller: Caller) -> Response needs { fds.Fds, std.Log, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, image.Error, std.sys.IoError } {
     let Connected { started, reach } = desk.compositors.connected(name, desk.paths.runtime)?
     defer Reach.release(move reach)
     let place = Place { name: name.clone(), wayland_display: reach.display(desk.paths), ours: started }
-    if started { return provide { session.Lock.Never } { answer_through(reach, place, errand, desk, conn, caller)? } }
+    if started || reach is .Sway { .. } { return provide { session.Lock.Never } { answer_through(reach, place, errand, desk, conn, caller)? } }
     provide { session.Lock.Logind(desk.sockets.system_bus) } { answer_through(reach, place, errand, desk, conn, caller)? }
 }
 
@@ -118,6 +124,11 @@ priv fn answer_through(reach: Reach, place: Place, errand: Errand, desk: Desk, c
         } { answer_here(place, errand, desk, conn, caller)? }
         .Niri { at, devices } => provide {
             niri.Windows.Niri(at, if place.ours { .Started } else { .TheUsers }, "${desk.paths.root}/${at.name}.png")
+            wayland_desktop.Screen.Wlr(place.wayland_display), wayland_desktop.Input.Wlr(place.wayland_display, devices.share())
+            accessibility.Tree.Live(desk.sockets.session_bus, .None)
+        } { answer_here(place, errand, desk, conn, caller)? }
+        .Sway { at, devices } => provide {
+            sway.Windows.Sway(at, "${desk.paths.root}/${at.name}.launch")
             wayland_desktop.Screen.Wlr(place.wayland_display), wayland_desktop.Input.Wlr(place.wayland_display, devices.share())
             accessibility.Tree.Live(desk.sockets.session_bus, .None)
         } { answer_here(place, errand, desk, conn, caller)? }

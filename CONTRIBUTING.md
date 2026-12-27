@@ -27,14 +27,14 @@ There are no unit tests. Every test runs the real command against real programs:
 | `nix/e2e/*.sh` | GTK apps and Chromium on a private niri and in started compositors: reading, refs, mouse, keyboard, screenshots, programs, stopping. Also the programs in `examples/` and in `bloodbend --help`. Four scripts, each on its own desktop: `flake.nix` joins the files in the order it lists them |
 | `pkg/dbus-test` | the D-Bus library against a private bus and a peer written with another library, and the examples in its README |
 | `pkg/wayland-test` | the Wayland library against a headless sway, and the examples in its README |
-| `test/distros.sh BINARY` | the released file on Debian and Fedora in containers, with their own apps, niri and xwayland-satellite |
+| `test/distros.sh BINARY` | the released file on Debian and Fedora in containers, with their own apps, niri, sway and xwayland-satellite |
 | `nix/vm.nix` | a login session in a virtual machine: a real lock screen blocks the agent until the password is typed. Then runs the four e2e scripts there, one after another, because everything is drawn without a graphics card. Uses a build that stops at the first memory error. Needs KVM |
 
 ## Libraries
 
 Other Blood projects can use the packages under `pkg/` through a Git dependency with `path:`. Nothing is published
 elsewhere, and their APIs can change. The libraries are [`dbus`](pkg/dbus/README.md), [`fds`](pkg/fds/README.md),
-[`niri`](pkg/niri/README.md), [`wayland`](pkg/wayland/README.md) and [`atspi`](pkg/atspi/README.md).
+[`niri`](pkg/niri/README.md), [`sway`](pkg/sway/README.md), [`wayland`](pkg/wayland/README.md) and [`atspi`](pkg/atspi/README.md).
 
 ```text
 Dep { name: "fds", source: .Git { url: "https://github.com/ericc-ch/bloodbend.git", rev: "COMMIT", path: "pkg/fds" }, caps: [.Fs, .Net], allow_ffi: true }

@@ -2,7 +2,7 @@ namespace bloodbend
 
 @derive(Copy, Eq, Show, std.Json, cli.Value)
 @std.Json(rename_all: "snake_case")
-pub enum CompositorType { Wland, Niri }
+pub enum CompositorType { Wland, Sway, Niri }
 
 @derive(Copy, Eq, Show, std.Json)
 @std.Json(deny_unknown_fields)
@@ -13,7 +13,7 @@ pub struct Size { pub w: i32, pub h: i32 }
 pub enum Request {
     Status {}
     ListCompositors {}
-    StartCompositor { name: str, r#type: CompositorType, size: Option<Size>, stop_with_program: bool = false, program: Option<str> }
+    StartCompositor { name: str, r#type: CompositorType, size: Option<Size>, r#in: Option<str>, stop_with_program: bool = false, program: Option<str> }
     StopCompositor { name: str }
     ListWindows {}
     ReadWindow { window: desktop.WindowId, containing: Option<str>, only_controls: bool = false }

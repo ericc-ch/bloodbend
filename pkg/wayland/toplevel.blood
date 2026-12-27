@@ -1,0 +1,84 @@
+namespace wayland
+
+const TOPLEVEL_IDENTIFIER: u32 = 4
+const SESSION_SIZE: u32 = 0
+const SESSION_FORMAT: u32 = 1
+const SESSION_DONE: u32 = 4
+const SESSION_STOPPED: u32 = 5
+const COPY_TRANSFORM: u32 = 0
+const COPY_READY: u32 = 3
+const COPY_FAILED: u32 = 4
+const FORMATS: [u32; 4] = [1, 0, 0x34324258, 0x34324241]
+
+pub fn capture_toplevel(mut c: Connection, identifier: str, cursor: Cursor) -> image.Image needs { fds.Fds, std.sys.Fs, std.sys.Net } fails { Error } {
+    let shm = c.bind(c.find("wl_shm", 1)?, 1)?
+    let sources = c.bind(c.find("ext_foreign_toplevel_image_capture_source_manager_v1", 1)?, 1)?
+    let copier = c.bind(c.find("ext_image_copy_capture_manager_v1", 1)?, 1)?
+    let list = c.bind(c.find("ext_foreign_toplevel_list_v1", 1)?, 1)?
+    let handle: Option<u32> = .None
+    for event in c.sync()? {
+        if event.object == list || event.opcode != TOPLEVEL_IDENTIFIER { continue }
+        let r = std.bytes.Reader.new(event.body)
+        let text = read_string(mut r) catch { std.Malformed { .. } => continue }
+        if text == identifier { handle = .Some(event.object) }
+    }
+    let toplevel = handle ?? fail .NoSuchToplevel { identifier: identifier.clone() }
+
+    let source = c.new_id()
+    let session = c.new_id()
+    let begin = Requests.new()
+    begin.push(sources, 0, [source, toplevel])
+    begin.push(copier, 0, [session, source, if cursor == .Shown { 1 } else { 0 }])
+    c.send(begin.bytes)?
+    let layout = offered_layout(mut c, session)?
+    let canvas = Canvas.create(mut c, shm, layout)?
+    defer canvas.close()
+
+    let frame = c.new_id()
+    let copy = Requests.new()
+    copy.push(session, 0, [frame])
+    copy.push(frame, 1, [canvas.buffer])
+    copy.push(frame, 2, [0, 0, layout.w, layout.h])
+    copy.push(frame, 3, [])
+    c.send(copy.bytes)?
+    let transform: Transform = .Normal
+    while true {
+        let event = c.next()?
+        if event.object == session && event.opcode == SESSION_STOPPED { fail .CaptureFailed }
+        if event.object != frame { continue }
+        if event.opcode == COPY_TRANSFORM { transform = transform_of(first_word(event)?) ?? fail .Malformed { what: "frame transform" } }
+        if event.opcode == COPY_FAILED { fail .CaptureFailed }
+        if event.opcode == COPY_READY { break }
+    }
+    let done = Requests.new()
+    done.push(frame, 0, [])
+    canvas.destroy(mut done)
+    done.push(session, 1, [])
+    done.push(source, 0, [])
+    c.send(done.bytes)?
+    upright(canvas.image(false)?, transform)
+}
+
+priv fn offered_layout(mut c: Connection, session: u32) -> Layout needs { std.sys.Net } fails { Error } {
+    let size: Option<(u32, u32)> = .None
+    let formats: Vec<u32> = []
+    while true {
+        let event = c.next()?
+        if event.object != session { continue }
+        if event.opcode == SESSION_SIZE {
+            let r = std.bytes.Reader.new(event.body)
+            size = .Some(try { (read_u32_le(mut r)?, read_u32_le(mut r)?) } catch { std.Malformed { .. } => fail .Malformed { what: "capture size" } })
+        }
+        if event.opcode == SESSION_FORMAT { formats.push(first_word(event)?) }
+        if event.opcode == SESSION_STOPPED { fail .CaptureFailed }
+        if event.opcode == SESSION_DONE { break }
+    }
+    let (w, h) = size ?? fail .Malformed { what: "capture without a size" }
+    for format in FORMATS { if formats.contains(format) { return Layout { format, w, h, stride: w * 4 } } }
+    fail .NoSharedMemoryBuffer
+}
+
+priv fn first_word(event: Event) -> u32 fails { Error } {
+    let r = std.bytes.Reader.new(event.body)
+    read_u32_le(mut r) catch { std.Malformed { .. } => fail .Malformed { what: "capture event" } }
+}

@@ -172,7 +172,7 @@ priv fn run(cmd: Cmd) -> u8 needs { fds.Fds, std.sys.Clock, std.sys.Env, std.sys
             .Status => send(.Status {})?
             .Compositor(c) => match c {
                 .List => send(.ListCompositors {})?
-                .Start { name, r#type, size } => send(.StartCompositor { name: name.clone(), r#type, size, stop_with_program: false, program: .None })?
+                .Start { name, r#type, size, r#in } => send(.StartCompositor { name: name.clone(), r#type, size, r#in: r#in.clone(), stop_with_program: false, program: .None })?
                 .Stop { name } => send(.StopCompositor { name: name.clone() })?
             }
             .Window(c) => window(c)?

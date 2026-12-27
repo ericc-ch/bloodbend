@@ -1,0 +1,74 @@
+namespace sway
+
+@derive(Eq, Show)
+pub struct Instance { pub name: str, pub pid: u32, pub display: str, pub socket: str }
+
+priv struct Seen { window: desktop.Window, identifier: Option<str> }
+
+pub layer Windows.Sway(at: Instance, launch_file: str): desktop.Windows needs { fds.Fds, std.sys.Fs, std.sys.Net, std.sys.Unix, std.tasks.Tasks } {
+    fn version() -> str fails { desktop.Error } {
+        let v: Version = query(at, .Version, "")?
+        "sway ${v.human_readable}"
+    }
+    fn list() -> Vec<desktop.Window> fails { desktop.Error } { windows_in(at)?.map { w => w.window.clone() } }
+    fn focused_output() -> desktop.Output fails { desktop.Error } { screen(at)? }
+    fn bounds() -> desktop.Rect fails { desktop.Error } {
+        let outputs: Vec<Output> = query(at, .Outputs, "")?
+        let on = outputs.filter { o => o.active }
+        if on.is_empty() { fail .Refused("every output is off") }
+        let (x0, y0) = (std.i32.MAX, std.i32.MAX)
+        let (x1, y1) = (std.i32.MIN, std.i32.MIN)
+        for o in on {
+            x0 = std.num.min(x0, o.rect.x)
+            y0 = std.num.min(y0, o.rect.y)
+            x1 = std.num.max(x1, o.rect.x + o.rect.width)
+            y1 = std.num.max(y1, o.rect.y + o.rect.height)
+        }
+        desktop.Rect { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }
+    }
+    fn focus(id: desktop.WindowId) fails { desktop.Error } { command(at, "[con_id=${id.number()?}] focus")? }
+    fn focus_slides() -> bool { false }
+    fn picture(id: desktop.WindowId) -> image.Image fails { desktop.Error } {
+        let seen = windows_in(at)?.find({ w => w.window.id == id }) ?? fail .Refused("there is no window $id")
+        let identifier = seen.identifier ?? fail .Refused("this version of sway can't take a picture of one window; use `screen screenshot`")
+        wayland_desktop.window_picture(at.display, identifier)?
+    }
+    fn close(id: desktop.WindowId) fails { desktop.Error } { command(at, "[con_id=${id.number()?}] kill")? }
+    fn launch(words: Vec<str>) fails { desktop.Error } {
+        let script = "rm -- \"$$0\"\nexec ${std.text.join(words.map { word => quoted(word) }, " ")}\n"
+        std.sys.write_text(launch_file, script) catch { std.sys.IoError { kind, .. } => fail .Unavailable("$launch_file: $kind") }
+        command(at, "exec sh ${quoted(launch_file)}")?
+    }
+    fn is_from_launch(_id: desktop.WindowId) -> bool { false }
+}
+
+pub fn screen(at: Instance) -> desktop.Output needs { std.sys.Net, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error } {
+    let outputs: Vec<Output> = query(at, .Outputs, "")?
+    let o = outputs.find({ one => one.active && one.focused }) ?? fail .Refused("no output is focused")
+    desktop.Output { name: o.name.clone(), x: o.rect.x, y: o.rect.y, w: o.rect.width, h: o.rect.height, scale: o.scale ?? 1.0 }
+}
+
+priv fn windows_in(at: Instance) -> Vec<Seen> needs { std.sys.Net, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error } {
+    let out: Vec<Seen> = []
+    let root: Node = query(at, .Tree, "")?
+    collect(root, .None, at.name, mut out)
+    out
+}
+
+priv fn collect(node: Node, workspace: Option<str>, compositor: str, mut out: Vec<Seen>) {
+    let on = if node.r#type == "workspace" { node.name.clone() } else { workspace.clone() }
+    if node.pid is .Some(pid) {
+        let class = if node.window_properties is .Some(x11) { x11.class.clone() } else { Option<str>.None }
+        out.push(Seen {
+            window: desktop.Window {
+                id: desktop.WindowId.numbered(compositor, node.id), app_id: node.app_id.clone() ?? class ?? "", title: node.name.clone() ?? "", pid: .Some(pid)
+                workspace: on.clone(), focused: node.focused, floating: node.r#type == "floating_con", visible: node.visible ?? false
+            }
+            identifier: node.foreign_toplevel_identifier.clone()
+        })
+    }
+    for one in node.nodes { collect(one, on, compositor, mut out) }
+    for one in node.floating_nodes { collect(one, on, compositor, mut out) }
+}
+
+fn quoted(word: str) -> str { "'${word.replace("'", "'\\''")}'" }

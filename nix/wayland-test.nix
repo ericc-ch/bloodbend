@@ -76,6 +76,11 @@ bloodbend.overrideAttrs (previous: {
     done
     swaymsg -q output HEADLESS-1 transform normal
     until_true matches HEADLESS-2 -oHEADLESS-2
+    window=$(swaymsg -t get_tree | grep -o '"foreign_toplevel_identifier": *"[^"]*"' | cut -d'"' -f4)
+    same_window() { ./check window "$window" ours.ppm && grim -t ppm -T "$window" theirs.ppm && cmp -s ours.ppm theirs.ppm; }
+    until_true same_window
+    if ./check window nothing ours.ppm 2> error; then exit 1; fi
+    grep -qx 'no window with the identifier nothing' error
     if ./check shot NOWHERE ours.ppm 2> error; then exit 1; fi
     grep -qx 'no output named NOWHERE' error
     ./example_screenshot

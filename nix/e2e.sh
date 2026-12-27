@@ -1,6 +1,6 @@
 logs=$(mktemp -d)
 declare -A running
-for part in apps input compositors niri; do
+for part in apps input compositors niri sway; do
   "bloodbend-e2e-$part" > "$logs/$part" 2>&1 &
   running[$part]=$!
 done

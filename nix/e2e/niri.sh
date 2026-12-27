@@ -1,5 +1,6 @@
-no "a niri has its window's size" "leave the size out" b compositor start --name tiles --type niri --size 1200x800
-does compositor start --name tiles --type niri
+no "a niri has its window's size" "leave the size out" b compositor start --name tiles --type niri --size 1200x800 --in niri
+no "a niri says where it opens" "it needs \`in\`" b compositor start --name tiles --type niri
+does compositor start --name tiles --type niri --in niri
 has "a niri that bloodbend started" '"startedByBloodbend":true' compositor tiles
 window_of_tiles=$(b window list | grep '"appId":"niri"' | identified) || fail "a started niri is a window on the user's desktop" "$(b window list)"
 size=$(size_of tiles)
@@ -17,7 +18,7 @@ crash "$(niri_of tiles)"
 waits ended tiles
 no "a started niri that died says so" "compositor tiles is gone: niri ended" b window focus --window "$right"
 does compositor stop --name tiles
-does compositor start --name tiles --type niri
+does compositor start --name tiles --type niri --in niri
 window_of_tiles=$(b window list | grep '"appId":"niri"' | identified)
 left=$(opened_on tiles zenity --entry --title=Left --text=x)
 does window focus --window "$(opened zenity --entry --title=Mine --text=x)"
@@ -28,10 +29,10 @@ does window close --window "$window_of_tiles"
 waits ended tiles
 no "closing its window ends it" "compositor tiles is gone: niri ended" b window read --window "$left"
 does compositor stop --name tiles
-does compositor start --name tiles --type niri
+does compositor start --name tiles --type niri --in niri
 does compositor stop --name tiles
 if niri_of tiles; then fail "it ends when it's stopped" ""; fi
-has "a program with its own niri" "started tiles" b execute --code "return (await tools.compositor.start({ name: 'tiles', type: 'niri', stopWithProgram: true })).text"
+has "a program with its own niri" "started tiles, a window in niri" b execute --code "return (await tools.compositor.start({ name: 'tiles', type: 'niri', in: 'niri', stopWithProgram: true })).text"
 if niri_of tiles; then fail "it ends with the program" ""; fi
 
 printf 'hotkey-overlay { skip-at-startup; }\n' > "$work/other.kdl"
@@ -53,9 +54,9 @@ does_bare() { local out; out=$(bare bloodbend "$@" 2>&1) || fail "without a desk
 does_bare daemon start --background
 has "a computer without a desktop" '"compositors":[]' bare bloodbend compositor list
 no "no niri there" "there is no compositor niri" bare bloodbend launch --compositor niri -- zenity
+no "a niri without a desktop" "there is no compositor niri" bare bloodbend compositor start --name tiles --type niri --in niri
+has "and the list doesn't offer it" '"value":["wland","sway"]' bare bloodbend execute --code 'return (await tools.compositor.list()).canStart.map((c) => c.type)'
 does_bare compositor start --name work --type wland --size 800x600
-no "a niri without a desktop" "no desktop is running here; start a wland instead" bare bloodbend compositor start --name tiles --type niri
-has "and the list doesn't offer it" '"value":["wland"]' bare bloodbend execute --code 'return (await tools.compositor.list()).canStart.map((c) => c.type)'
 desktop_appears() {
   BLOODBEND_DESKTOP=$work/run WAYLAND_DISPLAY=$screen XDG_RUNTIME_DIR=$work/bare niri -c "$work/other.kdl" > "$work/other.log" 2>&1 & other_niri=$!
   for _ in $(seq 100); do bare bloodbend compositor list | grep -q '"name":"niri"' && break; sleep 0.05; done
@@ -66,7 +67,7 @@ crash "$other_niri"
 no "niri died" "there is no compositor niri" bare bloodbend launch --compositor niri -- zenity
 has "the rest goes on without it" '"id":"work:1","appId":"zenity"' bare sh -c "bloodbend launch --compositor work -- zenity --entry && bloodbend window list"
 desktop_appears
-does_bare compositor start --name tiles --type niri
+does_bare compositor start --name tiles --type niri --in niri
 kill -9 "$(bare bloodbend status | sed -n 's/.*"pid":\([0-9]*\).*/\1/p')"
 for _ in $(seq 100); do niri_of tiles > /dev/null || pgrep -f "^$work/bare/bloodbend/wlandr" > /dev/null || break; sleep 0.05; done
 if niri_of tiles || pgrep -f "^$work/bare/bloodbend/wlandr"; then fail "what it started ends when the daemon crashes" ""; fi

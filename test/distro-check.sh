@@ -17,10 +17,10 @@ has '"canStart":[{"type":"wland"' compositor list
 command -v xwayland-satellite > /dev/null || has '"x11Apps":false' compositor list
 
 for type in "$@"; do
-  size=()
   case $type in
-    wland) size=(--size 1000x700) ;;
+    wland | sway) place=(--size 1000x700) ;;
     niri)
+      place=(--in cage)
       install -d -m 1777 /tmp/.X11-unix
       WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=pixman cage -- sleep infinity > "$XDG_RUNTIME_DIR/cage.log" 2>&1 & cage=$!
       trap 'bloodbend daemon stop > /dev/null 2>&1 || true; kill $cage' EXIT
@@ -28,8 +28,8 @@ for type in "$@"; do
       ;;
   esac
   has "\"type\":\"$type\"" compositor list
-  does compositor start --name "$type-one" --type "$type" "${size[@]}"
-  [ "$type" != wland ] || has '"w":1000,"h":700,"startedByBloodbend":true' compositor list
+  does compositor start --name "$type-one" --type "$type" "${place[@]}"
+  [ "$type" = niri ] || has '"w":1000,"h":700,"startedByBloodbend":true' compositor list
   window=$(opened "$type-one" zenity --entry --title=Ask --text=Name)
   does window wait-for-text --window "$window" --text Cancel
   does keyboard type --window "$window" --text 'né 日本'

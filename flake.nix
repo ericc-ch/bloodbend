@@ -89,6 +89,7 @@
                 pkgs.gnome-calculator
                 pkgs.mesa-demos
                 pkgs.niri
+                pkgs.sway-unwrapped
                 pkgs.wev
                 pkgs.xwayland-satellite
                 pkgs.zenity
@@ -127,6 +128,7 @@
             "daemon"
           ];
           niri = [ "niri" ];
+          sway = [ "sway" ];
         };
       e2e = pkgs.writeShellApplication {
         name = "bloodbend-e2e";

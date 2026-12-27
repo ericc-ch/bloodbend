@@ -1,0 +1,74 @@
+namespace sway
+
+const TIMEOUT_MS: i64 = 2000
+const MAGIC: str = "i3-ipc"
+const HEADER_BYTES: u64 = 14
+
+@derive(Copy, Eq, Show)
+enum Question { Command, Workspaces, Outputs, Tree, Version }
+
+fn Question.code(q: Question) -> u32 { match q { .Command => 0, .Workspaces => 1, .Outputs => 3, .Tree => 4, .Version => 7 } }
+
+@derive(Copy, std.Json)
+struct Rect { x: i32, y: i32, width: i32, height: i32 }
+
+@derive(std.Json)
+struct X11Properties { class: Option<str> }
+
+@derive(std.Json)
+struct Node {
+    id: u64, r#type: str, name: Option<str>, focused: bool, rect: Rect
+    pid: Option<i32>, app_id: Option<str>, visible: Option<bool>
+    foreign_toplevel_identifier: Option<str>, window_properties: Option<X11Properties>
+    nodes: Vec<Node>, floating_nodes: Vec<Node>
+}
+
+@derive(std.Json)
+struct Output { name: str, active: bool, focused: bool, rect: Rect, scale: Option<f64> }
+
+@derive(std.Json)
+struct Version { human_readable: str }
+
+@derive(std.Json)
+priv struct Outcome { success: bool, error: Option<str> }
+
+fn query<T: std.Json>(at: Instance, question: Question, payload: str) -> T needs { std.sys.Net, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error } {
+    std.json.decode<T>(ask(at.socket, question, payload)?) catch {
+        std.json.Bad { .. } => fail .Protocol("sway's answer about $question can't be read")
+        e => fail e
+    }
+}
+
+fn command(at: Instance, text: str) needs { std.sys.Net, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error } {
+    let outcomes: Vec<Outcome> = query(at, .Command, text)?
+    if outcomes.find({ one => !one.success }) is .Some(failed) { fail .Refused("sway: ${failed.error ?? "it refused"}") }
+}
+
+priv fn ask(path: str, question: Question, payload: str) -> str needs { std.sys.Net, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error } {
+    try {
+        let conn = std.sys.Unix.connect(path)?
+        defer std.sys.Net.close_quiet(move conn)
+        with_timeout(std.time.millis(TIMEOUT_MS)) { exchange(conn, question, payload)? }
+    } catch {
+        std.sys.IoError { kind, .. } => fail .Unavailable("sway socket: $kind")
+        std.tasks.Timeout => fail .Unavailable("sway didn't answer in time")
+        std.Malformed { .. } => fail .Protocol("sway's reply was cut short or isn't UTF-8")
+    }
+}
+
+priv fn exchange(conn: std.os.Fd, question: Question, payload: str) -> str needs { std.sys.Net } fails { std.sys.IoError, std.Malformed } {
+    let request = std.bytes.of_str(MAGIC)
+    request.push_u32_le(payload.len().to_u32())
+    request.push_u32_le(question.code())
+    request.push_str(payload)
+    std.sys.Net.send(conn, request)?
+    let reply = std.bytes.Bytes.new()
+    receive(conn, mut reply, HEADER_BYTES)?
+    let size = std.bytes.load_u32_le(reply, MAGIC.len()).to_u64()
+    receive(conn, mut reply, HEADER_BYTES + size)?
+    std.text.from_utf8_slice(reply.view_of()[HEADER_BYTES..HEADER_BYTES + size])?
+}
+
+priv fn receive(conn: std.os.Fd, mut into: std.bytes.Bytes, size: u64) needs { std.sys.Net } fails { std.sys.IoError, std.Malformed } {
+    while into.len() < size { if std.sys.Net.recv(conn, mut into)? == 0 { fail std.Malformed { at: into.len() } } }
+}

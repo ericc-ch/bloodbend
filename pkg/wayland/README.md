@@ -35,6 +35,9 @@ pub fn main() -> u8 {
 }
 ```
 
+`capture_toplevel` takes the picture of one window, also of a hidden one, by its identifier in `ext_foreign_toplevel_list_v1`. It
+needs `ext_image_copy_capture_manager_v1` and `ext_foreign_toplevel_image_capture_source_manager_v1`, as in sway 1.12.
+
 ## Input
 
 The example clicks the middle of the screen, then presses the A key.

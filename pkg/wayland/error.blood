@@ -11,6 +11,7 @@ pub enum Error {
     Malformed { what: str }
     Missing { interface: str, version: u32 }
     NoSuchOutput { name: str }
+    NoSuchToplevel { identifier: str }
     CaptureFailed
     NoSharedMemoryBuffer
     UnsupportedPixelFormat { format: u32 }
@@ -27,7 +28,8 @@ pub fn Error.message(e: Error) -> str {
         .Malformed { what } => "malformed $what"
         .Missing { interface, version } => "the compositor has no $interface version $version"
         .NoSuchOutput { name } => "no output named $name"
-        .CaptureFailed => "the compositor could not capture the output"
+        .NoSuchToplevel { identifier } => "no window with the identifier $identifier"
+        .CaptureFailed => "the compositor could not take the picture"
         .NoSharedMemoryBuffer => "the compositor offered no shared-memory buffer"
         .UnsupportedPixelFormat { format } => "unsupported pixel format $format"
     }

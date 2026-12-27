@@ -1,15 +1,16 @@
 namespace bloodbend
 
 const NIRI: str = "niri"
+const SWAY: str = "sway"
 
-const CONTROLLED: [(str, CompositorType); 1] = [(NIRI, .Niri)]
+const CONTROLLED: [(str, CompositorType); 2] = [(NIRI, .Niri), (SWAY, .Sway)]
 
 const DISPLAY: str = "wayland-"
 const SATELLITE: str = "xwayland-satellite"
 
-const PROGRAMS: [(str, str); 10] = [
+const PROGRAMS: [(str, str); 9] = [
     ("cage", "cage"), ("cosmic-comp", "cosmic"), ("gnome-shell", "gnome"), ("Hyprland", "hyprland"), ("kwin_wayland", "plasma")
-    ("labwc", "labwc"), ("river", "river"), ("sway", "sway"), ("wayfire", "wayfire"), ("weston", "weston")
+    ("labwc", "labwc"), ("river", "river"), ("wayfire", "wayfire"), ("weston", "weston")
 ]
 
 @derive(Eq, Show)
@@ -70,29 +71,33 @@ pub fn update(mut known: Vec<Attached>, runtime: str) needs { std.sys.Fs, std.sy
         let kind = kind_of(f.program) ?? continue
         if known.any({ one => one.pid == f.pid }) { continue }
         let name = if known.any({ one => one.name == f.program }) { "${f.program}-${f.display}" } else { f.program.clone() }
-        let .Some(reach) = f.reach(kind, name, runtime) else { continue }
+        let .Some(reach) = f.reach(kind, name, runtime)? else { continue }
         known.push_linear(Attached { name: name.clone(), pid: f.pid, reach })
     }
 }
 
-priv fn Found.reach(f: Found, kind: CompositorType, name: str, runtime: str) -> Option<Reach> {
+priv fn Found.reach(f: Found, kind: CompositorType, name: str, runtime: str) -> Option<Reach> needs { std.sys.Fs } fails { std.sys.IoError } {
     let display = "$runtime/${f.display}"
     match kind {
         .Wland => .None
         .Niri => .Some(.Niri { at: niri.Instance { name: name.clone(), pid: f.pid, display: display.clone(), socket: "$runtime/niri.${f.display}.${f.pid}.sock" }, devices: wayland_desktop.Devices.new(display) })
+        .Sway => {
+            let socket = sway.socket_of(f.pid, runtime)? ?? return .None
+            .Some(.Sway { at: sway.Instance { name: name.clone(), pid: f.pid, display: display.clone(), socket: socket.clone() }, devices: wayland_desktop.Devices.new(display) })
+        }
     }
 }
 
-pub fn desktop_in(runtime: str) -> Option<str> needs { std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Unix } fails { std.sys.IoError } {
-    let others = others_in(runtime)?
-    if others.is_empty() { return .None }
-    let on = others.find({ f => f.program == NIRI }) ?? others[0].clone()
-    .Some("$runtime/${on.display}")
+pub fn uncontrolled_display(name: str, runtime: str) -> Option<str> needs { std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Unix } fails { desktop.Error, std.sys.IoError } {
+    let called = others_in(runtime)?.filter { f => kind_of(f.program).is_none() && known_as(f.program) == name }
+    if called.len() > 1 { fail desktop.Error.Refused("more than one $name runs here, so it isn't clear which one you mean") }
+    if called.is_empty() { .None } else { .Some("$runtime/${called[0].display}") }
 }
 
-pub fn startable(runtime: str) -> Vec<Startable> needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Unix } fails { std.sys.IoError } {
+pub fn startable(runtime: str, started_some: bool) -> Vec<Startable> needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Unix } fails { std.sys.IoError } {
     let out: Vec<Startable> = [Startable { r#type: .Wland, version: wland.version() }]
-    if !is_installed(NIRI) || desktop_in(runtime)?.is_none() { return out }
+    if is_installed(SWAY) && sway.version() is .Some(version) { out.push(Startable { r#type: .Sway, version: version.clone() }) }
+    if !is_installed(NIRI) || !started_some && others_in(runtime)?.is_empty() { return out }
     if niri.version() is .Some(version) { out.push(Startable { r#type: .Niri, version: version.clone() }) }
     out
 }
@@ -117,4 +122,4 @@ priv fn known_as(running: str) -> str {
 
 pub fn can_run_x11() -> bool needs { std.sys.Env, std.sys.Fs } { is_installed(SATELLITE) }
 
-priv fn is_installed(program: str) -> bool needs { std.sys.Env, std.sys.Fs } { std.sys.which(program, .BinaryOnly).is_some() }
+pub fn is_installed(program: str) -> bool needs { std.sys.Env, std.sys.Fs } { std.sys.which(program, .BinaryOnly).is_some() }

@@ -31,10 +31,11 @@ pub enum Cmd {
         text?: string, textCutFrom?: number, states?: string[] }   // a field that would be empty is left out
       type Done = { text: string }
       type Compositor = { name: string, version: string, w: number, h: number, startedByBloodbend: boolean, waylandDisplay: string, gone: string | null }
-      type Startable = { type: "wland" | "niri", version: string }
+      type Startable = { type: "wland" | "sway" | "niri", version: string }
 
       tools.compositor.list(): Promise<{ compositors: Compositor[], canStart: Startable[], x11Apps: boolean, cannotControl: string[] }>
-      tools.compositor.start({ name: string, type: "wland", size: { w: number, h: number }, stopWithProgram?: boolean } | { name: string, type: "niri", stopWithProgram?: boolean }): Promise<Done>
+      tools.compositor.start({ name: string, type: "wland" | "sway" | "niri", size?: { w: number, h: number }, in?: string, stopWithProgram?: boolean }): Promise<Done>
+        // wland needs size, niri needs in, and sway needs exactly one of them
         // stopWithProgram: true stops the compositor and its apps when this program ends, fails, runs out of time or
         // is killed. By default, they keep running after the program
       tools.compositor.stop({ name: string }): Promise<Done>
@@ -118,12 +119,13 @@ pub enum Cmd {
 
     Prints { "pid", "daemonVersion", "commandVersion", "locked", "stopped", "cannotRead" }.
     daemonVersion, commandVersion: if they differ, bloodbend was updated and the user has to restart the daemon.
-    locked: whether the user's screen is locked.
+    locked: whether the user's screen is locked. On sway bloodbend can't see that, so it is always false.
     stopped: whether the user pressed stop.
     cannotRead: the compositors where no window can be read, each { "compositor", "why" }. Empty when all is well.
 
     While the screen is locked, nothing can act or read a window on the user's desktop. Compositors that bloodbend
-    started still work.
+    started still work. On a sway, a locked screen has no focus, so the mouse and the keyboard are refused. The
+    commands that need no focus still work.
     After a stop, nothing can act or read a window in any compositor.
     `window list`, `screen screenshot` and `status` always work.
 
@@ -182,7 +184,8 @@ pub enum CompositorCmd {
     x11Apps: whether X11 apps run in a compositor that you start. They need xwayland-satellite to be installed.
     cannotControl: compositors that run or are installed here, but that bloodbend doesn't support.
 
-    A niri that was already running is named niri. A second one is named after its display, such as niri-wayland-2.
+    A niri or sway that was already running is named niri or sway. A second one is named after its display, such as
+    niri-wayland-2.
     To run another Wayland program in a compositor, set WAYLAND_DISPLAY to its waylandDisplay:
       WAYLAND_DISPLAY=/run/user/1000/bloodbend/work.wayland wl-paste
     """)
@@ -192,17 +195,24 @@ pub enum CompositorCmd {
 
     The new compositor has its own screen, mouse, keyboard, focus and clipboard.
 
-    --type wland: invisible to the user. Look at it with `screen screenshot`. Built in, so it always works, also on a
-      computer without a desktop. Needs a --size. Each app fills the whole screen, and `window focus` picks the app
-      in front.
+    Every type is either invisible or a window. An invisible one has a screen of the --size you give. The user can't
+    see it, but you can, with `screen screenshot`. A window opens --in another compositor that already runs: use the
+    name from `compositor list`. It takes the focus there when it opens, its size is the size of the screen, and
+    closing it ends the compositor. While it's out of sight, it may draw slowly or not at all.
+
+    --type wland: always invisible. Built in, so it works everywhere. Each app fills the whole screen, and
+      `window focus` picks the app in front.
       wland has no GPU. Apps draw with the CPU, so 3D games are slow. If an app stays blank, turn off its use of the
       GPU. For example, Chromium and Electron apps have the option --disable-gpu for that.
-    --type niri: visible to the user, as a window on the user's desktop. That window takes the focus when it opens.
-      Only works if niri is installed and a desktop is running. The screen is as large as the window, so there is
-      no --size. Apps are side by side, in workspaces. The user's niri settings and key bindings don't apply.
-      While the window is out of sight, it draws only about once a second. Closing the window ends the compositor.
+    --type sway: invisible with --size, or a window with --in. Needs sway to be installed. Apps are side by side, in
+      workspaces, and can use the GPU.
+    --type niri: always a window, so it needs --in. Needs niri to be installed. Apps are side by side, in workspaces,
+      and can use the GPU.
 
-    Prefer wland. Use niri when the user wants to watch, or when you need to see several windows at once.
+    The user's own sway or niri settings and key bindings don't apply in one that you start.
+
+    Prefer wland. Use sway if an app needs the GPU, or if you need to see several windows at once. Use a window when
+    the user wants to watch.
 
     Apps in the new compositor use the user's files, settings and logins. They keep working while the user's
     screen is locked. Stop the compositor when you're done. A program in `execute` can start it with
@@ -214,12 +224,14 @@ pub enum CompositorCmd {
       bloodbend launch --compositor work -- chromium --disable-gpu --user-data-dir=/tmp/profile
       bloodbend window read --window work:1
 
-      bloodbend compositor start --name tiles --type niri
+      bloodbend compositor start --name fast --type sway --size 1600x1000
+      bloodbend compositor start --name shown --type sway --in niri
     """)
     Start {
         @cli.Command(help: "A name for the new compositor. Its window ids start with it. Lowercase letters, digits and -", value_name: "NAME") name: str
         @cli.Command(help: "Which compositor to start. `bloodbend compositor list` shows which types work here") r#type: CompositorType
-        @cli.Command(help: "The width and height of the screen in pixels. Required for wland, not allowed for niri", value_name: "WxH") size: Option<Size>
+        @cli.Command(help: "The width and height of the screen in pixels. Required for wland, not allowed for niri. A sway needs either this or --in", value_name: "WxH") size: Option<Size>
+        @cli.Command(help: "Open as a window in this compositor: a name from `bloodbend compositor list`, also one under cannotControl. Required for niri, not allowed for wland", value_name: "NAME") r#in: Option<str>
     }
     @cli.Command(help: """
     Stop a compositor that bloodbend started
@@ -681,7 +693,7 @@ EXAMPLES to copy, with one idea each: reading and clicking controls, waiting, st
 COMPOSITORS: a compositor runs windows, and has its own screen, mouse, keyboard and focus. For example, the
   user's desktop (if there is any) is a compositor. `compositor list` shows it with "startedByBloodbend": false.
   You can also start new compositors, to work without disturbing the user or on a computer without a desktop.
-  wland is built in. It has no GPU: see `compositor start --help`. Other supported compositors: niri.
+  wland is built in. It has no GPU: see `compositor start --help`. Other supported compositors: sway, niri.
   Every command works the same in every compositor. Window ids start with the compositor's name: work:1.
 
 OUTPUT is always JSON, except for --help and --version. A command that fails prints {"error": "..."} and has an

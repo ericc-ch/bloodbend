@@ -46,6 +46,8 @@ pub layer Input.Wlr(path: str, move devices: Devices): desktop.Input needs { fds
     fn release_button(button: desktop.Button) fails { desktop.Error } { at_once(devices, [.Mouse(.Button(button, .Released))])? }
 }
 
+pub fn Devices.open(d: Devices) needs { fds.Fds, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error } { at_once(d, [])? }
+
 priv fn stalled() -> desktop.Error { desktop.Error.Unavailable("the compositor didn't take the input in time") }
 
 priv fn at_once(devices: Devices, acts: Vec<Act>) needs { fds.Fds, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error } {

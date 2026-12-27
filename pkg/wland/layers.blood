@@ -64,7 +64,7 @@ pub layer Windows.Wland(link: view Link, setup: Setup): desktop.Windows needs { 
         link.check()?
         std.sync.Shared.with_mutex(link.scene) { mut s => s.note_launch() }
         let display = setup.display(link.name)
-        let words: Vec<str> = ["-c", DETACHER.clone(), "sh", "env", "-u", "NIRI_SOCKET", "-u", "XDG_ACTIVATION_TOKEN", "-u", "DESKTOP_STARTUP_ID", "-u", "DISPLAY", "-u", "XDG_CURRENT_DESKTOP", "-u", "XDG_SESSION_DESKTOP", "-u", "DESKTOP_SESSION", "XDG_SESSION_TYPE=wayland", "WAYLAND_DISPLAY=$display"]
+        let words: Vec<str> = ["-c", DETACHER.clone(), "sh", "env", "-u", "NIRI_SOCKET", "-u", "SWAYSOCK", "-u", "I3SOCK", "-u", "XDG_ACTIVATION_TOKEN", "-u", "DESKTOP_STARTUP_ID", "-u", "DISPLAY", "-u", "XDG_CURRENT_DESKTOP", "-u", "XDG_SESSION_DESKTOP", "-u", "DESKTOP_SESSION", "XDG_SESSION_TYPE=wayland", "WAYLAND_DISPLAY=$display"]
         if x11_display(display) is .Some(number) { words.push("DISPLAY=$number") }
         for word in command { words.push(word.clone()) }
         let starter = std.sys.command("sh")
