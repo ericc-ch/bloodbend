@@ -17,22 +17,24 @@ functions, so you act, wait and check in one call, and get back only what you re
   return await tools.window.read({ window: "work:1", containing: "Saved" });
   JS
 
-COMPOSITORS: a compositor is a desktop with its own windows, screen, mouse, keyboard and focus. The user's
-  desktop is one, listed as attached. You can start your own, to work without disturbing the user. The same
-  commands work in all of them, and a window's id starts with the name of the one it is in: work:1.
-  wland is built in. Currently supported besides it: niri.
+COMPOSITORS: a compositor runs windows, and has its own screen, mouse, keyboard and focus. For example, the
+  user's desktop (if there is any) is a compositor. `compositor list` shows it as attached. You can also start
+  new compositors, to work without disturbing the user or on a computer without a desktop.
+  wland is built in. Other supported compositors: niri.
+  Every command works the same in every compositor. Window ids start with the compositor's name: work:1.
 
 HOW TO WORK
-  1. Pick a compositor: `compositor list` shows what runs and what you can start, `compositor start` starts one.
-  2. Look: `window list`, then `window read`. It gives each control a ref, such as e1-7.
+  1. Pick a compositor: `compositor list` shows what runs and what you can start. `compositor start` starts a
+     new compositor.
+  2. Look: `window list`, then `window read`. `window read` gives each control a ref, such as e1-7.
   3. Act: do the steps you're sure of, then wait for a text that proves they worked.
   4. Look again before you decide the next steps. Never guess a ref or a position.
 
-BACKGROUND: window (except focus and close), control click and control fill leave the focus alone. Prefer them
-  on the user's desktop. `launch` opens a window that takes the focus.
-FOREGROUND: mouse, keyboard and control focus need the window in front: run `window focus` first. On the
-  user's desktop they are the user's own, and your input mixes with the user's.
-POSITIONS are pixels from the top left of the compositor's screen, or of its focused monitor if it has several.
+BACKGROUND: window (except focus and close), control click and control fill don't change the focus. Prefer these
+  commands on the user's desktop. `launch` does change it: the new window gets the focus.
+FOREGROUND: mouse, keyboard and control focus only work on the focused window. Run `window focus` first. On the
+  user's desktop, these commands use the user's own mouse and keyboard, so your input mixes with the user's.
+POSITIONS are pixels from the top left of the compositor's screen. With several monitors, that's the focused one.
 
 RULES
   Ask the user before anything that sends, pays, deletes or accepts terms.
