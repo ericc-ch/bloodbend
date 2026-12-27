@@ -24,12 +24,12 @@ priv fn host_one(all: Compositors, plan: Plan, paths: Paths) needs { std.sys.Clo
 priv fn run_one(all: Compositors, plan: Plan, life: desktop.Life, paths: Paths) -> str needs { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Unix, std.tasks.Tasks } {
     match plan.how {
         .Wland => {
-            let .Some(link) = all.link(plan.name) else { return "it was stopped" }
-            defer wland.Link.release(move link)
-            link.run(paths.wland())
+            let .Some(reach) = all.reach(plan.name) else { return "it was stopped" }
+            defer Reach.release(move reach)
+            if reach is .Wland(link) { link.run(paths.wland()) } else { "it was stopped" }
         }
         .Niri { inside } => niri.run(plan.name, niri.Setup { folder: paths.root.clone(), runtime: paths.runtime.clone(), inside: inside.clone() }) { found =>
-            all.note_niri(found)
+            all.note(plan.name, .Niri { at: found.clone(), devices: wayland_desktop.Devices.new(found.display) })
             life.begin()
         }
     }

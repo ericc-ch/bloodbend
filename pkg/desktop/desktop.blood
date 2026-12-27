@@ -10,17 +10,20 @@ pub struct Output { pub name: str, pub x: i32, pub y: i32, pub w: i32, pub h: i3
 const WINDOW_ID: str = "a window id, such as niri:12"
 
 @derive(Eq)
-pub struct WindowId { pub compositor: str, pub number: u64 }
+pub struct WindowId { pub compositor: str, pub within: str }
 
 pub fn WindowId.parse(text: str) -> Option<WindowId> {
     let parts = std.text.split_once(text, ":") ?? return .None
-    if parts.before.is_empty() { return .None }
-    let number = std.num.parse_u64(parts.after) catch { std.Overflow { .. } | std.Malformed { .. } => return .None }
-    .Some(WindowId { compositor: parts.before.clone(), number })
+    if parts.before.is_empty() || parts.after.is_empty() { return .None }
+    .Some(WindowId { compositor: parts.before.clone(), within: parts.after.clone() })
 }
 
+pub fn WindowId.numbered(compositor: str, number: u64) -> WindowId { WindowId { compositor: compositor.clone(), within: "$number" } }
+
+pub fn WindowId.number(id: WindowId) -> u64 fails { Error } { std.num.parse_u64(id.within) ?? fail .Refused("there is no window $id") }
+
 impl std.Show for WindowId {
-    fn show(id: Self, mut s: str) { s.push("${id.compositor}:${id.number}") }
+    fn show(id: Self, mut s: str) { s.push("${id.compositor}:${id.within}") }
 }
 
 impl std.Json for WindowId {
@@ -50,7 +53,7 @@ pub struct Window {
     pub app_id: str
     pub title: str
     pub pid: Option<i32>
-    pub workspace: Option<u64>
+    pub workspace: Option<str>
     pub focused: bool
     pub floating: bool
     pub visible: bool

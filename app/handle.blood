@@ -103,28 +103,25 @@ priv fn every_window(desk: Desk, conn: std.os.Fd, caller: Caller) -> Vec<desktop
 }
 
 priv fn answer_on(name: str, errand: Errand, desk: Desk, conn: std.os.Fd, caller: Caller) -> Response needs { fds.Fds, std.Log, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, image.Error, std.sys.IoError } {
-    let sockets = desk.sockets
-    let picture = "${desk.paths.root}/$name.png"
-    if desk.compositors.attached(desk.paths.runtime)?.find({ n => n.name == name }) is .Some(found) {
-        return provide {
-            niri.Windows.Niri(found, .TheUsers, picture), wayland_desktop.Screen.Wlr(found.display), wayland_desktop.Input.Wlr(found.display)
-            session.Lock.Logind(sockets.system_bus), accessibility.Tree.Live(sockets.session_bus, .None)
-        } { answer_here(Place { name: name.clone(), wayland_display: found.display.clone(), ours: false }, errand, desk, conn, caller)? }
+    let Connected { started, reach } = desk.compositors.connected(name, desk.paths.runtime)?
+    defer Reach.release(move reach)
+    let place = Place { name: name.clone(), wayland_display: reach.display(desk.paths), ours: started }
+    if started { return provide { session.Lock.Never } { answer_through(reach, place, errand, desk, conn, caller)? } }
+    provide { session.Lock.Logind(desk.sockets.system_bus) } { answer_through(reach, place, errand, desk, conn, caller)? }
+}
+
+priv fn answer_through(reach: Reach, place: Place, errand: Errand, desk: Desk, conn: std.os.Fd, caller: Caller) -> Response needs { desktop.Lock, fds.Fds, std.Log, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, image.Error, std.sys.IoError } {
+    match reach {
+        .Wland(link) => provide {
+            wland.Windows.Wland(link, desk.paths.wland()), wland.Screen.Wland(link), wland.Input.Wland(link)
+            accessibility.Tree.Live(desk.sockets.session_bus, .Some(place.wayland_display.clone()))
+        } { answer_here(place, errand, desk, conn, caller)? }
+        .Niri { at, devices } => provide {
+            niri.Windows.Niri(at, if place.ours { .Started } else { .TheUsers }, "${desk.paths.root}/${at.name}.png")
+            wayland_desktop.Screen.Wlr(place.wayland_display), wayland_desktop.Input.Wlr(place.wayland_display, devices.share())
+            accessibility.Tree.Live(desk.sockets.session_bus, .None)
+        } { answer_here(place, errand, desk, conn, caller)? }
     }
-    desk.compositors.check_running(name)?
-    if desk.compositors.niri_in(name) is .Some(found) {
-        return provide {
-            niri.Windows.Niri(found, .Started, picture), wayland_desktop.Screen.Wlr(found.display), wayland_desktop.Input.Wlr(found.display)
-            session.Lock.Never, accessibility.Tree.Live(sockets.session_bus, .None)
-        } { answer_here(Place { name: name.clone(), wayland_display: found.display.clone(), ours: true }, errand, desk, conn, caller)? }
-    }
-    let .Some(link) = desk.compositors.link(name) else { fail desktop.Error.Unavailable("compositor $name was stopped") }
-    defer wland.Link.release(move link)
-    let setup = desk.paths.wland()
-    provide {
-        wland.Windows.Wland(link, setup), wland.Screen.Wland(link), wland.Input.Wland(link)
-        session.Lock.Never, accessibility.Tree.Live(sockets.session_bus, .Some(setup.display(name)))
-    } { answer_here(Place { name: name.clone(), wayland_display: setup.display(name), ours: true }, errand, desk, conn, caller)? }
 }
 
 priv fn answer_here(place: Place, errand: Errand, desk: Desk, conn: std.os.Fd, caller: Caller) -> Response needs { desktop.Input, desktop.Lock, desktop.Screen, desktop.Tree, desktop.Windows, std.Log, std.sys.Clock, std.sys.Fs, std.sys.Poll, std.tasks.Tasks } fails { desktop.Error, image.Error, std.sys.IoError } {

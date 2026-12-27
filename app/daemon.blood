@@ -25,12 +25,12 @@ pub struct Desk {
 }
 
 pub fn Desk.running(desk: Desk) -> Vec<str> needs { std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Unix } fails { std.sys.IoError } {
-    let out = desk.compositors.attached(desk.paths.runtime)?.map { n => n.name.clone() }
+    let out = desk.compositors.attached(desk.paths.runtime)?
     for name in desk.compositors.running() { out.push(name.clone()) }
     out
 }
 
-priv fn Desk.close(move desk: Desk) {
+priv fn Desk.close(move desk: Desk) needs { std.sys.Net } {
     let Desk { paths: _, sockets: _, state, lines, compositors, holds } = desk
     let _ = std.sync.Mutex.into_inner<State>(move state)
     Lines.close(move lines)
@@ -141,7 +141,7 @@ priv fn wait_until_hung_up(conn: std.os.Fd) needs { std.sys.Net } fails { std.sy
     while std.sys.Net.recv(conn, mut rest)? > 0 {}
 }
 
-priv fn Desk.end_program(desk: Desk, program: str) needs { std.Log, std.tasks.Tasks } fails { desktop.Error } {
+priv fn Desk.end_program(desk: Desk, program: str) needs { std.Log, std.sys.Net, std.tasks.Tasks } fails { desktop.Error } {
     let own = desk.compositors.end_program(program)
     desk.holds.end_program(program)?
     for name in own {

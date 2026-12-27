@@ -83,8 +83,8 @@ pub layer Windows.Niri(at: Instance, origin: Origin, picture_file: str): desktop
         let all: WorkspacesReply = query(at.socket, "\"Workspaces\"")?
         let on_screen = all.workspaces.filter({ w => w.is_active }).map({ w => w.id })
         r.windows.map { w => desktop.Window {
-            id: desktop.WindowId { compositor: at.name.clone(), number: w.id }, title: w.title.clone() ?? "", app_id: w.app_id.clone() ?? "", pid: w.pid
-            workspace: w.workspace_id, focused: w.is_focused, floating: w.is_floating
+            id: desktop.WindowId.numbered(at.name, w.id), title: w.title.clone() ?? "", app_id: w.app_id.clone() ?? "", pid: w.pid
+            workspace: w.workspace_id.map({ move id => "$id" }), focused: w.is_focused, floating: w.is_floating
             visible: if w.workspace_id is .Some(id) { on_screen.contains(id) } else { false }
         } }
     }
@@ -103,13 +103,14 @@ pub layer Windows.Niri(at: Instance, origin: Origin, picture_file: str): desktop
         if x0 > x1 { fail .Refused("every output is off") }
         desktop.Rect { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }
     }
-    fn focus(id: desktop.WindowId) fails { desktop.Error } { act(at, .FocusWindow { id: id.number })? }
+    fn focus(id: desktop.WindowId) fails { desktop.Error } { act(at, .FocusWindow { id: id.number()? })? }
     fn focus_slides() -> bool { origin == .TheUsers }
     fn picture(id: desktop.WindowId) -> image.Image fails { desktop.Error } {
+        let number = id.number()?
         let r: WindowsReply = query(at.socket, "\"Windows\"")?
-        if r.windows.any({ w => w.id == id.number && !w.is_focused }) { std.sys.Clock.sleep(std.time.millis(UNFOCUSED_REDRAW_MS)) }
+        if r.windows.any({ w => w.id == number && !w.is_focused }) { std.sys.Clock.sleep(std.time.millis(UNFOCUSED_REDRAW_MS)) }
         try { std.sys.Fs.write(picture_file, [])? } catch { std.sys.IoError { kind, .. } => fail .Unavailable("$picture_file: $kind") }
-        act(at, .ScreenshotWindow { id: id.number, write_to_disk: true, show_pointer: false, path: picture_file.clone() })?
+        act(at, .ScreenshotWindow { id: number, write_to_disk: true, show_pointer: false, path: picture_file.clone() })?
         for _ in 0..PICTURE_TRIES {
             if finished_picture(picture_file) is .Some(png) {
                 return image.decode(png, image.Caps {}) catch { _ => fail .Protocol("niri's picture of window $id can't be read") }
@@ -118,7 +119,7 @@ pub layer Windows.Niri(at: Instance, origin: Origin, picture_file: str): desktop
         }
         fail .Unavailable("niri didn't take a picture of window $id in time")
     }
-    fn close(id: desktop.WindowId) fails { desktop.Error } { act(at, .CloseWindow { id: id.number })? }
+    fn close(id: desktop.WindowId) fails { desktop.Error } { act(at, .CloseWindow { id: id.number()? })? }
     fn launch(command: Vec<str>) fails { desktop.Error } { act(at, .Spawn { command: command.clone() })? }
     fn is_from_launch(_id: desktop.WindowId) -> bool { false }
 }

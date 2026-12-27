@@ -1,0 +1,102 @@
+namespace wayland_desktop
+
+const NOTCH: i32 = 15
+
+@derive(Eq, Show)
+priv enum Act { Mouse(gestures.Deed), Key(u32, wayland.Press), Layout(Vec<u32>) }
+
+priv linear struct Wired { c: wayland.Connection, mouse: wayland.VirtualPointer, board: wayland.VirtualKeyboard, lent: Vec<u32> }
+
+pub struct Devices { priv path: str, priv wired: std.sync.Shared<std.sync.Mutex<Option<Wired>>> }
+
+pub fn Devices.new(path: str) -> Devices { Devices { path: path.clone(), wired: std.sync.Shared.new_mutex<Option<Wired>>(.None) } }
+
+pub fn Devices.share(d: Devices) -> Devices { Devices { path: d.path.clone(), wired: d.wired.share() } }
+
+pub fn Devices.release(move d: Devices) needs { std.sys.Net } {
+    let Devices { path: _, wired } = d
+    std.sync.Shared.release_mutex_with(move wired) { move last => unplug(move last) }
+}
+
+priv fn unplug(move last: Option<Wired>) needs { std.sys.Net } {
+    match move last {
+        .Some(one) => {
+            let Wired { c, mouse: _, board: _, lent: _ } = move one
+            c.close()
+        }
+        .None => {}
+    }
+}
+
+priv fn plug_in(path: str) -> Wired needs { fds.Fds, std.sys.Fs, std.sys.Net, std.sys.Unix } fails { wayland.Error } {
+    let c = wayland.Connection.new(wayland.connect(path)?)
+    errdefer c.close()
+    c.load_globals()?
+    let mouse = wayland.VirtualPointer.create(mut c)?
+    let board = wayland.VirtualKeyboard.create(mut c)?
+    board.set_keymap(c, keymap([]))?
+    let _ = c.sync()?
+    Wired { c, mouse, board, lent: [] }
+}
+
+fn Devices.send(d: Devices, desk: desktop.Rect, acts: [Act]) needs { fds.Fds, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Unix } fails { wayland.Error } {
+    d.wired.with_mutex { mut slot =>
+        let wired = plugged(mut slot, d.path)?
+        wired.perform(desk, acts) catch { e => { unplug(.Some(move wired)); fail e } }
+        unplug(std.mem.replace<Option<Wired>>(mut slot, .Some(move wired)))
+    }
+}
+
+fn Devices.settle(d: Devices) needs { fds.Fds, std.sys.Fs, std.sys.Net, std.sys.Unix } fails { wayland.Error } {
+    d.wired.with_mutex { mut slot =>
+        let wired = plugged(mut slot, d.path)?
+        let _ = wired.c.sync() catch { e => { unplug(.Some(move wired)); fail e } }
+        unplug(std.mem.replace<Option<Wired>>(mut slot, .Some(move wired)))
+    }
+}
+
+priv fn plugged(mut slot: Option<Wired>, path: str) -> Wired needs { fds.Fds, std.sys.Fs, std.sys.Net, std.sys.Unix } fails { wayland.Error } {
+    match std.mem.replace<Option<Wired>>(mut slot, .None) {
+        .Some(one) => move one
+        .None => plug_in(path)?
+    }
+}
+
+priv fn Wired.perform(mut w: Wired, desk: desktop.Rect, acts: [Act]) needs { fds.Fds, std.sys.Clock, std.sys.Fs, std.sys.Net } fails { wayland.Error } {
+    let out = wayland.Requests.new()
+    let time = (std.sys.Clock.now() / 1_000_000 % 0x1_0000_0000).to_u32()
+    for act in acts {
+        match act {
+            .Mouse(.Move(at)) => { w.mouse.motion_absolute(mut out, time, at.x.to_u32(), at.y.to_u32(), desk.w.to_u32(), desk.h.to_u32()); w.mouse.frame(mut out) }
+            .Mouse(.Button(button, press)) => { w.mouse.button(mut out, time, button_of(button), press_of(press)); w.mouse.frame(mut out) }
+            .Mouse(.Wheel(axis, step)) => { w.mouse.wheel(mut out, time, axis_of(axis), step * NOTCH, step); w.mouse.frame(mut out) }
+            .Mouse(.Hold(modifiers)) => w.board.modifiers(mut out, modifiers, 0, 0, 0)
+            .Key(key, press) => w.board.key(mut out, time, key, press)
+            .Layout(lent) => if lent != w.lent {
+                w.c.send(out.bytes)?
+                out = wayland.Requests.new()
+                w.board.set_keymap(w.c, keymap(lent))?
+                w.lent = lent.clone()
+            }
+        }
+    }
+    w.c.send(out.bytes)?
+}
+
+priv fn button_of(button: desktop.Button) -> wayland.PointerButton { match button { .Left => .Left, .Right => .Right, .Middle => .Middle } }
+priv fn press_of(press: gestures.Press) -> wayland.Press { match press { .Pressed => .Pressed, .Released => .Released } }
+priv fn axis_of(axis: gestures.Axis) -> wayland.Axis { match axis { .Vertical => .Vertical, .Horizontal => .Horizontal } }
+
+priv fn keymap(lent: Vec<u32>) -> str {
+    let extra = ""
+    for i in 0..lent.len() { extra.push("replace key <FK${13 + i}> { [ U${std.text.fmt_hex_u64_upper(lent[i].to_u64(), 4)} ] };\n") }
+    """
+    xkb_keymap {
+    xkb_keycodes { include "evdev+aliases(qwerty)" };
+    xkb_types { include "complete" };
+    xkb_compatibility { include "complete" };
+    xkb_symbols { include "pc+us+inet(evdev)"
+    $extra};
+    };
+    """
+}

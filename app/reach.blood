@@ -1,0 +1,27 @@
+namespace bloodbend
+
+pub enum Reach {
+    Wland(wland.Link)
+    Niri { at: niri.Instance, devices: wayland_desktop.Devices }
+}
+
+pub fn Reach.share(reach: Reach) -> Reach {
+    match reach {
+        .Wland(link) => .Wland(link.share())
+        .Niri { at, devices } => .Niri { at: at.clone(), devices: devices.share() }
+    }
+}
+
+pub fn Reach.release(move reach: Reach) needs { std.sys.Net } {
+    match move reach {
+        .Wland(link) => wland.Link.release(move link)
+        .Niri { at: _, devices } => wayland_desktop.Devices.release(move devices)
+    }
+}
+
+pub fn Reach.display(reach: Reach, paths: Paths) -> str {
+    match reach {
+        .Wland(link) => paths.wland().display(link.name)
+        .Niri { at, .. } => at.display.clone()
+    }
+}

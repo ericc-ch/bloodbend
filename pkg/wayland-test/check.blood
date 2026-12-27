@@ -23,8 +23,7 @@ priv fn ppm(picture: image.Image) -> Vec<u8> {
 
 priv fn number(text: str) -> i32 { (std.num.parse_i64(text) ?? 0).to_i32() }
 
-priv fn shoot(fd: std.os.Fd, args: Vec<str>) -> image.Image needs { fds.Fds, std.sys.Fs, std.sys.Net } fails { wayland.Error } {
-    let c = wayland.Connection.new(fd)
+priv fn shoot(mut c: wayland.Connection, args: Vec<str>) -> image.Image needs { fds.Fds, std.sys.Fs, std.sys.Net } fails { wayland.Error } {
     c.load_globals()?
     let screencopy = wayland.Screencopy.bind(mut c)?
     let output = screencopy.output(args[1])?
@@ -34,8 +33,7 @@ priv fn shoot(fd: std.os.Fd, args: Vec<str>) -> image.Image needs { fds.Fds, std
     picture
 }
 
-priv fn hold(fd: std.os.Fd) needs { fds.Fds, std.sys.Clock, std.sys.Fs, std.sys.Net } fails { wayland.Error } {
-    let c = wayland.Connection.new(fd)
+priv fn hold(mut c: wayland.Connection) needs { fds.Fds, std.sys.Clock, std.sys.Fs, std.sys.Net } fails { wayland.Error } {
     c.load_globals()?
     let _ = wayland.VirtualPointer.create(mut c)?
     let keyboard = wayland.VirtualKeyboard.create(mut c)?
@@ -44,8 +42,7 @@ priv fn hold(fd: std.os.Fd) needs { fds.Fds, std.sys.Clock, std.sys.Fs, std.sys.
     std.sys.Clock.sleep(std.time.millis(HOLD_MS))
 }
 
-priv fn act(fd: std.os.Fd, args: Vec<str>) needs { fds.Fds, std.sys.Fs, std.sys.Net } fails { wayland.Error } {
-    let c = wayland.Connection.new(fd)
+priv fn act(mut c: wayland.Connection, args: Vec<str>) needs { fds.Fds, std.sys.Fs, std.sys.Net } fails { wayland.Error } {
     c.load_globals()?
     let pointer = wayland.VirtualPointer.create(mut c)?
     let keyboard = wayland.VirtualKeyboard.create(mut c)?
@@ -72,18 +69,17 @@ priv fn act(fd: std.os.Fd, args: Vec<str>) needs { fds.Fds, std.sys.Fs, std.sys.
 }
 
 priv fn run(args: Vec<str>) needs { fds.Fds, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Stdio, std.sys.Unix } fails { wayland.Error, std.sys.IoError } {
-    let fd = wayland.connect_env()?
-    defer std.sys.Net.close_quiet(move fd)
+    let c = wayland.Connection.new(wayland.connect_env()?)
+    defer c.close()
     if args[0] == "globals" {
-        let c = wayland.Connection.new(fd)
         c.load_globals()?
         std.sys.Stdio.write_out("${c.globals.len()} globals\n")?
     } else if args[0] == "hold" {
-        hold(fd)?
+        hold(mut c)?
     } else if args[0] == "input" {
-        act(fd, args)?
+        act(mut c, args)?
     } else {
-        std.sys.Fs.write(args[2], ppm(shoot(fd, args)?))?
+        std.sys.Fs.write(args[2], ppm(shoot(mut c, args)?))?
     }
 }
 

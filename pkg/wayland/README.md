@@ -12,8 +12,7 @@ The example saves the first output as `shot.png`.
 ```blood
 namespace wayland_check.example_screenshot
 
-priv fn shoot(fd: std.os.Fd) -> image.Image needs { fds.Fds, std.sys.Fs, std.sys.Net } fails { wayland.Error } {
-    let c = wayland.Connection.new(fd)
+priv fn shoot(mut c: wayland.Connection) -> image.Image needs { fds.Fds, std.sys.Fs, std.sys.Net } fails { wayland.Error } {
     c.load_globals()?
     let screencopy = wayland.Screencopy.bind(mut c)?
     if screencopy.outputs.is_empty() { fail wayland.Error.NoSuchOutput { name: "" } }
@@ -23,9 +22,9 @@ priv fn shoot(fd: std.os.Fd) -> image.Image needs { fds.Fds, std.sys.Fs, std.sys
 pub fn main() -> u8 {
     provide { std.sys.Host, fds.Sys, fds.Fds.Live } {
         try {
-            let fd = wayland.connect_env()?
-            defer std.sys.Net.close_quiet(move fd)
-            std.sys.Fs.write("shot.png", image.png_encode(shoot(fd)?)?)?
+            let c = wayland.Connection.new(wayland.connect_env()?)
+            defer c.close()
+            std.sys.Fs.write("shot.png", image.png_encode(shoot(mut c)?)?)?
             0
         } catch {
             std.sys.IoError { path, kind } => { std.sys.Stdio.eprintln("$path: $kind"); 1 }
@@ -54,8 +53,7 @@ const KEYMAP: str = """
 
 const KEY_A: u32 = 30
 
-priv fn act(fd: std.os.Fd) needs { fds.Fds, std.sys.Clock, std.sys.Fs, std.sys.Net } fails { wayland.Error } {
-    let c = wayland.Connection.new(fd)
+priv fn act(mut c: wayland.Connection) needs { fds.Fds, std.sys.Clock, std.sys.Fs, std.sys.Net } fails { wayland.Error } {
     c.load_globals()?
     let pointer = wayland.VirtualPointer.create(mut c)?
     let keyboard = wayland.VirtualKeyboard.create(mut c)?
@@ -84,9 +82,9 @@ priv fn act(fd: std.os.Fd) needs { fds.Fds, std.sys.Clock, std.sys.Fs, std.sys.N
 pub fn main() -> u8 {
     provide { std.sys.Host, fds.Sys, fds.Fds.Live } {
         try {
-            let fd = wayland.connect_env()?
-            defer std.sys.Net.close_quiet(move fd)
-            act(fd)?
+            let c = wayland.Connection.new(wayland.connect_env()?)
+            defer c.close()
+            act(mut c)?
             0
         } catch { e => { std.sys.Stdio.eprintln(e.message()); 1 } }
     }
@@ -104,6 +102,7 @@ focused app that takes text input, and is `.None` when none does or another inpu
 
 - `connect(path)` connects to a socket. `socket_path()` follows libwayland: `WAYLAND_DISPLAY`, or `wayland-0`;
   an absolute name as it is, any other under `XDG_RUNTIME_DIR`.
+- `Connection.new` takes the descriptor over, and `close` closes it.
 - `connect_env()` takes the descriptor in `WAYLAND_SOCKET` if there is one, and otherwise connects to
   `socket_path()`. Unlike libwayland, it doesn't mark that descriptor close-on-exec or remove the variable,
   because `std` can do neither.
@@ -117,8 +116,6 @@ focused app that takes text input, and is `.None` when none does or another inpu
 - Nothing has a deadline of its own. Wrap a call in `with_timeout` when the compositor may not answer.
 - On a seat with no other keyboard or pointer, apps learn of a virtual device only when it appears. Events
   sent right away can be lost, which is why the input example waits.
-- Object ids are never reused, and `wl_display.delete_id` is ignored. This suits short and moderate
-  connections, not one that runs for months.
 - Screenshots are in the output's physical pixels, turned upright. `Region` is in logical coordinates.
 - Only the 32-bit RGB shared-memory formats are read: ARGB, XRGB, ABGR and XBGR.
 - `outputs` is as it was at `Screencopy.bind`. Bind again on a new connection after outputs change.

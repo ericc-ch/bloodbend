@@ -6,15 +6,21 @@ const REGISTRY: u32 = 2
 @derive(Eq, Show)
 pub struct Global { pub name: u32, pub interface: str, pub version: u32 }
 
-pub struct Connection {
-    priv fd: view std.os.Fd
+pub linear struct Connection {
+    priv fd: std.os.Fd
     priv inbox: std.bytes.Bytes
     priv last_id: u32
+    priv free_ids: Vec<u32>
     pub globals: Vec<Global>
 }
 
-pub fn Connection.new(fd: view std.os.Fd) -> Connection from { fd } {
-    Connection { fd, inbox: std.bytes.Bytes.new(), last_id: REGISTRY, globals: [] }
+pub fn Connection.new(move fd: std.os.Fd) -> Connection {
+    Connection { fd, inbox: std.bytes.Bytes.new(), last_id: REGISTRY, free_ids: [], globals: [] }
+}
+
+pub fn Connection.close(move c: Connection) needs { std.sys.Net } {
+    let Connection { fd, inbox: _, last_id: _, free_ids: _, globals: _ } = move c
+    std.sys.Net.close_quiet(move fd)
 }
 
 pub fn Connection.load_globals(mut c: Connection) needs { std.sys.Net } fails { Error } {
@@ -32,7 +38,9 @@ priv fn parse_global(event: Event) -> Global fails { Error } {
         catch { std.Malformed { .. } => fail .Malformed { what: "wl_registry.global" } }
 }
 
-pub fn Connection.new_id(mut c: Connection) -> u32 { c.last_id += 1; c.last_id }
+pub fn Connection.new_id(mut c: Connection) -> u32 {
+    c.free_ids.pop() ?? { c.last_id += 1; c.last_id }
+}
 
 pub fn Connection.request(c: Connection, object: u32, opcode: u32, args: std.bytes.Bytes) needs { std.sys.Net } fails { Error } {
     let out = std.bytes.Bytes.new()
@@ -74,6 +82,7 @@ pub fn Connection.next(mut c: Connection) -> Event needs { std.sys.Net } fails {
         let ready = try { take_event(mut c.inbox)? } catch { std.Malformed { .. } => fail .Malformed { what: "message size" } }
         if ready is .Some(event) {
             if event.object == DISPLAY && event.opcode == 0 { fail server_error(event)? }
+            if event.object == DISPLAY && event.opcode == 1 { c.free_ids.push(deleted_id(event)?); continue() }
             return event
         }
         let got = try { std.sys.Net.recv(c.fd, mut c.inbox)? }
@@ -81,6 +90,11 @@ pub fn Connection.next(mut c: Connection) -> Event needs { std.sys.Net } fails {
         if got == 0 { fail .Closed }
         continue()
     }
+}
+
+priv fn deleted_id(event: Event) -> u32 fails { Error } {
+    let r = std.bytes.Reader.new(event.body)
+    try { read_u32_le(mut r)? } catch { std.Malformed { .. } => fail .Malformed { what: "wl_display.delete_id" } }
 }
 
 priv fn server_error(event: Event) -> Error fails { Error } {

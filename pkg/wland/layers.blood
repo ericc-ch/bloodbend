@@ -15,7 +15,8 @@ priv fn Link.check(link: Link) fails { desktop.Error } {
 
 priv fn Link.surface(link: Link, id: desktop.WindowId) -> SurfaceId fails { desktop.Error } {
     link.check()?
-    let found: Option<SurfaceId> = std.sync.Shared.with_mutex(link.scene, { mut s => s.window(id.number) })
+    let number = id.number()?
+    let found: Option<SurfaceId> = std.sync.Shared.with_mutex(link.scene, { mut s => s.window(number) })
     found ?? fail .Refused("there is no window $id")
 }
 
@@ -27,7 +28,7 @@ pub layer Windows.Wland(link: view Link, setup: Setup): desktop.Windows needs { 
             let out: Vec<desktop.Window> = []
             for one in s.surfaces { if one.is_window() {
                 out.push(desktop.Window {
-                    id: desktop.WindowId { compositor: link.name.clone(), number: one.number }
+                    id: desktop.WindowId.numbered(link.name, one.number)
                     app_id: one.app_id.clone(), title: one.title.clone(), pid: .None, workspace: .None
                     focused: s.focused == .Some(one.at), floating: !one.fills(), visible: s.is_visible(one.at)
                 })

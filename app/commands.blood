@@ -26,7 +26,7 @@ pub enum Cmd {
       type Rect = { x: number, y: number, w: number, h: number }
       type Point = { x: number, y: number }
       type Window = { id: string, appId: string, title: string, pid: number | null,
-        workspace: number | null, focused: boolean, floating: boolean, visible: boolean }
+        workspace: string | null, focused: boolean, floating: boolean, visible: boolean }
       type Control = { depth: number, role: string, name?: string, nameCutFrom?: number, ref?: string,
         text?: string, textCutFrom?: number, states?: string[] }   // a field that would be empty is left out
       type Done = { text: string }
@@ -241,7 +241,7 @@ pub enum WindowCmd {
 
     Prints the windows of every compositor, one on each line. For example:
       [
-      {"id":"niri:12","appId":"zen","title":"Inbox","pid":812,"workspace":1,"focused":true,"floating":false,"visible":true},
+      {"id":"niri:12","appId":"zen","title":"Inbox","pid":812,"workspace":"1","focused":true,"floating":false,"visible":true},
       {"id":"work:1","appId":"gnome-calculator","title":"Calculator","pid":954,"workspace":null,"focused":true,"floating":false,"visible":true}
       ]
 

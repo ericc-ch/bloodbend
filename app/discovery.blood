@@ -1,6 +1,9 @@
 namespace bloodbend
 
 const NIRI: str = "niri"
+
+const CONTROLLED: [(str, CompositorType); 1] = [(NIRI, .Niri)]
+
 const DISPLAY: str = "wayland-"
 const SATELLITE: str = "xwayland-satellite"
 
@@ -38,23 +41,50 @@ priv fn owner_of(path: str) -> Option<u32> needs { std.sys.Net, std.sys.Unix } {
     .Some(pid.to_u32())
 }
 
-pub fn niris_in(runtime: str, known: Vec<niri.Instance>) -> Vec<niri.Instance> needs { std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Unix } fails { std.sys.IoError } {
-    let me = std.sys.Process.pid().to_i64()
-    let found = compositors_in(runtime)?.filter { f => f.program == NIRI && accessibility.parent_of(f.pid.to_i64()) != .Some(me) }
-    let out = known.filter { n => found.any({ f => f.pid == n.pid }) }
-    for f in found {
-        if out.any({ n => n.pid == f.pid }) { continue }
-        let name = if out.any({ n => n.name == NIRI }) { "$NIRI-${f.display}" } else { NIRI.clone() }
-        out.push(f.niri(name, runtime))
-    }
-    out
+priv fn kind_of(program: str) -> Option<CompositorType> {
+    for (name, kind) in CONTROLLED { if name == program { return .Some(kind) } }
+    .None
 }
 
-priv fn Found.niri(f: Found, name: str, runtime: str) -> niri.Instance { niri.Instance { name: name.clone(), pid: f.pid, display: "$runtime/${f.display}", socket: "$runtime/niri.${f.display}.${f.pid}.sock" } }
+priv fn others_in(runtime: str) -> Vec<Found> needs { std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Unix } fails { std.sys.IoError } {
+    let me = std.sys.Process.pid().to_i64()
+    compositors_in(runtime)?.filter { f => accessibility.parent_of(f.pid.to_i64()) != .Some(me) }
+}
+
+pub struct Attached { pub name: str, pub pid: u32, pub reach: Reach }
+
+pub fn Attached.release(move one: Attached) needs { std.sys.Net } {
+    let Attached { name: _, pid: _, reach } = one
+    Reach.release(move reach)
+}
+
+pub fn update(mut known: Vec<Attached>, runtime: str) needs { std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Unix } fails { std.sys.IoError } {
+    let running = others_in(runtime)?.filter { f => kind_of(f.program).is_some() }
+    let i: u64 = 0
+    while i < known.len() {
+        if running.any({ f => f.pid == known[i].pid }) { i += 1; continue }
+        let gone = known.remove(i) catch { std.NotFound { .. } => return }
+        Attached.release(move gone)
+    }
+    for f in running {
+        let kind = kind_of(f.program) ?? continue
+        if known.any({ one => one.pid == f.pid }) { continue }
+        let name = if known.any({ one => one.name == f.program }) { "${f.program}-${f.display}" } else { f.program.clone() }
+        let .Some(reach) = f.reach(kind, name, runtime) else { continue }
+        known.push_linear(Attached { name: name.clone(), pid: f.pid, reach })
+    }
+}
+
+priv fn Found.reach(f: Found, kind: CompositorType, name: str, runtime: str) -> Option<Reach> {
+    let display = "$runtime/${f.display}"
+    match kind {
+        .Wland => .None
+        .Niri => .Some(.Niri { at: niri.Instance { name: name.clone(), pid: f.pid, display: display.clone(), socket: "$runtime/niri.${f.display}.${f.pid}.sock" }, devices: wayland_desktop.Devices.new(display) })
+    }
+}
 
 pub fn desktop_in(runtime: str) -> Option<str> needs { std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Unix } fails { std.sys.IoError } {
-    let me = std.sys.Process.pid().to_i64()
-    let others = compositors_in(runtime)?.filter { f => accessibility.parent_of(f.pid.to_i64()) != .Some(me) }
+    let others = others_in(runtime)?
     if others.is_empty() { return .None }
     let on = others.find({ f => f.program == NIRI }) ?? others[0].clone()
     .Some("$runtime/${on.display}")
@@ -67,11 +97,14 @@ pub fn startable(runtime: str) -> Vec<Startable> needs { std.sys.Env, std.sys.Fs
     out
 }
 
-pub fn is_name_of_found(name: str) -> bool { name == NIRI || name.starts_with("$NIRI-$DISPLAY") }
+pub fn is_name_of_found(name: str) -> bool {
+    for (program, _) in CONTROLLED { if name == program || name.starts_with("$program-$DISPLAY") { return true } }
+    false
+}
 
 pub fn uncontrolled(runtime: str) -> Vec<str> needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Unix } fails { std.sys.IoError } {
     let out: Vec<str> = []
-    for f in compositors_in(runtime)? { if f.program != NIRI && !out.contains(known_as(f.program)) { out.push(known_as(f.program)) } }
+    for f in compositors_in(runtime)? { if kind_of(f.program).is_none() && !out.contains(known_as(f.program)) { out.push(known_as(f.program)) } }
     for (program, name) in PROGRAMS { if !out.contains(name) && is_installed(program) { out.push(name.clone()) } }
     out.sort()
     out
