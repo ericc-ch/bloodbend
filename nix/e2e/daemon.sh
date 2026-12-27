@@ -18,6 +18,12 @@ does daemon stop
 has "a restart with the same state folder" '{"pid":' env BLOODBEND_DESKTOP="$work/run" bloodbend daemon start --background
 no "a ref from before a restart" "the daemon restarted since it gave $cancel; read the window again" b control click --ref "$cancel"
 
+paused=$(b status | sed -n 's/.*"pid":\([0-9]*\).*/\1/p')
+kill -STOP "$paused"
+kill -CONT "$paused"
+does compositor start --name after --type wland --size 800x600
+has "a daemon that was paused goes on" "\"pid\":$paused" b status
+
 for signal in TERM INT HUP; do
   [ $signal = TERM ] || does daemon start --background
   kill -$signal "$(b status | sed -n 's/.*"pid":\([0-9]*\).*/\1/p')"

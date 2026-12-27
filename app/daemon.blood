@@ -66,7 +66,7 @@ pub fn serve(paths: Paths, sockets: Sockets, state_dir: str) needs { fds.Fds, st
     Desk.close(move desk)
 }
 
-priv fn host(desk: Desk) needs { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.tasks.Tasks } {
+priv fn host(desk: Desk) needs { fds.Fds, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.tasks.Tasks } {
     provide { std.sys.Unix.Live } { desk.compositors.host(desk.paths) }
 }
 
@@ -96,7 +96,7 @@ priv fn wait_for_the_end(signals: std.sys.SignalWatcher) needs { std.sys.Poll, s
             std.sys.Poll.register_fd(mut poller, fd, std.sys.Token { raw: SIGNAL }, std.sys.Interest.of(.Readable))?
         }
         let events: Vec<std.sys.PollEvent> = []
-        let _ = std.sys.Poll.wait(mut poller, mut events, .None)?
+        while !std.tasks.scope_cancelled() && std.sys.Poll.wait(mut poller, mut events, .None)? == 0 {}
     } catch { std.sys.IoError { path, kind } => std.sys.Stdio.eprintln("bloodbend: $path $kind") }
 }
 
