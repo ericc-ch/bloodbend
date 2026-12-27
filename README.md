@@ -143,7 +143,7 @@ There are no unit tests. Every test runs the real command against real programs:
 | `pkg/dbus-test` | the D-Bus library against a private bus and a peer written with another library, and the examples in its README |
 | `pkg/wayland-test` | the Wayland library against a headless sway, and the examples in its README |
 | `test/distros.sh BINARY` | the released file on Debian and Fedora in containers, with their own apps, niri and xwayland-satellite |
-| `nix/vm.nix` | a login session in a virtual machine: a real lock screen blocks the agent until the password is typed. Then runs the e2e checks there. Uses a build that stops at the first memory error. Needs KVM |
+| `nix/vm.nix` | a login session in a virtual machine: a real lock screen blocks the agent until the password is typed. Then runs the four e2e scripts there, one after another, because everything is drawn without a graphics card. Uses a build that stops at the first memory error. Needs KVM |
 
 One Blood workspace. `nix develop` puts Psychoscript in `vendor/`, because Blood can't fetch it yet; `nix/vendor.nix` says why.
 

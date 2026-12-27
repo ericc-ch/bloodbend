@@ -74,7 +74,7 @@
           excludeShellChecks = [ "SC2329" ];
           text = builtins.readFile ./nix/desktop.sh;
         };
-      e2eWith =
+      e2ePartsWith =
         bloodbend:
         let
           part =
@@ -100,34 +100,35 @@
                 + "\necho \"$checks\"\n";
             };
         in
-        pkgs.writeShellApplication {
-          name = "bloodbend-e2e";
-          runtimeInputs = [
-            (part "apps" [
-              "help"
-              "calculator"
-              "background"
-              "launch"
-              "chromium"
-              "firefox"
-              "x11"
-            ])
-            (part "compositors" [ "compositor" ])
-            (part "niri" [ "niri" ])
-            (part "input" [
-              "typing"
-              "mouse"
-              "keyboard"
-              "execute"
-              "coverage"
-              "gtk"
-              "reading"
-              "stop"
-              "daemon"
-            ])
+        pkgs.lib.mapAttrsToList part {
+          apps = [
+            "help"
+            "calculator"
+            "background"
+            "launch"
+            "chromium"
+            "firefox"
+            "x11"
           ];
-          text = builtins.readFile ./nix/e2e.sh;
+          compositors = [ "compositor" ];
+          input = [
+            "typing"
+            "mouse"
+            "keyboard"
+            "execute"
+            "coverage"
+            "gtk"
+            "reading"
+            "stop"
+            "daemon"
+          ];
+          niri = [ "niri" ];
         };
+      e2e = pkgs.writeShellApplication {
+        name = "bloodbend-e2e";
+        runtimeInputs = e2ePartsWith bloodbend;
+        text = builtins.readFile ./nix/e2e.sh;
+      };
     in
     {
       packages.${system} = {
@@ -137,7 +138,7 @@
           wlandr
           ;
         desktop = desktopWith bloodbend;
-        e2e = e2eWith bloodbend;
+        inherit e2e;
         default = bloodbend;
         release = pkgs.callPackage ./nix/release.nix { inherit bloodbend; };
         ci-cache = pkgs.linkFarm "bloodbend-ci-cache" {
@@ -158,7 +159,7 @@
         '';
         vm = pkgs.callPackage ./nix/vm.nix {
           bloodbend = sanitized;
-          e2e = e2eWith sanitized;
+          e2eParts = e2ePartsWith sanitized;
         };
         nix =
           pkgs.runCommand "bloodbend-nix-lint"

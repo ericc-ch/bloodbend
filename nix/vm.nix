@@ -1,7 +1,8 @@
 {
+  lib,
   testers,
   bloodbend,
-  e2e,
+  e2eParts,
   cage,
   niri,
   swaylock,
@@ -70,7 +71,6 @@ testers.runNixOSTest {
       '';
       environment.systemPackages = [
         bloodbend
-        e2e
         niri
         swaylock
         without-pid
@@ -122,7 +122,10 @@ testers.runNixOSTest {
         alice(f"bloodbend window wait-for-text --window {share['id']} --text Cancel")
         alice(f"bloodbend window close --window {share['id']}")
 
-    with subtest("real apps on a private desktop"):
-        print(alice("systemd-run --user --wait --pipe -E WLR_RENDERER=pixman bloodbend-e2e"))
+    alice(f"bloodbend window close --window {ask}")
+
+    for part in ${builtins.toJSON (map lib.getExe e2eParts)}:
+        with subtest(f"real apps on a private desktop: {part}"):
+            print(alice(f"systemd-run --user --wait --pipe -E WLR_RENDERER=pixman {part}"))
   '';
 }
