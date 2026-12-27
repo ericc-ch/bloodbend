@@ -36,16 +36,16 @@ pub enum Step {
     ClickControl { r#ref: str }
     FillControl { r#ref: str, text: str }
     FocusControl { r#ref: str }
-    ClickMouse { window: desktop.WindowId, x: i32, y: i32, button: desktop.Button = desktop.Button.Left, count: u32 = 1, holding: str = "", instant: bool = false }
-    MoveMouse { window: desktop.WindowId, x: i32, y: i32, instant: bool = false }
-    ScrollMouse { window: desktop.WindowId, x: i32, y: i32, down: i32 = 0, right: i32 = 0, instant: bool = false }
+    ClickMouse { window: desktop.WindowId, r#ref: Option<str>, x: Option<i32>, y: Option<i32>, button: desktop.Button = desktop.Button.Left, count: u32 = 1, holding: str = "", instant: bool = false }
+    MoveMouse { window: desktop.WindowId, r#ref: Option<str>, x: Option<i32>, y: Option<i32>, instant: bool = false }
+    ScrollMouse { window: desktop.WindowId, r#ref: Option<str>, x: Option<i32>, y: Option<i32>, down: i32 = 0, right: i32 = 0, instant: bool = false }
     DragMouse { window: desktop.WindowId, from: desktop.Point, to: desktop.Point, instant: bool = false }
     TypeText { window: desktop.WindowId, text: str, instant: bool = false }
     InsertText { window: desktop.WindowId, text: str }
     PressKeys { window: desktop.WindowId, keys: str, instant: bool = false }
     HoldKeys { window: desktop.WindowId, keys: str, release_after_ms: u64 }
     ReleaseKeys { window: desktop.WindowId, keys: str }
-    HoldButton { window: desktop.WindowId, x: i32, y: i32, button: desktop.Button = desktop.Button.Left, release_after_ms: u64, instant: bool = false }
+    HoldButton { window: desktop.WindowId, r#ref: Option<str>, x: Option<i32>, y: Option<i32>, button: desktop.Button = desktop.Button.Left, release_after_ms: u64, instant: bool = false }
     ReleaseButton { window: desktop.WindowId, button: desktop.Button = desktop.Button.Left }
 }
 

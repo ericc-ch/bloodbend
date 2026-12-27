@@ -147,11 +147,11 @@ priv fn control(cmd: ControlCmd) -> u8 needs { std.sys.Env, std.sys.Net, std.sys
 
 priv fn mouse(cmd: MouseCmd) -> u8 needs { std.sys.Env, std.sys.Net, std.sys.Stdio, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, std.sys.IoError } {
     match cmd {
-        .Click { window, x, y, button, count, holding, instant } => send_step(.ClickMouse { window: window.clone(), x, y, button, count, holding: holding.clone() ?? "", instant })?
-        .Down { window, x, y, button, release_after_ms, instant } => send_step(.HoldButton { window: window.clone(), x, y, button, release_after_ms, instant })?
+        .Click { window, r#ref, x, y, button, count, holding, instant } => send_step(.ClickMouse { window: window.clone(), r#ref: r#ref.clone(), x, y, button, count, holding: holding.clone() ?? "", instant })?
+        .Down { window, r#ref, x, y, button, release_after_ms, instant } => send_step(.HoldButton { window: window.clone(), r#ref: r#ref.clone(), x, y, button, release_after_ms, instant })?
         .Up { window, button } => send_step(.ReleaseButton { window: window.clone(), button })?
-        .Move { window, x, y, instant } => send_step(.MoveMouse { window: window.clone(), x, y, instant })?
-        .Scroll { window, x, y, down, right, instant } => send_step(.ScrollMouse { window: window.clone(), x, y, down, right, instant })?
+        .Move { window, r#ref, x, y, instant } => send_step(.MoveMouse { window: window.clone(), r#ref: r#ref.clone(), x, y, instant })?
+        .Scroll { window, r#ref, x, y, down, right, instant } => send_step(.ScrollMouse { window: window.clone(), r#ref: r#ref.clone(), x, y, down, right, instant })?
         .Drag { window, from, to, instant } => send_step(.DragMouse { window: window.clone(), from: from.point, to: to.point, instant })?
     }
 }

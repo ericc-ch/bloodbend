@@ -54,6 +54,13 @@ pub layer Tree.Live(session: dbus.Address, display: Option<str>): desktop.Tree n
             e => fail failed(e)
         }
     }
+    fn spot(at: desktop.Handle) -> desktop.Spot fails { desktop.Error } {
+        let client = open(session, ACT_TIMEOUT_MS)?
+        defer client.close()
+        let target = object(at)?
+        let found = client.spot(target) catch { e => fail failed(e) }
+        desktop.Spot { x: found.x, y: found.y, window_w: found.window_w, window_h: found.window_h }
+    }
 }
 
 fn failed(e: atspi.Error) -> desktop.Error {
@@ -62,6 +69,9 @@ fn failed(e: atspi.Error) -> desktop.Error {
         .Timeout | .Bus(_) => .Unavailable(e.message())
         .Protocol(why) => .Protocol(why.clone())
         .CannotPress(_) | .PressRefused | .CannotFocus => .Refused(e.message())
+        .NoPosition => .Refused("the mouse can't go to this control by ref, because ${e.message()}; give a position instead, from `screen screenshot`")
+        .Covered(_) => .Refused("the mouse can't go to this control, because ${e.message()}: it's covered or scrolled out of sight; look at a `screen screenshot`")
+        .OutOfView => .Refused("the mouse can't go to this control, because ${e.message()}; scroll to it first")
     }
 }
 

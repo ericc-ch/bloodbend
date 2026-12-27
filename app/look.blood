@@ -112,16 +112,16 @@ pub fn read_control(id: str, state: std.sync.Mutex<State>) -> Control needs { de
 
 priv fn check_timeout(timeout_ms: u64) fails { desktop.Error } { if timeout_ms > MAX_WAIT_MS { fail .Invalid("wait at most $MAX_WAIT_MS milliseconds") } }
 
-priv fn control_in(window: desktop.WindowId, id: str, state: std.sync.Mutex<State>) -> desktop.Handle fails { desktop.Error } {
+fn ref_in(window: desktop.WindowId, id: str, state: std.sync.Mutex<State>) -> Ref fails { desktop.Error } {
     let r = found(state, id)?
     if r.window != window { fail .Invalid("$id is in window ${r.window}, not in $window") }
-    r.handle
+    r
 }
 
 pub fn wait_for_text(window: desktop.WindowId, id: Option<str>, text: str, present: bool, timeout_ms: u64, state: std.sync.Mutex<State>) -> Waited needs { desktop.Tree, desktop.Windows, guard.Gate, std.sys.Clock, std.tasks.Tasks } fails { desktop.Error } {
     check_timeout(timeout_ms)?
     if text.is_empty() { fail .Invalid("the text to wait for is empty") }
-    let only: Option<desktop.Handle> = if id is .Some(one) { .Some(control_in(window, one, state)?) } else { .None }
+    let only: Option<desktop.Handle> = if id is .Some(one) { .Some(ref_in(window, one, state)?.handle) } else { .None }
     let started = now_ms()
     let wanted = std.text.lower(text)
     loop {

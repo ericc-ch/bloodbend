@@ -36,7 +36,15 @@ waits closed "$wide"
 old=$(opened_on fast env GDK_BACKEND=x11 zenity --entry --title=Old --text=x)
 does window wait-for-text --window "$old" --text Cancel
 does keyboard type --window "$old" --text plain
+wide=$(opened_on fast chromium --user-data-dir="$work/shadow" --no-first-run "data:text/html,<button>Press</button>")
+does window wait-for-text --window "$wide" --text Press
+no "an app that counts its shadow" "Many apps count the shadow" b mouse click --window "$wide" --ref "$(ref "$wide" '"name":"Press"')"
+does window close --window "$wide"
+waits closed "$wide"
+does window focus --window "$old"
 has "typing in an X11 window" '"text":"plain"' b window read --window "$old"
+does mouse click --window "$old" --ref "$(ref "$old" '"name":"Cancel"')"
+waits closed "$old"
 crash "$(sway_of fast)"
 waits ended fast
 no "a started sway that died says so" "compositor fast is gone: sway ended" b window focus --window "$old"

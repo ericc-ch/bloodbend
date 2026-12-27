@@ -20,7 +20,7 @@ struct Names {
     get_address: Method, process_id: Method
     attributes: Method, role: Method, role_name: Method, state: Method, children: Method, relations: Method
     actions: Method, action_name: Method, do_action: Method
-    get_text: Method, set_text: Method, grab_focus: Method
+    get_text: Method, set_text: Method, grab_focus: Method, extents: Method, object_at: Method
 }
 
 priv fn named(interface: dbus.protocol.InterfaceName, member: str) -> Method fails { dbus.protocol.Invalid } {
@@ -36,6 +36,7 @@ priv fn names() -> Names fails { Error } {
         let accessible = dbus.protocol.InterfaceName.parse("org.a11y.atspi.Accessible")?
         let action = dbus.protocol.InterfaceName.parse("org.a11y.atspi.Action")?
         let text = dbus.protocol.InterfaceName.parse("org.a11y.atspi.Text")?
+        let component = dbus.protocol.InterfaceName.parse("org.a11y.atspi.Component")?
         Names {
             a11y: known("org.a11y.Bus", "/org/a11y/bus")?
             root: known("org.a11y.atspi.Registry", "/org/a11y/atspi/accessible/root")?
@@ -58,7 +59,9 @@ priv fn names() -> Names fails { Error } {
             do_action: named(action, "DoAction")?
             get_text: named(text, "GetText")?
             set_text: named(dbus.protocol.InterfaceName.parse("org.a11y.atspi.EditableText")?, "SetTextContents")?
-            grab_focus: named(dbus.protocol.InterfaceName.parse("org.a11y.atspi.Component")?, "GrabFocus")?
+            grab_focus: named(component, "GrabFocus")?
+            extents: named(component, "GetExtents")?
+            object_at: named(component, "GetAccessibleAtPoint")?
         }
     } catch { dbus.protocol.Invalid { what } => fail .Protocol(what.clone()) }
 }

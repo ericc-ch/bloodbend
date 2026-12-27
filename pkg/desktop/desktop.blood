@@ -87,6 +87,7 @@ pub service Windows {
     fn focus(id: WindowId) fails { Error };
     fn focus_slides() -> bool;
     fn picture(id: WindowId) -> image.Image fails { Error };
+    fn place(id: WindowId) -> Rect fails { Error };
     fn close(id: WindowId) fails { Error };
     fn launch(command: Vec<str>) fails { Error };
     fn is_from_launch(id: WindowId) -> bool fails { Error };
@@ -161,10 +162,14 @@ pub struct Node {
 
 pub fn Node.is_notice(node: Node) -> bool { node.handle.path.is_empty() }
 
+@derive(Copy, Eq, Show)
+pub struct Spot { pub x: i32, pub y: i32, pub window_w: i32, pub window_h: i32 }
+
 pub service Tree {
     fn read(of: Window) -> Vec<Node> fails { Error };
     fn look(at: Handle) -> Option<(str, str)> fails { Error };
     fn press(at: Handle) fails { Error };
     fn fill(at: Handle, text: str) -> bool fails { Error };
     fn grab(at: Handle) fails { Error };
+    fn spot(at: Handle) -> Spot fails { Error };
 }

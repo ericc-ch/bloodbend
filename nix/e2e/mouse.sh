@@ -60,6 +60,8 @@ switch_and_click
 [ "$(pressed_at)" = "$still" ] || fail "a click right after a focus waits for the window to slide in: $(pressed_at), not $still" "$(seen)"
 checks=$((checks + 1))
 niri msg action load-config-file
+does window focus --window "$aside"
+no "a control of a tiled window" "only a floating one" b mouse click --window "$aside" --ref "$(ref "$aside" '"name":"OK"')"
 does window close --window "$aside"
 does window focus --window "$viewer"
 
@@ -70,6 +72,12 @@ does keyboard press --window "$words" --keys Home
 does keyboard press --window "$words" --keys ctrl+shift+Right
 does mouse drag --window "$words" --from 550,349 --to 720,349
 does window wait-for-text --window "$words" --text " betaalpha"
-does window close --window "$words"
+cancel_it=$(ref "$words" '"name":"Cancel"')
+no "neither a ref nor a position" "either a ref, or both x and y" b mouse click --window "$words"
+no "both a ref and a position" "either a ref, or both x and y" b mouse click --window "$words" --ref "$cancel_it" --x 1 --y 1
+no "half a position" "either a ref, or both x and y" b mouse move --window "$words" --x 1
+no "a ref of another window" "not in $viewer" b mouse click --window "$viewer" --ref "$cancel_it"
+has "a click on a control of a floating window" "($cancel_it)" b mouse click --window "$words" --ref "$cancel_it"
+waits closed "$words"
 does window focus --window "$viewer"
 

@@ -85,7 +85,7 @@ bindsym --locked --inhibited Mod4+Shift+Escape exec bloodbend stop
 | `compositor` | `list`, `start`, `stop` | |
 | `window` | `list`, `read`, `wait-for-text`, `wait-for-text-gone`, `screenshot`, `focus`, `close` | in the background, apart from `focus`. `screenshot` replaces your clipboard on niri |
 | `control` | `read`, `click`, `fill`, `focus`, by the refs that `window read` prints | in the background, apart from `focus` |
-| `mouse` | `click`, `move`, `scroll`, `drag`, `down`, `up` | in the focused window, with the compositor's mouse: yours on your desktop |
+| `mouse` | `click`, `move`, `scroll`, `drag`, `down`, `up` | in the focused window, on a control by ref or at a position, with the compositor's mouse: yours on your desktop |
 | `keyboard` | `type`, `insert`, `press`, `down`, `up` | in the focused window, with the compositor's keyboard: yours on your desktop |
 | `screen` | `screenshot` | on the compositor's screen: the focused monitor if there are several |
 | | `execute`, `launch`, `status` | |
@@ -93,6 +93,9 @@ bindsym --locked --inhibited Mod4+Shift+Escape exec bloodbend stop
 
 Every command prints JSON. A failed one prints `{"error": "..."}` and has an exit code other than 0. Only `--help` and
 `--version` print text.
+
+The mouse finds a control by ref only where the app and the compositor both say where it is, and fails with the reason
+elsewhere. In a wland that works for most apps. On niri the window has to be floating.
 
 The mouse moves along a curve, and clicks and keys have uneven pauses, as from a person. `--instant` turns that off.
 

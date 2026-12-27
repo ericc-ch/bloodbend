@@ -1,0 +1,79 @@
+namespace atspi
+
+const IN_WINDOW: u32 = 1
+const LEVELS: u64 = 100
+const SPOT_TRIES: u64 = 20
+const SPOT_WAIT_MS: i64 = 25
+
+@derive(Copy, Eq, Show)
+pub struct Spot { pub x: i32, pub y: i32, pub window_w: i32, pub window_h: i32 }
+
+@derive(Copy, Eq, Show)
+struct Extents { x: i32, y: i32, w: i32, h: i32 }
+
+pub fn Client.spot(mut c: Client, at: Object) -> Spot needs { std.sys.Clock, std.sys.Net, std.sys.Poll } fails { Error } {
+    let window = c.window_around(at)?
+    for _ in 0..SPOT_TRIES {
+        return c.spot_now(window, at) catch {
+            Error.NoPosition | Error.OutOfView | Error.Covered(_) => { std.sys.Clock.sleep(std.time.millis(SPOT_WAIT_MS)); continue }
+            e => fail e
+        }
+    }
+    c.spot_now(window, at)?
+}
+
+priv fn Client.spot_now(mut c: Client, window: Object, at: Object) -> Spot needs { std.sys.Clock, std.sys.Net, std.sys.Poll } fails { Error } {
+    let frame = c.extents(window)? ?? fail .NoPosition
+    let own = c.extents(at)? ?? fail .NoPosition
+    let (x, y) = (own.x + own.w / 2, own.y + own.h / 2)
+    if x < frame.x || y < frame.y || x >= frame.x + frame.w || y >= frame.y + frame.h { fail .OutOfView }
+    let there = c.object_at(window, x, y)? ?? fail .Covered(.None)
+    if !c.is_within(there, at)? { fail .Covered(c.identify(there)?) }
+    Spot { x: x - frame.x, y: y - frame.y, window_w: frame.w, window_h: frame.h }
+}
+
+priv fn Client.extents(mut c: Client, at: Object) -> Option<Extents> needs { std.sys.Clock, std.sys.Net, std.sys.Poll } fails { Error } {
+    let ask = c.call(at, c.names.extents, [.Uint32(IN_WINDOW)], [.Struct([.Int32, .Int32, .Int32, .Int32])])
+    extents_in(c.ask(ask)?)
+}
+
+priv fn Client.parent(mut c: Client, at: Object) -> Option<Object> needs { std.sys.Clock, std.sys.Net, std.sys.Poll } fails { Error } {
+    object_in(unwrapped(c.ask(c.property(at, c.names.accessible, "Parent"))?))?
+}
+
+priv fn Client.is_application(mut c: Client, at: Object) -> bool needs { std.sys.Clock, std.sys.Net, std.sys.Poll } fails { Error } {
+    let ask = c.call(at, c.names.role, [], [.Uint32])
+    Role.of(number_in(c.ask(ask)?)) == .Application
+}
+
+priv fn Client.window_around(mut c: Client, at: Object) -> Object needs { std.sys.Clock, std.sys.Net, std.sys.Poll } fails { Error } {
+    let one = at.clone()
+    for _ in 0..LEVELS {
+        let above = c.parent(one)? ?? fail .NoPosition
+        if c.is_application(above)? { return one }
+        one = above
+    }
+    fail .NoPosition
+}
+
+priv fn Client.object_at(mut c: Client, window: Object, x: i32, y: i32) -> Option<Object> needs { std.sys.Clock, std.sys.Net, std.sys.Poll } fails { Error } {
+    let found: Option<Object> = .None
+    let one = window.clone()
+    for _ in 0..LEVELS {
+        let ask = c.call(one, c.names.object_at, [.Int32(x), .Int32(y), .Uint32(IN_WINDOW)], [.Struct([.Str, .Path])])
+        let below = object_in(c.ask(ask)?)? ?? break
+        if below == one { break }
+        found = .Some(below.clone())
+        one = below
+    }
+    found
+}
+
+priv fn Client.is_within(mut c: Client, inner: Object, outer: Object) -> bool needs { std.sys.Clock, std.sys.Net, std.sys.Poll } fails { Error } {
+    let one = inner.clone()
+    for _ in 0..LEVELS {
+        if one == outer { return true }
+        one = c.parent(one)? ?? return false
+    }
+    false
+}

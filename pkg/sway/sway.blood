@@ -3,7 +3,7 @@ namespace sway
 @derive(Eq, Show)
 pub struct Instance { pub name: str, pub pid: u32, pub display: str, pub socket: str }
 
-priv struct Seen { window: desktop.Window, identifier: Option<str> }
+priv struct Seen { window: desktop.Window, identifier: Option<str>, place: desktop.Rect }
 
 pub layer Windows.Sway(at: Instance, launch_file: str): desktop.Windows needs { fds.Fds, std.sys.Fs, std.sys.Net, std.sys.Unix, std.tasks.Tasks } {
     fn version() -> str fails { desktop.Error } {
@@ -32,6 +32,11 @@ pub layer Windows.Sway(at: Instance, launch_file: str): desktop.Windows needs { 
         let seen = windows_in(at)?.find({ w => w.window.id == id }) ?? fail .Refused("there is no window $id")
         let identifier = seen.identifier ?? fail .Refused("this version of sway can't take a picture of one window; use `screen screenshot`")
         wayland_desktop.window_picture(at.display, identifier)?
+    }
+    fn place(id: desktop.WindowId) -> desktop.Rect fails { desktop.Error } {
+        let seen = windows_in(at)?.find({ w => w.window.id == id }) ?? fail .Refused("there is no window $id")
+        let on = screen(at)?
+        desktop.Rect { x: seen.place.x - on.x, y: seen.place.y - on.y, ..seen.place }
     }
     fn close(id: desktop.WindowId) fails { desktop.Error } { command(at, "[con_id=${id.number()?}] kill")? }
     fn launch(words: Vec<str>) fails { desktop.Error } {
@@ -65,6 +70,7 @@ priv fn collect(node: Node, workspace: Option<str>, compositor: str, mut out: Ve
                 workspace: on.clone(), focused: node.focused, floating: node.r#type == "floating_con", visible: node.visible ?? false
             }
             identifier: node.foreign_toplevel_identifier.clone()
+            place: desktop.Rect { x: node.rect.x + node.window_rect.x, y: node.rect.y + node.window_rect.y, w: node.window_rect.width, h: node.window_rect.height }
         })
     }
     for one in node.nodes { collect(one, on, compositor, mut out) }

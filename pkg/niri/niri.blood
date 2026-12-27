@@ -50,8 +50,10 @@ priv struct OutputReply { @std.Json(rename: "FocusedOutput") output: Option<RawO
 @derive(std.Json)
 priv struct RawWindow {
     id: u64, title: Option<str>, app_id: Option<str>, pid: Option<i32>
-    workspace_id: Option<u64>, is_focused: bool, is_floating: bool
+    workspace_id: Option<u64>, is_focused: bool, is_floating: bool, layout: Option<RawLayout>
 }
+@derive(std.Json)
+priv struct RawLayout { tile_pos_in_workspace_view: Option<Vec<f64>>, window_offset_in_tile: Vec<f64>, window_size: Vec<i32> }
 @derive(std.Json)
 priv struct OutputsReply { @std.Json(rename: "Outputs") outputs: Map<str, RawOutput> }
 @derive(std.Json)
@@ -119,11 +121,21 @@ pub layer Windows.Niri(at: Instance, origin: Origin, picture_file: str): desktop
         }
         fail .Unavailable("niri didn't take a picture of window $id in time")
     }
+    fn place(id: desktop.WindowId) -> desktop.Rect fails { desktop.Error } {
+        let number = id.number()?
+        let r: WindowsReply = query(at.socket, "\"Windows\"")?
+        let window = r.windows.find({ w => w.id == number }) ?? fail .Refused("there is no window $id")
+        let layout = window.layout ?? fail .Refused("this version of niri doesn't say where a window is on the screen; $BY_POSITION")
+        let tile = layout.tile_pos_in_workspace_view ?? fail .Refused("niri doesn't say where a tiled window is on the screen, only a floating one; $BY_POSITION")
+        let (offset, size) = (layout.window_offset_in_tile, layout.window_size)
+        desktop.Rect { x: (tile[0] + offset[0]).round().to_i32(), y: (tile[1] + offset[1]).round().to_i32(), w: size[0], h: size[1] }
+    }
     fn close(id: desktop.WindowId) fails { desktop.Error } { act(at, .CloseWindow { id: id.number()? })? }
     fn launch(command: Vec<str>) fails { desktop.Error } { act(at, .Spawn { command: command.clone() })? }
     fn is_from_launch(_id: desktop.WindowId) -> bool { false }
 }
 
+const BY_POSITION: str = "give a position instead, from `screen screenshot`"
 const PNG_END: str = "IEND"
 const PNG_CHECKSUM_BYTES: u64 = 4
 

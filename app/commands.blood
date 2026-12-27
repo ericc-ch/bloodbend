@@ -50,11 +50,12 @@ pub enum Cmd {
       tools.control.click({ ref: string }): Promise<Done>
       tools.control.fill({ ref: string, text: string }): Promise<Done>
       tools.control.focus({ ref: string }): Promise<Done>
-      tools.mouse.click({ window: string, x: number, y: number, button?: "left" | "right" | "middle", count?: 1 | 2 | 3, holding?: string, instant?: boolean }): Promise<Done>
-      tools.mouse.down({ window: string, x: number, y: number, button?: "left" | "right" | "middle", releaseAfterMs: number, instant?: boolean }): Promise<Done>
+        // click, down, move and scroll need either ref, or x and y
+      tools.mouse.click({ window: string, ref?: string, x?: number, y?: number, button?: "left" | "right" | "middle", count?: 1 | 2 | 3, holding?: string, instant?: boolean }): Promise<Done>
+      tools.mouse.down({ window: string, ref?: string, x?: number, y?: number, button?: "left" | "right" | "middle", releaseAfterMs: number, instant?: boolean }): Promise<Done>
       tools.mouse.up({ window: string, button?: "left" | "right" | "middle" }): Promise<Done>
-      tools.mouse.move({ window: string, x: number, y: number, instant?: boolean }): Promise<Done>
-      tools.mouse.scroll({ window: string, x: number, y: number, down?: number, right?: number, instant?: boolean }): Promise<Done>
+      tools.mouse.move({ window: string, ref?: string, x?: number, y?: number, instant?: boolean }): Promise<Done>
+      tools.mouse.scroll({ window: string, ref?: string, x?: number, y?: number, down?: number, right?: number, instant?: boolean }): Promise<Done>
       tools.mouse.drag({ window: string, from: Point, to: Point, instant?: boolean }): Promise<Done>
       tools.keyboard.type({ window: string, text: string, instant?: boolean }): Promise<Done>
       tools.keyboard.insert({ window: string, text: string }): Promise<Done>
@@ -85,7 +86,7 @@ pub enum Cmd {
     Window(WindowCmd)
     @cli.Command(help: "Read, click, fill and focus buttons, fields and other controls by ref")
     Control(ControlCmd)
-    @cli.Command(help: "Click, move, scroll, drag and hold a button at a position")
+    @cli.Command(help: "Click, move, scroll, drag and hold a button, on a control or at a position")
     Mouse(MouseCmd)
     @cli.Command(help: "Type or insert text, press and hold keys")
     Keyboard(KeyboardCmd)
@@ -386,8 +387,7 @@ pub enum ControlCmd {
     Works like a plain left click. The user's mouse doesn't move, and the focus doesn't change.
     Returns at once, while the app may still be reacting. Use `window wait-for-text` to wait for the result.
 
-    For a right click, a double click or ctrl+click, use `bloodbend mouse click`. That needs a position: find it in
-    a `screen screenshot`, because no command prints the position of a ref.
+    For a right click, a double click or ctrl+click, use `bloodbend mouse click` with --ref.
     For a context menu in Chromium: `control focus` the control, then `keyboard press --keys Menu`.
 
     Example:
@@ -426,7 +426,14 @@ pub enum ControlCmd {
 @derive(cli.Command)
 pub enum MouseCmd {
     @cli.Command(help: """
-    Click at a position
+    Click a control or a position
+
+    Give either --ref, for the middle of a control, or --x and --y. The output says which position was clicked.
+    --ref asks the app and the compositor where the control is. The command fails and says why if:
+    - the control is covered or scrolled out of sight
+    - the window is tiled in niri. A floating one works
+    - the app's positions don't fit its window, as in Chromium and GTK 3 apps in sway and niri. In wland they fit
+    For the last two, use --x and --y, from a `screen screenshot`.
 
     The mouse moves to the position along a curve, with uneven pauses, as a person does. Takes up to 2 seconds.
 
@@ -434,22 +441,25 @@ pub enum MouseCmd {
     window got the click.
 
     Examples:
+      bloodbend mouse click --window work:1 --ref e1-7 --button right
       bloodbend mouse click --window work:1 --x 400 --y 220
       bloodbend mouse click --window work:1 --x 400 --y 220 --button right
       bloodbend mouse click --window work:1 --x 400 --y 220 --holding ctrl     # ctrl+click
     """)
     Click {
         @cli.Command(help: "The window you mean. Fails if this window doesn't have the focus", value_name: "ID") window: desktop.WindowId
-        @cli.Command(help: "Pixels from the left of the screen") x: i32
-        @cli.Command(help: "Pixels from the top of the screen") y: i32
+        @cli.Command(help: "The control to go to, from `bloodbend window read`. Give this, or --x and --y", value_name: "REF") r#ref: Option<str>
+        @cli.Command(help: "Pixels from the left of the screen") x: Option<i32>
+        @cli.Command(help: "Pixels from the top of the screen") y: Option<i32>
         @cli.Command(help: "Which button", default: "left") button: desktop.Button
         @cli.Command(help: "2 for a double click, 3 for a triple click", default: "1") count: u32
         @cli.Command(help: "Keys to hold down during the click: ctrl, shift, alt or super, joined with +", value_name: "KEYS") holding: Option<str>
         @cli.Command(help: "Jump to the position, without human-like movement and pauses. Some apps, such as games, miss input that fast") instant: bool
     }
     @cli.Command(help: """
-    Press a mouse button at a position and keep it down
+    Press a mouse button on a control or at a position and keep it down
 
+    Give either --ref, or --x and --y: see `bloodbend mouse click --help`.
     For a drag with stops on the way, or for a game where you hold a button. The mouse moves to the position along a
     curve, as a person does. While the button is down, you can use `mouse move`, `mouse scroll` and the keyboard.
     If another window covers the position, the command lets go again, fails, and says which window got the press.
@@ -469,8 +479,9 @@ pub enum MouseCmd {
     """)
     Down {
         @cli.Command(help: "The window you mean. Fails if this window doesn't have the focus", value_name: "ID") window: desktop.WindowId
-        @cli.Command(help: "Pixels from the left of the screen") x: i32
-        @cli.Command(help: "Pixels from the top of the screen") y: i32
+        @cli.Command(help: "The control to go to, from `bloodbend window read`. Give this, or --x and --y", value_name: "REF") r#ref: Option<str>
+        @cli.Command(help: "Pixels from the left of the screen") x: Option<i32>
+        @cli.Command(help: "Pixels from the top of the screen") y: Option<i32>
         @cli.Command(help: "Which button", default: "left") button: desktop.Button
         @cli.Command(help: "Let go after this many milliseconds, 1 to 60000", value_name: "MS") release_after_ms: u64
         @cli.Command(help: "Jump to the position, without human-like movement and pauses. Some apps, such as games, miss input that fast") instant: bool
@@ -489,34 +500,40 @@ pub enum MouseCmd {
         @cli.Command(help: "Which button", default: "left") button: desktop.Button
     }
     @cli.Command(help: """
-    Move the mouse to a position without clicking
+    Move the mouse to a control or a position without clicking
 
+    Give either --ref, or --x and --y: see `bloodbend mouse click --help`.
     Use it to open tooltips and hover menus. If another window covers the position, that window gets the mouse.
     The mouse moves along a curve, as a person does. Takes up to 1 second.
 
-    Example:
+    Examples:
+      bloodbend mouse move --window work:1 --ref e1-7
       bloodbend mouse move --window work:1 --x 400 --y 220
     """)
     Move {
         @cli.Command(help: "The window you mean. Fails if this window doesn't have the focus", value_name: "ID") window: desktop.WindowId
-        @cli.Command(help: "Pixels from the left of the screen") x: i32
-        @cli.Command(help: "Pixels from the top of the screen") y: i32
+        @cli.Command(help: "The control to go to, from `bloodbend window read`. Give this, or --x and --y", value_name: "REF") r#ref: Option<str>
+        @cli.Command(help: "Pixels from the left of the screen") x: Option<i32>
+        @cli.Command(help: "Pixels from the top of the screen") y: Option<i32>
         @cli.Command(help: "Jump to the position, without human-like movement and pauses. Some apps, such as games, miss input that fast") instant: bool
     }
     @cli.Command(help: """
-    Turn the mouse wheel at a position
+    Turn the mouse wheel over a control or a position
 
+    Give either --ref, or --x and --y: see `bloodbend mouse click --help`.
     Needs --down, --right or both. If another window covers the position, that window scrolls instead, and the
     command doesn't notice. Check with `screen screenshot` if you aren't sure.
     The mouse moves along a curve and the wheel turns unevenly, as a person does. Takes up to 6 seconds.
 
-    Example:
+    Examples:
+      bloodbend mouse scroll --window work:1 --ref e1-7 --down 5
       bloodbend mouse scroll --window work:1 --x 400 --y 300 --down 5
     """)
     Scroll {
         @cli.Command(help: "The window you mean. Fails if this window doesn't have the focus", value_name: "ID") window: desktop.WindowId
-        @cli.Command(help: "Pixels from the left of the screen") x: i32
-        @cli.Command(help: "Pixels from the top of the screen") y: i32
+        @cli.Command(help: "The control to go to, from `bloodbend window read`. Give this, or --x and --y", value_name: "REF") r#ref: Option<str>
+        @cli.Command(help: "Pixels from the left of the screen") x: Option<i32>
+        @cli.Command(help: "Pixels from the top of the screen") y: Option<i32>
         @cli.Command(help: "Wheel notches down, or up when negative. At most 50", default: "0") down: i32
         @cli.Command(help: "Wheel notches right, or left when negative. At most 50", default: "0") right: i32
         @cli.Command(help: "Jump to the position, without human-like movement and pauses. Some apps, such as games, miss input that fast") instant: bool
@@ -524,6 +541,7 @@ pub enum MouseCmd {
     @cli.Command(help: """
     Drag with the left button from one position to another
 
+    To drag from one control to another, use `mouse down`, `mouse move` and `mouse up`: they take a --ref.
     If another window covers a position, that window gets the drag, and the command doesn't notice. Check with
     `screen screenshot` if you aren't sure.
     The mouse moves along a curve, with uneven pauses, as a person does. Takes up to 3 seconds.

@@ -17,7 +17,7 @@ struct X11Properties { class: Option<str> }
 
 @derive(std.Json)
 struct Node {
-    id: u64, r#type: str, name: Option<str>, focused: bool, rect: Rect
+    id: u64, r#type: str, name: Option<str>, focused: bool, rect: Rect, window_rect: Rect
     pid: Option<i32>, app_id: Option<str>, visible: Option<bool>
     foreign_toplevel_identifier: Option<str>, window_properties: Option<X11Properties>
     nodes: Vec<Node>, floating_nodes: Vec<Node>

@@ -9,6 +9,9 @@ pub enum Error {
     CannotPress(Vec<str>)
     PressRefused
     CannotFocus
+    NoPosition
+    OutOfView
+    Covered(Option<Identity>)
 }
 
 pub fn Error.message(e: Error) -> str {
@@ -20,6 +23,9 @@ pub fn Error.message(e: Error) -> str {
         .CannotPress(actions) => if actions.is_empty() { "it has no action" } else { "its actions are ${std.text.join(actions, ", ")}" }
         .PressRefused => "the app didn't accept the press"
         .CannotFocus => "the app can't move the keyboard to it"
+        .NoPosition => "the app doesn't say where it is"
+        .OutOfView => "it isn't in the visible part of its window"
+        .Covered(other) => "the app says ${if other is .Some(one) { "${one.role_name} ${std.json.encode(one.name)}" } else { "something else" }} is at that place"
     }
 }
 

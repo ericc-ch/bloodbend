@@ -30,6 +30,8 @@ has "its whole screen" "$(picture pob.png 1000x700)" b screen screenshot --compo
 does control click --ref "$(ref "$sums" '"role":"toggle button","name":"Main Menu"')"
 does window wait-for-text --window "$sums" --text "Result Format"
 does mouse click --window "$sums" --x 30 --y 400
+for key in C 7 × 6 =; do has "a click on $key" "clicked " b mouse click --window "$sums" --ref "$(ref "$sums" "\"role\":\"button\",\"name\":\"$key\"")"; done
+has "a mouse clicks the right controls" '"text":"42"' b window read --window "$sums" --containing "text box"
 does window wait-for-text-gone --window "$sums" --text "Result Format"
 
 display=$(b execute --code 'return (await tools.compositor.list()).compositors.find((c) => c.name === "pob").waylandDisplay' | grep -o '/[^"]*')
@@ -62,6 +64,9 @@ cat > "$work/drop.html" <<'X'
 <div draggable="true" ondragstart="event.dataTransfer.setData('text/plain', 'x')" style="position: absolute; left: 100px; top: 200px; width: 200px; height: 100px; background: red"></div>
 <div ondragover="event.preventDefault()" ondrop="event.preventDefault(); document.title = 'dropped'" style="position: absolute; left: 600px; top: 200px; width: 200px; height: 200px; background: blue"></div>
 <textarea aria-label="Words"></textarea><p id="dot">moving</p>
+<button style="position: absolute; left: 100px; top: 500px" oncontextmenu="event.preventDefault(); document.title = 'right click'">Menu</button>
+<button style="position: absolute; left: 300px; top: 500px">Hidden</button><div style="position: absolute; left: 280px; top: 480px; width: 200px; height: 80px; background: green"></div>
+<button style="position: absolute; left: 100px; top: 3000px">Below</button>
 <script>let at = 0; (function spin() { dot.style.marginLeft = (at = (at + 4) % 200) + 'px'; requestAnimationFrame(spin) })()</script>
 X
 drop=$(opened_on pob chromium --user-data-dir="$work/drop" --no-first-run "$work/drop.html")
@@ -70,6 +75,11 @@ does mouse drag --window "$drop" --from 200,350 --to 700,400
 does window wait-for-text --window "$drop" --text dropped
 does mouse click --window "$drop" --x 500 --y 600 --holding ctrl
 does window wait-for-text --window "$drop" --text "ctrl was held"
+menu=$(ref "$drop" '"name":"Menu"')
+has "a program clicks a control with the right button" "($menu)" b execute --code "return await tools.mouse.click({ window: '$drop', ref: '$menu', button: 'right' })"
+does window wait-for-text --window "$drop" --text "right click"
+no "a covered control" "covered or scrolled out of sight" b mouse click --window "$drop" --ref "$(ref "$drop" '"name":"Hidden"')"
+no "a control below the page" "scroll to it first" b mouse click --window "$drop" --ref "$(ref "$drop" '"name":"Below"')"
 does control focus --ref "$(ref "$drop" Words)"
 does keyboard insert --window "$drop" --text 'a 😀'
 does window wait-for-text --window "$drop" --text 'a 😀'

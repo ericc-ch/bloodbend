@@ -35,6 +35,9 @@ blood pkg add github:ericc-ch/bloodbend@COMMIT --path pkg/dbus --caps .Clock,.En
 - `set_text` returns `false` if the control didn't take the text.
 - `focus` returns once the control says it is focused, and otherwise fails with `CannotFocus`.
 - Failures are `atspi.Error`. A desktop without an accessibility bus is `Error.Off`.
+- `Client.spot` gives the middle of an element inside its window, and the size the application says that window has. It asks
+  the application which element is at that point, and fails with `Covered` if it's another one. Compare the size with the
+  window on the screen before you use the point: some toolkits count the shadow too.
 
 ## Limits
 

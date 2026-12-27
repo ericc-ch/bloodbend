@@ -24,7 +24,7 @@ return [(await tools.status()).stopped, controls.some((one) => one.text === "swa
 X
 
 mark
-has "a program moves, scrolls and drags" '["moved the mouse to 700,500","scrolled","dragged to 800,500"]' b execute --file - <<X
+has "a program moves, scrolls and drags" '["moved the mouse to 700,500","scrolled at 700,500","dragged to 800,500"]' b execute --file - <<X
 const window = '$viewer';
 await tools.window.focus({ window });
 const moved = await tools.mouse.move({ window, x: 700, y: 500 });

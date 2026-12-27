@@ -19,8 +19,8 @@ pub fn Step.describe(s: Step, known: Outlines) -> str {
         .Launch { compositor, command, .. } => "launch ${if command.is_empty() { "nothing" } else { command[0] }} on $compositor"
         .CloseWindow { window } => "close window $window"
         .ClickControl { r#ref } => "click ${known.describe(r#ref)}"
-        .ClickMouse { window, x, y, button, count, holding, instant: _ } => "${button.name()} click x$count at $x,$y in window $window${if holding.is_empty() { "" } else { " holding $holding" }}"
-        .MoveMouse { window, x, y, instant: _ } => "move the mouse to $x,$y in window $window"
+        .ClickMouse { window, r#ref, x, y, button, count, holding, instant: _ } => "${button.name()} click x$count at ${place_of(r#ref, x, y, known)} in window $window${if holding.is_empty() { "" } else { " holding $holding" }}"
+        .MoveMouse { window, r#ref, x, y, instant: _ } => "move the mouse to ${place_of(r#ref, x, y, known)} in window $window"
         .FocusControl { r#ref } => "focus ${known.describe(r#ref)}"
         .FillControl { r#ref, text } => "fill ${known.describe(r#ref)} with ${text.char_count()} characters"
         .TypeText { window, text, instant: _ } => "type ${text.char_count()} characters in window $window"
@@ -28,9 +28,9 @@ pub fn Step.describe(s: Step, known: Outlines) -> str {
         .PressKeys { window, keys, instant: _ } => "press ${named_in_log(keys)} in window $window"
         .HoldKeys { window, keys, release_after_ms } => "hold ${named_in_log(keys)} for at most $release_after_ms ms in window $window"
         .ReleaseKeys { window, keys } => "let go of ${named_in_log(keys)} in window $window"
-        .HoldButton { window, x, y, button, release_after_ms, instant: _ } => "hold the ${button.name()} button at $x,$y for at most $release_after_ms ms in window $window"
+        .HoldButton { window, r#ref, x, y, button, release_after_ms, instant: _ } => "hold the ${button.name()} button at ${place_of(r#ref, x, y, known)} for at most $release_after_ms ms in window $window"
         .ReleaseButton { window, button } => "let go of the ${button.name()} button in window $window"
-        .ScrollMouse { window, x, y, down, right, instant: _ } => "scroll $down down and $right right at $x,$y in window $window"
+        .ScrollMouse { window, r#ref, x, y, down, right, instant: _ } => "scroll $down down and $right right at ${place_of(r#ref, x, y, known)} in window $window"
         .DragMouse { window, from, to, instant: _ } => "drag ${from.x},${from.y} to ${to.x},${to.y} in window $window"
     }
 }
@@ -76,12 +76,17 @@ priv fn perform(step: Step, paths: Paths, state: std.sync.Mutex<State>, holds: H
             guard.Hands.focus_control(r.window, r.handle)?
             "focused ${r.id}"
         }
-        .ClickMouse { window, x, y, button, count, holding, instant } => {
+        .ClickMouse { window, r#ref, x, y, button, count, holding, instant } => {
             holds.check_free(window.compositor, .Button(button))?
-            left_at(state, window, guard.Hands.click(window, desktop.Point { x, y }, button, count, holding, holds.modifiers(window.compositor), pace(state, window, instant))?)
-            "clicked $x,$y"
+            let to = aimed(window, r#ref, x, y, state)?
+            left_at(state, window, guard.Hands.click(window, to.at, button, count, holding, holds.modifiers(window.compositor), pace(state, window, instant))?)
+            "clicked ${to.named}"
         }
-        .MoveMouse { window, x, y, instant } => { left_at(state, window, guard.Hands.hover(window, desktop.Point { x, y }, pace(state, window, instant))?); "moved the mouse to $x,$y" }
+        .MoveMouse { window, r#ref, x, y, instant } => {
+            let to = aimed(window, r#ref, x, y, state)?
+            left_at(state, window, guard.Hands.hover(window, to.at, pace(state, window, instant))?)
+            "moved the mouse to ${to.named}"
+        }
         .TypeText { window, text, instant } => {
             holds.check_no_keys(window.compositor)?
             guard.Hands.type_text(window, text, instant)?
@@ -104,9 +109,10 @@ priv fn perform(step: Step, paths: Paths, state: std.sync.Mutex<State>, holds: H
             holds.let_go(window, .Keys(gestures.parse_chord(keys)?), keys)?
             "let go of $keys"
         }
-        .HoldButton { window, x, y, button, release_after_ms, instant } => {
+        .HoldButton { window, r#ref, x, y, button, release_after_ms, instant } => {
             check_hold(holds, window, .Button(button), release_after_ms)?
-            left_at(state, window, guard.Hands.hold_button(window, desktop.Point { x, y }, button, pace(state, window, instant))?)
+            let to = aimed(window, r#ref, x, y, state)?
+            left_at(state, window, guard.Hands.hold_button(window, to.at, button, pace(state, window, instant))?)
             note_hold(holds, Hold { ticket: caller.ticket, window: window.clone(), grip: .Button(button), named: "the ${button.name()} button", program: program.clone(), since_ns: std.sys.Clock.now(), release_after_ms, stopped_before: caller.stopped_before.clone() })
         }
         .ReleaseButton { window, button } => {
@@ -114,7 +120,11 @@ priv fn perform(step: Step, paths: Paths, state: std.sync.Mutex<State>, holds: H
             holds.let_go(window, .Button(button), named)?
             "let go of $named"
         }
-        .ScrollMouse { window, x, y, down, right, instant } => { left_at(state, window, guard.Hands.scroll(window, desktop.Point { x, y }, down, right, pace(state, window, instant))?); "scrolled" }
+        .ScrollMouse { window, r#ref, x, y, down, right, instant } => {
+            let to = aimed(window, r#ref, x, y, state)?
+            left_at(state, window, guard.Hands.scroll(window, to.at, down, right, pace(state, window, instant))?)
+            "scrolled at ${to.named}"
+        }
         .DragMouse { window, from, to, instant } => {
             holds.check_free(window.compositor, .Button(.Left))?
             left_at(state, window, guard.Hands.drag(window, from, to, pace(state, window, instant))?)
@@ -122,6 +132,24 @@ priv fn perform(step: Step, paths: Paths, state: std.sync.Mutex<State>, holds: H
         }
     }
     Done { window: opened, text }
+}
+
+priv struct Aimed { at: desktop.Point, named: str }
+
+priv fn aimed(window: desktop.WindowId, r#ref: Option<str>, x: Option<i32>, y: Option<i32>, state: std.sync.Mutex<State>) -> Aimed needs { desktop.Tree, guard.Hands } fails { desktop.Error } {
+    match (r#ref, x, y) {
+        (.Some(id), .None, .None) => {
+            let r = same_control(ref_in(window, id, state)?)?
+            let at = guard.Hands.aim(window, r.handle)?
+            Aimed { at, named: "${at.x},${at.y} ($id)" }
+        }
+        (.None, .Some(left), .Some(top)) => Aimed { at: desktop.Point { x: left, y: top }, named: "$left,$top" }
+        _ => fail .Invalid("say where: give either a ref, or both x and y")
+    }
+}
+
+priv fn place_of(r#ref: Option<str>, x: Option<i32>, y: Option<i32>, known: Outlines) -> str {
+    if r#ref is .Some(id) { known.describe(id) } else { "${x ?? 0},${y ?? 0}" }
 }
 
 priv fn check_hold(holds: Holds, window: desktop.WindowId, grip: desktop.Grip, release_after_ms: u64) fails { desktop.Error } {

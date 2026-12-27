@@ -156,6 +156,13 @@ priv fn takes_input(s: Surface, x: i32, y: i32) -> bool {
     if s.input is .Some(rects) { rects.any({ r => x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h }) } else { true }
 }
 
+pub fn Scene.place(s: Scene, at: SurfaceId) -> Option<desktop.Rect> {
+    let window = s.surfaces[s.index(at) ?? return .None]
+    let corner = s.position(window)
+    let g = window.geometry()
+    .Some(desktop.Rect { x: corner.x, y: corner.y, w: g.w, h: g.h })
+}
+
 priv fn Scene.point_on(s: Scene, at: SurfaceId) -> Option<Hit> {
     let i = s.index(at) ?? return .None
     let one = s.surfaces[i]

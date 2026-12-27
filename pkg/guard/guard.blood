@@ -42,6 +42,7 @@ pub service Hands {
     fn focus(window: desktop.WindowId) fails { desktop.Error };
     fn close(window: desktop.WindowId) fails { desktop.Error };
     fn launch(command: Vec<str>) fails { desktop.Error };
+    fn aim(window: desktop.WindowId, at: desktop.Handle) -> desktop.Point fails { desktop.Error };
     fn click(window: desktop.WindowId, at: desktop.Point, button: desktop.Button, count: u32, holding: str, already_held: u32, pace: desktop.Pace) -> desktop.Point fails { desktop.Error };
     fn hover(window: desktop.WindowId, at: desktop.Point, pace: desktop.Pace) -> desktop.Point fails { desktop.Error };
     fn drag(window: desktop.WindowId, from_at: desktop.Point, to_at: desktop.Point, pace: desktop.Pace) -> desktop.Point fails { desktop.Error };
@@ -72,6 +73,15 @@ pub layer Hands.Guarded: Hands needs { Gate, desktop.Input, desktop.Tree, deskto
     fn launch(command: Vec<str>) fails { desktop.Error } {
         Gate.open()?
         desktop.Windows.launch(command)?
+    }
+    fn aim(window: desktop.WindowId, at: desktop.Handle) -> desktop.Point fails { desktop.Error } {
+        Gate.admit_focused(window)?
+        let place = desktop.Windows.place(window)?
+        let spot = desktop.Tree.spot(at)?
+        if spot.window_w != place.w || spot.window_h != place.h {
+            fail .Refused("the mouse can't go to this control by ref, because the app counts positions in a window of ${spot.window_w}x${spot.window_h}, but it is ${place.w}x${place.h} on the screen. Many apps count the shadow around the window too. Give a position instead, from `screen screenshot`")
+        }
+        desktop.Point { x: place.x + spot.x, y: place.y + spot.y }
     }
     fn hover(window: desktop.WindowId, at: desktop.Point, pace: desktop.Pace) -> desktop.Point fails { desktop.Error } {
         Gate.admit_focused(window)?
