@@ -20,7 +20,8 @@ JS
 ```
 
 It runs on any Linux on x86_64. The compositors it supports are [niri](https://github.com/niri-wm/niri),
-[sway](https://swaywm.org) and [wland](https://github.com/pithings/wland), which is built in.
+[Hyprland](https://hypr.land) 0.55 or newer, [sway](https://swaywm.org) and [wland](https://github.com/pithings/wland), which
+is built in.
 
 ## Install
 
@@ -138,12 +139,12 @@ you or another agent.
 - `compositor start windowed` starts one as a window in another compositor, and the window's size is its screen's size.
   `--in` takes the name of that compositor, from `compositor list`. For example, `--in niri` opens it on a niri desktop.
 
-| | `--type wland` | `--type sway` | `--type niri` |
-|---|---|---|---|
-| Start | headless | headless or windowed | windowed |
-| Needs | nothing, it's built in | sway | niri |
-| Windows | each fills the screen | side by side, in workspaces | side by side, in workspaces |
-| GPU | no | yes | yes |
+| | `--type wland` | `--type sway` | `--type niri` | `--type hyprland` |
+|---|---|---|---|---|
+| Start | headless | headless or windowed | windowed | windowed, but not in a sway or wland |
+| Needs | nothing, it's built in | sway | niri | Hyprland and a GPU |
+| Windows | each fills the screen | side by side, in workspaces | side by side, in workspaces | side by side, in workspaces |
+| GPU | no | yes | yes | yes |
 
 - wland has no GPU, so apps draw with the CPU. If an app stays blank, turn off its use of the GPU. Chromium and Electron
   apps have `--disable-gpu` for that.
@@ -153,7 +154,7 @@ you or another agent.
 - `--isolated-dbus` gives a compositor its own D-Bus. It needs `dbus-daemon`. Apps there can't reach your keyring, so never
   open your own Chromium profile in one: Chromium deletes the logins that it can't decrypt, for good.
 - `compositor stop` ends a compositor and its apps, and so does `daemon stop`. bloodbend never stops your desktop.
-- Your own niri or sway settings and key bindings don't apply in one that an agent starts.
+- Your own compositor settings and key bindings don't apply in one that an agent starts.
 
 ## Safety
 

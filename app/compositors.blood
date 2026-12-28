@@ -115,13 +115,6 @@ pub fn Compositors.attached(all: Compositors, runtime: str) -> Vec<str> needs { 
     }
 }
 
-pub fn Compositors.sees_a_lock(all: Compositors, runtime: str) -> bool needs { std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Unix } fails { std.sys.IoError } {
-    all.found.with { mut known =>
-        update(mut known, runtime)?
-        known.any({ one => one.reach is .Niri { .. } })
-    }
-}
-
 pub fn Compositors.running(all: Compositors) -> Vec<str> {
     all.started.with { mut started =>
         let out: Vec<str> = []
@@ -163,11 +156,12 @@ pub fn Compositors.start_headless(all: Compositors, name: str, kind: HeadlessTyp
 
 pub fn Compositors.start_windowed(all: Compositors, name: str, kind: WindowedType, inside: str, stops_with: Option<str>, isolated_bus: Option<str>, paths: Paths) needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Unix } fails { desktop.Error, std.sys.IoError } {
     check_new(all, name)?
-    check_installed(match kind { .Sway => SWAY, .Niri => NIRI })?
+    check_installed(match kind { .Sway => SWAY, .Niri => NIRI, .Hyprland => HYPRLAND })?
     let display = all.display_of(inside, paths)?
     let how: How = match kind {
         .Sway => .Sway { place: .Inside { display } }
         .Niri => .Niri { inside: display }
+        .Hyprland => .Hyprland { inside: display }
     }
     all.start(desktop.Life.new(), .None, stops_with, Plan { name: name.clone(), how, isolated_bus: isolated_bus.clone() })?
 }

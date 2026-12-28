@@ -30,7 +30,7 @@ priv fn host(name: str, setup: Setup, up: |Instance, wayland_desktop.Devices| ->
     let told = "${setup.folder}/$name.display"
     std.sys.write_text(told, "")?
     std.sys.write_text(config, config_for(setup.place, told))?
-    let words: Vec<str> = ["env", "-u", "SWAYSOCK", "-u", "I3SOCK", "-u", "NIRI_SOCKET", "-u", "DISPLAY", "-u", "WAYLAND_DISPLAY", "-u", "XDG_SESSION_DESKTOP", "-u", "DESKTOP_SESSION"]
+    let words: Vec<str> = ["env", "-u", "SWAYSOCK", "-u", "I3SOCK", "-u", "NIRI_SOCKET", "-u", "HYPRLAND_INSTANCE_SIGNATURE", "-u", "DISPLAY", "-u", "WAYLAND_DISPLAY", "-u", "XDG_SESSION_DESKTOP", "-u", "DESKTOP_SESSION"]
     if setup.isolated_bus is .Some(bus) { for word in ["-u", "AT_SPI_BUS_ADDRESS", "DBUS_SESSION_BUS_ADDRESS=$bus"] { words.push(word.clone()) } }
     for word in ["XDG_CURRENT_DESKTOP=sway", "XDG_SESSION_TYPE=wayland"] { words.push(word.clone()) }
     match setup.place {
@@ -62,7 +62,7 @@ priv fn config_for(place: Place, told: str) -> str {
     }
     """
     ${size}focus_follows_mouse no
-    exec echo "$$WAYLAND_DISPLAY" > ${quoted(told)}
+    exec echo "$$WAYLAND_DISPLAY" > ${child.quoted(told)}
     """
 }
 

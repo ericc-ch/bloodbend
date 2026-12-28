@@ -40,9 +40,8 @@ pub layer Windows.Sway(at: Instance, launch_file: str): desktop.Windows needs { 
     }
     fn close(id: desktop.WindowId) fails { desktop.Error } { command(at, "[con_id=${id.number()?}] kill")? }
     fn launch(words: Vec<str>) fails { desktop.Error } {
-        let script = "rm -- \"$$0\"\nexec ${std.text.join(words.map { word => quoted(word) }, " ")}\n"
-        std.sys.write_text(launch_file, script) catch { std.sys.IoError { kind, .. } => fail .Unavailable("$launch_file: $kind") }
-        command(at, "exec sh ${quoted(launch_file)}")?
+        std.sys.write_text(launch_file, child.script(words)) catch { std.sys.IoError { kind, .. } => fail .Unavailable("$launch_file: $kind") }
+        command(at, "exec sh ${child.quoted(launch_file)}")?
     }
     fn is_from_launch(_id: desktop.WindowId) -> bool { false }
 }
@@ -76,5 +75,3 @@ priv fn collect(node: Node, workspace: Option<str>, compositor: str, mut out: Ve
     for one in node.nodes { collect(one, on, compositor, mut out) }
     for one in node.floating_nodes { collect(one, on, compositor, mut out) }
 }
-
-fn quoted(word: str) -> str { "'${word.replace("'", "'\\''")}'" }

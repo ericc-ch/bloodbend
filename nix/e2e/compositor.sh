@@ -11,7 +11,7 @@ no "niri's name is for niri" "for compositors that bloodbend finds running" b co
 no "a name with a space" "lowercase letters, digits and - only" b compositor start headless --name "a b" --type wland --size 1000x700
 no "a type that isn't one" "expected one of: wland, sway" b compositor start headless --name other --type mutter --size 1000x700
 no "a screen needs a size" "--size <WxH>" b compositor start headless --name other --type wland
-no "a wland is never a window" "expected one of: sway, niri" b compositor start windowed --name other --type wland --in niri
+no "a wland is never a window" "expected one of: sway, niri, hyprland" b compositor start windowed --name other --type wland --in niri
 no "a screen of no width" "1 to 8192 pixels" b compositor start headless --name other --type wland --size 0x700
 no "a launch says where" "--compositor <NAME>" b launch -- zenity
 no "a compositor that isn't there" "there is no compositor other" b launch --compositor other -- zenity

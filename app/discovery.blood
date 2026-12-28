@@ -3,13 +3,16 @@ namespace bloodbend
 const NIRI: str = "niri"
 const SWAY: str = "sway"
 
-const CONTROLLED: [(str, CompositorType); 2] = [(NIRI, .Niri), (SWAY, .Sway)]
+const HYPRLAND: str = "Hyprland"
+
+const CONTROLLED: [(str, str, CompositorType); 3] = [(NIRI, "niri", .Niri), (SWAY, "sway", .Sway), (HYPRLAND, "hyprland", .Hyprland)]
 
 const DISPLAY: str = "wayland-"
+const WRAPPED: str = "-wrap"
 const SATELLITE: str = "xwayland-satellite"
 
-const PROGRAMS: [(str, str); 9] = [
-    ("cage", "cage"), ("cosmic-comp", "cosmic"), ("gnome-shell", "gnome"), ("Hyprland", "hyprland"), ("kwin_wayland", "plasma")
+const PROGRAMS: [(str, str); 8] = [
+    ("cage", "cage"), ("cosmic-comp", "cosmic"), ("gnome-shell", "gnome"), ("kwin_wayland", "plasma")
     ("labwc", "labwc"), ("river", "river"), ("wayfire", "wayfire"), ("weston", "weston")
 ]
 
@@ -31,7 +34,7 @@ priv fn compositors_in(runtime: str) -> Vec<Found> needs { std.sys.Fs, std.sys.N
 
 priv fn unwrapped(program: str) -> str {
     let name = program.strip_prefix(".") catch { std.NotFound { .. } => return program.clone() }
-    name.strip_suffix("-wrapped") ?? name
+    (std.text.split_once(name, WRAPPED) ?? return name).before.clone()
 }
 
 priv fn owner_of(path: str) -> Option<u32> needs { std.sys.Net, std.sys.Unix } {
@@ -42,8 +45,8 @@ priv fn owner_of(path: str) -> Option<u32> needs { std.sys.Net, std.sys.Unix } {
     .Some(pid.to_u32())
 }
 
-priv fn kind_of(program: str) -> Option<CompositorType> {
-    for (name, kind) in CONTROLLED { if name == program { return .Some(kind) } }
+priv fn controlled(program: str) -> Option<(str, CompositorType)> {
+    for (running, name, kind) in CONTROLLED { if running == program { return .Some((name.clone(), kind)) } }
     .None
 }
 
@@ -60,7 +63,7 @@ pub fn Attached.release(move one: Attached) needs { std.sys.Net } {
 }
 
 pub fn update(mut known: Vec<Attached>, runtime: str) needs { std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Unix } fails { std.sys.IoError } {
-    let running = others_in(runtime)?.filter { f => kind_of(f.program).is_some() }
+    let running = others_in(runtime)?.filter { f => controlled(f.program).is_some() }
     let i: u64 = 0
     while i < known.len() {
         if running.any({ f => f.pid == known[i].pid }) { i += 1; continue }
@@ -68,9 +71,9 @@ pub fn update(mut known: Vec<Attached>, runtime: str) needs { std.sys.Fs, std.sy
         Attached.release(move gone)
     }
     for f in running {
-        let kind = kind_of(f.program) ?? continue
+        let (called, kind) = controlled(f.program) ?? continue
         if known.any({ one => one.pid == f.pid }) { continue }
-        let name = if known.any({ one => one.name == f.program }) { "${f.program}-${f.display}" } else { f.program.clone() }
+        let name = if known.any({ one => one.name == called }) { "$called-${f.display}" } else { called.clone() }
         let .Some(reach) = f.reach(kind, name, runtime)? else { continue }
         known.push_linear(Attached { name: name.clone(), pid: f.pid, reach })
     }
@@ -85,11 +88,15 @@ priv fn Found.reach(f: Found, kind: CompositorType, name: str, runtime: str) -> 
             let socket = sway.socket_of(f.pid, runtime)? ?? return .None
             .Some(.Sway { at: sway.Instance { name: name.clone(), pid: f.pid, display: display.clone(), socket: socket.clone() }, devices: wayland_desktop.Devices.new(display) })
         }
+        .Hyprland => {
+            let at = hyprland.instance_of(f.pid, name, runtime)? ?? return .None
+            .Some(.Hyprland { at: at.clone(), devices: wayland_desktop.Devices.new(display) })
+        }
     }
 }
 
 pub fn uncontrolled_display(name: str, runtime: str) -> Option<str> needs { std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Unix } fails { desktop.Error, std.sys.IoError } {
-    let called = others_in(runtime)?.filter { f => kind_of(f.program).is_none() && known_as(f.program) == name }
+    let called = others_in(runtime)?.filter { f => controlled(f.program).is_none() && known_as(f.program) == name }
     if called.len() > 1 { fail desktop.Error.Refused("more than one $name runs here, so it isn't clear which one you mean") }
     if called.is_empty() { .None } else { .Some("$runtime/${called[0].display}") }
 }
@@ -100,17 +107,18 @@ pub fn startable(runtime: str, started_some: bool) -> Vec<Startable> needs { std
     if is_installed(SWAY) && sway.version() is .Some(version) { out.push(Startable { r#type: .Sway, version: version.clone(), start: if can_be_windowed { [.Headless, .Windowed] } else { [.Headless] } }) }
     if !can_be_windowed { return out }
     if is_installed(NIRI) && niri.version() is .Some(version) { out.push(Startable { r#type: .Niri, version: version.clone(), start: [.Windowed] }) }
+    if is_installed(HYPRLAND) && hyprland.version() is .Some(version) { out.push(Startable { r#type: .Hyprland, version: version.clone(), start: [.Windowed] }) }
     out
 }
 
 pub fn is_name_of_found(name: str) -> bool {
-    for (program, _) in CONTROLLED { if name == program || name.starts_with("$program-$DISPLAY") { return true } }
+    for (_, called, _) in CONTROLLED { if name == called || name.starts_with("$called-$DISPLAY") { return true } }
     false
 }
 
 pub fn uncontrolled(runtime: str) -> Vec<str> needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Unix } fails { std.sys.IoError } {
     let out: Vec<str> = []
-    for f in compositors_in(runtime)? { if kind_of(f.program).is_none() && !out.contains(known_as(f.program)) { out.push(known_as(f.program)) } }
+    for f in compositors_in(runtime)? { if controlled(f.program).is_none() && !out.contains(known_as(f.program)) { out.push(known_as(f.program)) } }
     for (program, name) in PROGRAMS { if !out.contains(name) && is_installed(program) { out.push(name.clone()) } }
     out.sort()
     out

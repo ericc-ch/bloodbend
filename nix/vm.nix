@@ -31,52 +31,30 @@ in
 testers.runNixOSTest {
   name = "bloodbend";
 
-  nodes.machine =
-    { pkgs, ... }:
-    {
-      virtualisation = {
-        cores = 4;
-        memorySize = 4096;
-        qemu.options = [
-          "-vga none"
-          "-device virtio-gpu-pci"
-        ];
-      };
-      hardware.graphics.enable = true;
-      documentation.enable = false;
-      nix.enable = false;
-      security.pam.services.swaylock = { };
-      services = {
-        gnome.at-spi2-core.enable = true;
-        speechd.enable = false;
-        greetd = {
-          enable = true;
-          settings = rec {
-            initial_session = {
-              user = "alice";
-              command = "env WLR_RENDERER=pixman WSL_DISTRO_NAME=vm ${cage}/bin/cage -- ${niri}/bin/niri --session";
-            };
-            default_session = initial_session;
-          };
+  nodes.machine = {
+    imports = [ ./machine.nix ];
+    services.greetd = {
+      enable = true;
+      settings = rec {
+        initial_session = {
+          user = "alice";
+          command = "env WLR_RENDERER=pixman WSL_DISTRO_NAME=vm ${cage}/bin/cage -- ${niri}/bin/niri --session";
         };
+        default_session = initial_session;
       };
-      users.users.alice = {
-        isNormalUser = true;
-        password = "secret";
-      };
-      fonts.packages = [ pkgs.dejavu_fonts ];
-      environment.etc."niri/config.kdl".text = ''
-        hotkey-overlay { skip-at-startup; }
-        animations { off; }
-      '';
-      environment.systemPackages = [
-        bloodbend
-        niri
-        swaylock
-        without-pid
-        zenity
-      ];
     };
+    environment.etc."niri/config.kdl".text = ''
+      hotkey-overlay { skip-at-startup; }
+      animations { off; }
+    '';
+    environment.systemPackages = [
+      bloodbend
+      niri
+      swaylock
+      without-pid
+      zenity
+    ];
+  };
 
   testScript = ''
     import json, shlex

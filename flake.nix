@@ -93,10 +93,12 @@
                 pkgs.glib
                 pkgs.gnome-calculator
                 pkgs.gnome-text-editor
+                pkgs.hyprland
                 pkgs.mesa-demos
                 pkgs.niri
                 pkgs.sway-unwrapped
                 pkgs.wev
+                pkgs.xwayland
                 pkgs.xwayland-satellite
                 pkgs.zenity
               ];
@@ -107,7 +109,7 @@
                 + "\necho \"$checks\"\n";
             };
         in
-        pkgs.lib.mapAttrsToList part {
+        builtins.mapAttrs part {
           apps = [
             "help"
             "calculator"
@@ -138,10 +140,11 @@
             "isolated"
           ];
           sway = [ "sway" ];
+          hyprland = [ "hyprland" ];
         };
       e2e = pkgs.writeShellApplication {
         name = "bloodbend-e2e";
-        runtimeInputs = e2ePartsWith bloodbend;
+        runtimeInputs = builtins.attrValues (e2ePartsWith bloodbend);
         text = builtins.readFile ./nix/e2e.sh;
       };
     in
@@ -173,8 +176,9 @@
         '';
         vm = pkgs.callPackage ./nix/vm.nix {
           bloodbend = sanitized;
-          e2eParts = e2ePartsWith sanitized;
+          e2eParts = builtins.attrValues (removeAttrs (e2ePartsWith sanitized) [ "hyprland" ]);
         };
+        vm-hyprland = pkgs.callPackage ./nix/hyprland-vm.nix { bloodbend = sanitized; };
         nix =
           pkgs.runCommand "bloodbend-nix-lint"
             {

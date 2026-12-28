@@ -4,6 +4,7 @@ pub enum Reach {
     Wland(wland.Link)
     Niri { at: niri.Instance, devices: wayland_desktop.Devices }
     Sway { at: sway.Instance, devices: wayland_desktop.Devices }
+    Hyprland { at: hyprland.Instance, devices: wayland_desktop.Devices }
 }
 
 pub fn Reach.share(reach: Reach) -> Reach {
@@ -11,13 +12,14 @@ pub fn Reach.share(reach: Reach) -> Reach {
         .Wland(link) => .Wland(link.share())
         .Niri { at, devices } => .Niri { at: at.clone(), devices: devices.share() }
         .Sway { at, devices } => .Sway { at: at.clone(), devices: devices.share() }
+        .Hyprland { at, devices } => .Hyprland { at: at.clone(), devices: devices.share() }
     }
 }
 
 pub fn Reach.release(move reach: Reach) needs { std.sys.Net } {
     match move reach {
         .Wland(link) => wland.Link.release(move link)
-        .Niri { at: _, devices } | .Sway { at: _, devices } => wayland_desktop.Devices.release(move devices)
+        .Niri { at: _, devices } | .Sway { at: _, devices } | .Hyprland { at: _, devices } => wayland_desktop.Devices.release(move devices)
     }
 }
 
@@ -26,5 +28,6 @@ pub fn Reach.display(reach: Reach, paths: Paths) -> str {
         .Wland(link) => paths.wland().display(link.name)
         .Niri { at, .. } => at.display.clone()
         .Sway { at, .. } => at.display.clone()
+        .Hyprland { at, .. } => at.display.clone()
     }
 }

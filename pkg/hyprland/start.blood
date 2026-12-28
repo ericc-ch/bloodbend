@@ -1,0 +1,65 @@
+namespace hyprland
+
+const START_MS: u64 = 10_000
+const START_STEP_MS: i64 = 20
+const LOCK_FILE: str = "hyprland.lock"
+const CONFIG: str = """
+hl.monitor({ output = "", mode = "preferred", position = "auto", scale = "1" })
+hl.config({
+    animations = { enabled = false },
+    ecosystem = { no_donation_nag = true, no_update_news = true },
+    input = { follow_mouse = 0 },
+    misc = { disable_hyprland_logo = true, disable_splash_rendering = true, disable_watchdog_warning = true },
+})
+"""
+
+pub struct Setup { pub folder: str, pub runtime: str, pub inside: str, pub isolated_bus: Option<str> }
+
+pub fn version() -> Option<str> needs { std.sys.Process } {
+    let ask = std.sys.command("Hyprland")
+    ask.args = ["--version"]
+    let answer = std.sys.Process.run(ask) catch { std.sys.IoError { .. } | std.sys.Nonzero { .. } => return .None }
+    let words = answer.stdout.trim().split(" ")
+    if words.len() < 2 { .None } else { .Some("${words[0]} ${words[1]}") }
+}
+
+pub fn instance_of(pid: u32, name: str, runtime: str) -> Option<Instance> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let all = "$runtime/hypr"
+    if !std.sys.Fs.exists(all)? { return .None }
+    for entry in std.sys.Fs.list(all)? {
+        let text = std.sys.Fs.read_text("$all/${entry.name}/$LOCK_FILE") catch { std.sys.IoError { .. } | std.Malformed { .. } => continue }
+        let lines = text.split("\n")
+        if lines.len() < 3 || lines[0] != "$pid" { continue }
+        return .Some(Instance { name: name.clone(), pid, display: "$runtime/${lines[1]}", socket: "$all/${entry.name}/.socket.sock" })
+    }
+    .None
+}
+
+pub fn run(name: str, setup: Setup, up: |Instance| -> ()) -> str needs { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Unix, std.tasks.Tasks } {
+    try { host(name, setup, up)? } catch { std.sys.IoError { path, kind } => "$path: $kind", e => e.message() }
+}
+
+priv fn host(name: str, setup: Setup, up: |Instance| -> ()) -> str needs { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, std.sys.IoError } {
+    let config = "${setup.folder}/$name.lua"
+    let log = "${setup.folder}/$name.log"
+    let failed = "didn't start. It needs a GPU, and a compositor that it can open in, such as niri; see $log"
+    std.sys.write_text(config, CONFIG)?
+    let words: Vec<str> = ["env", "-u", "HYPRLAND_INSTANCE_SIGNATURE", "-u", "NIRI_SOCKET", "-u", "SWAYSOCK", "-u", "I3SOCK", "-u", "DISPLAY", "-u", "XDG_SESSION_DESKTOP", "-u", "DESKTOP_SESSION"]
+    if setup.isolated_bus is .Some(bus) { for word in ["-u", "AT_SPI_BUS_ADDRESS", "DBUS_SESSION_BUS_ADDRESS=$bus"] { words.push(word.clone()) } }
+    for word in ["XDG_CURRENT_DESKTOP=Hyprland", "XDG_SESSION_TYPE=wayland", "LIBSEAT_BACKEND=none", "WAYLAND_DISPLAY=${setup.inside}", "Hyprland", "--config", config] { words.push(word.clone()) }
+    let server = child.tied(words, log)?
+    defer child.end(move server)
+    let deadline = std.sys.Clock.now() + START_MS * 1_000_000
+    loop {
+        if std.sys.Clock.now() > deadline || server.try_wait()?.is_some() { return "Hyprland $failed" }
+        if instance_of(server.pid(), name, setup.runtime)? is .Some(found) { if answers(found)? { up(found); break } }
+        std.tasks.sleep(std.time.millis(START_STEP_MS)) catch { std.tasks.Cancelled => return "it was stopped" }
+    }
+    let _ = server.wait_within(std.u64.MAX)?
+    "Hyprland ended; see $log"
+}
+
+priv fn answers(at: Instance) -> bool needs { std.sys.Net, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error } {
+    let _ = screen(at) catch { desktop.Error.Refused(_) | desktop.Error.Unavailable(_) => return false, e => fail e }
+    true
+}

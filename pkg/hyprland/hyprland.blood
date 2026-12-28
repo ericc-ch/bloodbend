@@ -1,0 +1,86 @@
+namespace hyprland
+
+const NEEDED: str = "Hyprland 0.55 or newer with a Lua configuration"
+
+@derive(Eq, Show)
+pub struct Instance { pub name: str, pub pid: u32, pub display: str, pub socket: str }
+
+pub layer Lock.Hyprland(at: Instance): desktop.Lock needs { std.sys.Net, std.sys.Unix, std.tasks.Tasks } {
+    fn locked() -> bool fails { desktop.Error } {
+        let answer: Locked = query(at, "locked")?
+        answer.locked
+    }
+}
+
+pub layer Windows.Hyprland(at: Instance, origin: desktop.Origin, launch_file: str): desktop.Windows needs { fds.Fds, std.sys.Fs, std.sys.Net, std.sys.Unix, std.tasks.Tasks } {
+    fn version() -> str fails { desktop.Error } {
+        let v: Version = query(at, "version")?
+        "Hyprland ${v.version}"
+    }
+    fn list() -> Vec<desktop.Window> fails { desktop.Error } {
+        let clients: Vec<Client> = query(at, "clients")?
+        let shown: Vec<str> = []
+        for m in monitors(at)? {
+            shown.push(m.active_workspace.address.clone())
+            shown.push(m.special_workspace.address.clone())
+        }
+        let focused: Focused = query(at, "activewindow")?
+        clients.map { c => desktop.Window {
+            id: id_of(at, c), app_id: c.class.clone(), title: c.title.clone(), pid: .Some(c.pid), workspace: .Some(c.workspace.name.clone())
+            focused: focused.stable_id == .Some(c.stable_id.clone()), floating: c.floating, visible: !c.hidden && shown.contains(c.workspace.address)
+        } }
+    }
+    fn focused_output() -> desktop.Output fails { desktop.Error } { screen(at)? }
+    fn bounds() -> desktop.Rect fails { desktop.Error } {
+        let (x0, y0) = (std.i32.MAX, std.i32.MAX)
+        let (x1, y1) = (std.i32.MIN, std.i32.MIN)
+        for m in monitors(at)? {
+            let area = m.area()
+            x0 = std.num.min(x0, area.x)
+            y0 = std.num.min(y0, area.y)
+            x1 = std.num.max(x1, area.x + area.w)
+            y1 = std.num.max(y1, area.y + area.h)
+        }
+        if x0 > x1 { fail .Refused("every output is off") }
+        desktop.Rect { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }
+    }
+    fn focus(id: desktop.WindowId) fails { desktop.Error } { dispatch(at, "hl.dsp.focus({ window = ${selector(client(at, id)?)} })")? }
+    fn focus_slides() -> bool { origin == .TheUsers }
+    fn picture(id: desktop.WindowId) -> image.Image fails { desktop.Error } { wayland_desktop.window_picture(at.display, client(at, id)?.stable_id)? }
+    fn place(id: desktop.WindowId) -> desktop.Rect fails { desktop.Error } {
+        let c = client(at, id)?
+        let on = screen(at)?
+        desktop.Rect { x: c.at[0] - on.x, y: c.at[1] - on.y, w: c.size[0], h: c.size[1] }
+    }
+    fn close(id: desktop.WindowId) fails { desktop.Error } { dispatch(at, "hl.dsp.window.close({ window = ${selector(client(at, id)?)} })")? }
+    fn launch(words: Vec<str>) fails { desktop.Error } {
+        std.sys.write_text(launch_file, child.script(words)) catch { std.sys.IoError { kind, .. } => fail .Unavailable("$launch_file: $kind") }
+        dispatch(at, "hl.dsp.exec_cmd(${lua_text("sh ${child.quoted(launch_file)}")})")?
+    }
+    fn is_from_launch(_id: desktop.WindowId) -> bool { false }
+}
+
+pub fn screen(at: Instance) -> desktop.Output needs { std.sys.Net, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error } {
+    let m = monitors(at)?.find({ one => one.focused }) ?? fail .Refused("no output is focused")
+    let area = m.area()
+    desktop.Output { name: m.name.clone(), x: area.x, y: area.y, w: area.w, h: area.h, scale: m.scale }
+}
+
+priv fn monitors(at: Instance) -> Vec<Monitor> needs { std.sys.Net, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error } {
+    let all: Vec<Monitor> = query(at, "monitors")?
+    all.filter { m => !m.disabled && m.width > 0 && m.height > 0 }
+}
+
+priv fn Monitor.area(m: Monitor) -> desktop.Rect {
+    let (w, h) = if m.transform % 2 == 1 { (m.height, m.width) } else { (m.width, m.height) }
+    desktop.Rect { x: m.x, y: m.y, w: (w.to_f64() / m.scale).round().to_i32(), h: (h.to_f64() / m.scale).round().to_i32() }
+}
+
+priv fn client(at: Instance, id: desktop.WindowId) -> Client needs { std.sys.Net, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error } {
+    let all: Vec<Client> = query(at, "clients")?
+    all.find({ c => id_of(at, c) == id }) ?? fail .Refused("there is no window $id")
+}
+
+priv fn id_of(at: Instance, c: Client) -> desktop.WindowId { desktop.WindowId { compositor: at.name.clone(), within: c.stable_id.clone() } }
+
+priv fn selector(c: Client) -> str { lua_text("address:${c.address}") }

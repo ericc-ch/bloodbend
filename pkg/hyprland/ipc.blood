@@ -1,0 +1,62 @@
+namespace hyprland
+
+const TIMEOUT_MS: i64 = 2000
+const DONE: str = "ok"
+
+@derive(std.Json)
+struct Workspace { address: str, name: str }
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+struct Monitor {
+    name: str, width: i32, height: i32, x: i32, y: i32, scale: f64, transform: u32, focused: bool, disabled: bool
+    active_workspace: Workspace, special_workspace: Workspace
+}
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+struct Client {
+    address: str, stable_id: str, at: Vec<i32>, size: Vec<i32>, workspace: Workspace
+    class: str, title: str, pid: i32, floating: bool, hidden: bool
+}
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+struct Focused { stable_id: Option<str> }
+
+@derive(std.Json)
+struct Version { version: str }
+
+@derive(Copy, std.Json)
+struct Locked { locked: bool }
+
+fn query<T: std.Json>(at: Instance, what: str) -> T needs { std.sys.Net, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error } {
+    std.json.decode<T>(ask(at.socket, "j/$what")?) catch {
+        std.json.Bad { .. } => fail .Protocol("Hyprland's answer about $what can't be read; bloodbend needs $NEEDED")
+        e => fail e
+    }
+}
+
+fn dispatch(at: Instance, lua: str) needs { std.sys.Net, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error } {
+    let answer = ask(at.socket, "dispatch $lua")?
+    if answer.trim() != DONE { fail .Refused("Hyprland: ${answer.trim().split("\n")[0]}; bloodbend needs $NEEDED") }
+}
+
+priv fn ask(path: str, request: str) -> str needs { std.sys.Net, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error } {
+    try {
+        let conn = std.sys.Unix.connect(path)?
+        defer std.sys.Net.close_quiet(move conn)
+        with_timeout(std.time.millis(TIMEOUT_MS)) {
+            std.sys.Net.send(conn, std.bytes.of_str(request))?
+            let reply = std.bytes.Bytes.new()
+            while std.sys.Net.recv(conn, mut reply)? > 0 {}
+            std.text.from_utf8_slice(reply.view_of())?
+        }
+    } catch {
+        std.sys.IoError { kind, .. } => fail .Unavailable("Hyprland socket: $kind")
+        std.tasks.Timeout => fail .Unavailable("Hyprland didn't answer in time")
+        std.Malformed { .. } => fail .Protocol("Hyprland's reply isn't UTF-8")
+    }
+}
+
+fn lua_text(text: str) -> str { "\"${text.replace("\\", "\\\\").replace("\"", "\\\"")}\"" }

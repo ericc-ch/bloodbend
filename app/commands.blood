@@ -31,11 +31,11 @@ pub enum Cmd {
         text?: string, textCutFrom?: number, states?: string[] }   // a field that would be empty is left out
       type Done = { text: string }
       type Compositor = { name: string, version: string, w: number, h: number, startedByBloodbend: boolean, waylandDisplay: string, isolatedDbus: string | null, gone: string | null }
-      type Startable = { type: "wland" | "sway" | "niri", version: string, start: ("headless" | "windowed")[] }
+      type Startable = { type: "wland" | "sway" | "niri" | "hyprland", version: string, start: ("headless" | "windowed")[] }
 
       tools.compositor.list(): Promise<{ compositors: Compositor[], canStart: Startable[], x11Apps: boolean, cannotControl: string[] }>
       tools.compositor.start.headless({ name: string, type: "wland" | "sway", size: { w: number, h: number }, isolatedDbus?: boolean, stopWithProgram?: boolean }): Promise<Done>
-      tools.compositor.start.windowed({ name: string, type: "sway" | "niri", in: string, isolatedDbus?: boolean, stopWithProgram?: boolean }): Promise<Done>
+      tools.compositor.start.windowed({ name: string, type: "sway" | "niri" | "hyprland", in: string, isolatedDbus?: boolean, stopWithProgram?: boolean }): Promise<Done>
         // stopWithProgram: true stops the compositor and its apps when this program ends, fails, runs out of time or
         // is killed. By default, they keep running after the program
       tools.compositor.stop({ name: string }): Promise<Done>
@@ -188,8 +188,8 @@ pub enum CompositorCmd {
     x11Apps: whether X11 apps run in a compositor that you start. They need xwayland-satellite to be installed.
     cannotControl: compositors that run or are installed here, but that bloodbend doesn't support.
 
-    A niri or sway that was already running is named niri or sway. A second one is named after its display, such as
-    niri-wayland-2.
+    A compositor that was already running is named niri, sway or hyprland. A second one of the same type is named after
+    its display, such as niri-wayland-2.
     To run another Wayland program in a compositor, set WAYLAND_DISPLAY to its waylandDisplay:
       WAYLAND_DISPLAY=/run/user/1000/bloodbend/work.wayland wl-paste
     If isolatedDbus isn't null, also set DBUS_SESSION_BUS_ADDRESS to it.
@@ -269,8 +269,9 @@ pub enum StartCmd {
     The window takes the focus in the other compositor when it opens. The size of the window is the size of the
     screen. Closing the window ends the compositor. While it's out of sight, it may draw slowly or not at all.
 
-    --type sway, --type niri: need sway or niri to be installed. Apps are side by side, in workspaces, and can use the
-      GPU.
+    --type sway, --type niri, --type hyprland: need sway, niri or Hyprland to be installed. Apps are side by side, in
+      workspaces, and can use the GPU.
+      hyprland only starts on a computer with a GPU, and not inside a sway or a wland.
 
     `compositor start --help` says what every new compositor has in common, and what --isolated-dbus does.
 
@@ -388,7 +389,7 @@ pub enum WindowCmd {
     Bring a window to the front and give it the focus
 
     Do this before mouse and keyboard commands, and before `control focus`.
-    In a niri, windows slide into view. The command waits until the screen stands still, so that positions are
+    In a niri or Hyprland, windows slide into view. The command waits until the screen stands still, so that positions are
     right. If the screen keeps changing for a second, for example because of a video, the output says so.
 
     Example:
@@ -470,7 +471,7 @@ pub enum MouseCmd {
     --ref asks the app and the compositor where the control is. The command fails and says why if:
     - the control is covered or scrolled out of sight
     - the window is tiled in niri. A floating one works
-    - the app's positions don't fit its window, as in Chromium and GTK 3 apps in sway and niri. In wland they fit
+    - the app's positions don't fit its window, as in Chromium and GTK 3 apps, except in wland
     For the last two, use --x and --y, from a `screen screenshot`.
 
     The mouse moves to the position along a curve, with uneven pauses, as a person does. Takes up to 2 seconds.
@@ -749,7 +750,8 @@ EXAMPLES to copy, with one idea each: reading and clicking controls, waiting, st
 COMPOSITORS: a compositor runs windows, and has its own screen, mouse, keyboard and focus. For example, the
   user's desktop (if there is any) is a compositor. `compositor list` shows it with "startedByBloodbend": false.
   You can also start new compositors, to work without disturbing the user or on a computer without a desktop.
-  wland is built in. It has no GPU: see `compositor start headless --help`. Other supported compositors: sway, niri.
+  wland is built in. It has no GPU: see `compositor start headless --help`. Other supported compositors: sway,
+  niri, hyprland.
   Every command works the same in every compositor. Window ids start with the compositor's name: work:1.
 
 OUTPUT is always JSON, except for --help and --version. A command that fails prints {"error": "..."} and has an

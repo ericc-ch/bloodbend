@@ -69,7 +69,7 @@ pub layer Windows.Wland(link: view Link, setup: Setup, isolated_bus: Option<str>
         link.check()?
         std.sync.Shared.with_mutex(link.scene) { mut s => s.note_launch() }
         let display = setup.display(link.name)
-        let words: Vec<str> = ["-c", DETACHER.clone(), "sh", "env", "-u", "NIRI_SOCKET", "-u", "SWAYSOCK", "-u", "I3SOCK", "-u", "XDG_ACTIVATION_TOKEN", "-u", "DESKTOP_STARTUP_ID", "-u", "DISPLAY", "-u", "XDG_CURRENT_DESKTOP", "-u", "XDG_SESSION_DESKTOP", "-u", "DESKTOP_SESSION"]
+        let words: Vec<str> = ["-c", DETACHER.clone(), "sh", "env", "-u", "NIRI_SOCKET", "-u", "SWAYSOCK", "-u", "I3SOCK", "-u", "HYPRLAND_INSTANCE_SIGNATURE", "-u", "XDG_ACTIVATION_TOKEN", "-u", "DESKTOP_STARTUP_ID", "-u", "DISPLAY", "-u", "XDG_CURRENT_DESKTOP", "-u", "XDG_SESSION_DESKTOP", "-u", "DESKTOP_SESSION"]
         if isolated_bus is .Some(bus) { for word in ["-u", "AT_SPI_BUS_ADDRESS", "DBUS_SESSION_BUS_ADDRESS=$bus"] { words.push(word.clone()) } }
         for word in ["XDG_SESSION_TYPE=wayland", "WAYLAND_DISPLAY=$display"] { words.push(word.clone()) }
         if x11_display(display) is .Some(number) { words.push("DISPLAY=$number") }

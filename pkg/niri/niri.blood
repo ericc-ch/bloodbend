@@ -8,9 +8,6 @@ const PICTURE_STEP_MS: i64 = 10
 @derive(Eq, Show)
 pub struct Instance { pub name: str, pub pid: u32, pub display: str, pub socket: str }
 
-@derive(Copy, Eq, Show)
-pub enum Origin { TheUsers, Started }
-
 priv fn ask(path: str, request: str) -> str needs { std.sys.Net, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error } {
     try {
         let conn = std.sys.Unix.connect(path)?
@@ -75,7 +72,7 @@ pub fn screen(at: Instance) -> desktop.Output needs { std.sys.Net, std.sys.Unix,
     desktop.Output { name: output.name, x: logical.x, y: logical.y, w: logical.width, h: logical.height, scale: logical.scale }
 }
 
-pub layer Windows.Niri(at: Instance, origin: Origin, picture_file: str): desktop.Windows needs { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Unix, std.tasks.Tasks } {
+pub layer Windows.Niri(at: Instance, origin: desktop.Origin, picture_file: str): desktop.Windows needs { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Unix, std.tasks.Tasks } {
     fn version() -> str fails { desktop.Error } {
         let r: VersionReply = query(at.socket, "\"Version\"")?
         "niri ${r.version}"

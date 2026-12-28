@@ -36,7 +36,7 @@ priv fn answer_to(request: Request, desk: Desk, conn: std.os.Fd, caller: Caller)
         .Status {} => .Status(Status {
             pid: std.sys.Process.pid()
             version: build()
-            locked: desk.compositors.sees_a_lock(desk.paths.runtime)? && provide { session.Lock.Logind(desk.sockets.system_bus) } { desktop.Lock.locked()? }
+            locked: screen_is_locked(desk)?
             stopped: std.sys.Fs.exists(desk.paths.stop_file())?
             cannot_read: unreadable(desk)?
         })
@@ -129,28 +129,57 @@ priv fn answer_on(name: str, errand: Errand, desk: Desk, conn: std.os.Fd, caller
     let Connected { started, reach, isolated_bus } = desk.compositors.connected(name, desk.paths.runtime)?
     defer Reach.release(move reach)
     let place = Place { name: name.clone(), wayland_display: reach.display(desk.paths), ours: started, isolated_bus }
-    if started || reach is .Sway { .. } { return provide { session.Lock.Never } { answer_through(reach, place, errand, desk, conn, caller)? } }
-    provide { session.Lock.Logind(desk.sockets.system_bus) } { answer_through(reach, place, errand, desk, conn, caller)? }
+    answer_through(reach, place, errand, desk, conn, caller)?
 }
 
-priv fn answer_through(reach: Reach, place: Place, errand: Errand, desk: Desk, conn: std.os.Fd, caller: Caller) -> Response needs { desktop.Lock, fds.Fds, std.Log, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, image.Error, std.sys.IoError } {
+priv fn screen_is_locked(desk: Desk) -> bool needs { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, std.sys.IoError } {
+    for name in desk.compositors.attached(desk.paths.runtime)? {
+        let Connected { started: _, reach, isolated_bus: _ } = desk.compositors.connected(name, desk.paths.runtime)?
+        defer Reach.release(move reach)
+        if is_locked(reach, desk)? { return true }
+    }
+    false
+}
+
+priv fn is_locked(reach: Reach, desk: Desk) -> bool needs { std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error } {
+    match reach {
+        .Niri { .. } => provide { session.Lock.Logind(desk.sockets.system_bus) } { desktop.Lock.locked()? }
+        .Hyprland { at, .. } => provide { hyprland.Lock.Hyprland(at) } { desktop.Lock.locked()? }
+        .Sway { .. } | .Wland(_) => false
+    }
+}
+
+priv fn answer_through(reach: Reach, place: Place, errand: Errand, desk: Desk, conn: std.os.Fd, caller: Caller) -> Response needs { fds.Fds, std.Log, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, image.Error, std.sys.IoError } {
     let bus = desk.bus_of(place.isolated_bus)?
     match reach {
         .Wland(link) => provide {
             wland.Windows.Wland(link, desk.paths.wland(), place.isolated_bus), wland.Screen.Wland(link), wland.Input.Wland(link)
-            accessibility.Tree.Live(bus, .Some(place.wayland_display.clone()))
+            accessibility.Tree.Live(bus, .Some(place.wayland_display.clone())), session.Lock.Never
         } { answer_here(place, errand, desk, conn, caller)? }
-        .Niri { at, devices } => provide {
-            niri.Windows.Niri(at, if place.ours { .Started } else { .TheUsers }, "${desk.paths.root}/${at.name}.png")
-            wayland_desktop.Screen.Wlr(place.wayland_display), wayland_desktop.Input.Wlr(place.wayland_display, devices.share())
-            accessibility.Tree.Live(bus, .None)
-        } { answer_here(place, errand, desk, conn, caller)? }
+        .Niri { at, devices } => if place.ours {
+            provide { session.Lock.Never } { answer_on_niri(at, devices, bus, place, errand, desk, conn, caller)? }
+        } else {
+            provide { session.Lock.Logind(desk.sockets.system_bus) } { answer_on_niri(at, devices, bus, place, errand, desk, conn, caller)? }
+        }
         .Sway { at, devices } => provide {
             sway.Windows.Sway(at, "${desk.paths.root}/${at.name}.launch")
             wayland_desktop.Screen.Wlr(place.wayland_display), wayland_desktop.Input.Wlr(place.wayland_display, devices.share())
-            accessibility.Tree.Live(bus, .None)
+            accessibility.Tree.Live(bus, .None), session.Lock.Never
+        } { answer_here(place, errand, desk, conn, caller)? }
+        .Hyprland { at, devices } => provide {
+            hyprland.Windows.Hyprland(at, if place.ours { .Started } else { .TheUsers }, "${desk.paths.root}/${at.name}.launch")
+            wayland_desktop.Screen.Wlr(place.wayland_display), wayland_desktop.Input.Wlr(place.wayland_display, devices.share())
+            accessibility.Tree.Live(bus, .None), hyprland.Lock.Hyprland(at)
         } { answer_here(place, errand, desk, conn, caller)? }
     }
+}
+
+priv fn answer_on_niri(at: niri.Instance, devices: wayland_desktop.Devices, bus: dbus.Address, place: Place, errand: Errand, desk: Desk, conn: std.os.Fd, caller: Caller) -> Response needs { desktop.Lock, fds.Fds, std.Log, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, image.Error, std.sys.IoError } {
+    provide {
+        niri.Windows.Niri(at, if place.ours { .Started } else { .TheUsers }, "${desk.paths.root}/${at.name}.png")
+        wayland_desktop.Screen.Wlr(place.wayland_display), wayland_desktop.Input.Wlr(place.wayland_display, devices.share())
+        accessibility.Tree.Live(bus, .None)
+    } { answer_here(place, errand, desk, conn, caller)? }
 }
 
 priv fn answer_here(place: Place, errand: Errand, desk: Desk, conn: std.os.Fd, caller: Caller) -> Response needs { desktop.Input, desktop.Lock, desktop.Screen, desktop.Tree, desktop.Windows, std.Log, std.sys.Clock, std.sys.Fs, std.sys.Poll, std.tasks.Tasks } fails { desktop.Error, image.Error, std.sys.IoError } {

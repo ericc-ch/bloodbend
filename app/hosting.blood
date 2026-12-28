@@ -3,7 +3,7 @@ namespace bloodbend
 priv struct Plan { name: str, how: How, isolated_bus: Option<str> }
 
 @derive(Eq, Show)
-priv enum How { Wland, Niri { inside: str }, Sway { place: sway.Place } }
+priv enum How { Wland, Niri { inside: str }, Sway { place: sway.Place }, Hyprland { inside: str } }
 
 pub fn Compositors.host(all: Compositors, paths: Paths) needs { fds.Fds, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Unix, std.tasks.Tasks } {
     let plan = all.starts.recv() catch { std.sync.ChannelClosed => return }
@@ -49,6 +49,10 @@ priv fn run_compositor(all: Compositors, plan: Plan, life: desktop.Life, paths: 
         }
         .Sway { place } => sway.run(plan.name, sway.Setup { folder: paths.root.clone(), runtime: paths.runtime.clone(), place: place.clone(), isolated_bus: plan.isolated_bus.clone() }) { found, devices =>
             all.note(plan.name, .Sway { at: found.clone(), devices: devices.share() })
+            life.begin()
+        }
+        .Hyprland { inside } => hyprland.run(plan.name, hyprland.Setup { folder: paths.root.clone(), runtime: paths.runtime.clone(), inside: inside.clone(), isolated_bus: plan.isolated_bus.clone() }) { found =>
+            all.note(plan.name, .Hyprland { at: found.clone(), devices: wayland_desktop.Devices.new(found.display) })
             life.begin()
         }
     }

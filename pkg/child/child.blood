@@ -21,3 +21,7 @@ pub fn end(move child: std.sys.IoChild) needs { std.sys.Process } {
     let _ = child.wait_within(END_MS * 1_000_000) catch { std.sys.IoError { .. } => .None }
     std.sys.IoChild.abort(move child)
 }
+
+pub fn script(words: Vec<str>) -> str { "rm -- \"$$0\"\nexec ${std.text.join(words.map { word => quoted(word) }, " ")}\n" }
+
+pub fn quoted(word: str) -> str { "'${word.replace("'", "'\\''")}'" }

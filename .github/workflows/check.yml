@@ -18,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        job: [build, vm]
+        job: [build, vm, vm-hyprland]
     name: ${{ matrix.job }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -36,7 +36,7 @@ jobs:
       - if: matrix.job == 'build'
         run: |
           nix flake check --no-build
-          checks=$(nix eval --raw .#checks.x86_64-linux --apply 'checks: toString (map (name: ".#checks.x86_64-linux.${name}") (builtins.attrNames (removeAttrs checks [ "vm" ])))')
+          checks=$(nix eval --raw .#checks.x86_64-linux --apply 'checks: toString (map (name: ".#checks.x86_64-linux.${name}") (builtins.attrNames (removeAttrs checks [ "vm" "vm-hyprland" ])))')
           nix build --no-link --print-build-logs $checks
           nix build --out-link "$RUNNER_TEMP/bloodbend" .#bloodbend
           nix build --out-link "$RUNNER_TEMP/release" .#release
@@ -46,8 +46,8 @@ jobs:
         with:
           name: release
           path: ${{ runner.temp }}/release/bloodbend-linux-x86_64.tar.gz
-      - if: matrix.job == 'vm'
-        run: nix build --no-link --print-build-logs .#checks.x86_64-linux.vm
+      - if: matrix.job != 'build'
+        run: nix build --no-link --print-build-logs .#checks.x86_64-linux.${{ matrix.job }}
 
   release:
     if: startsWith(github.ref, 'refs/tags/')

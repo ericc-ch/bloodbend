@@ -79,6 +79,9 @@ pub fn Error.message(e: Error) -> str {
     }
 }
 
+@derive(Copy, Eq, Show)
+pub enum Origin { TheUsers, Started }
+
 pub service Windows {
     fn version() -> str fails { Error };
     fn list() -> Vec<Window> fails { Error };

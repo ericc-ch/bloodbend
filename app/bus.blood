@@ -31,7 +31,7 @@ fn start_bus(name: str, paths: Paths) -> std.sys.IoChild needs { std.sys.Fs, std
     std.sys.write_text(config, bus_config(isolated_bus(name, paths)))?
     if !std.sys.Fs.exists(runtime)? { std.sys.Fs.create_dir_mode(runtime, 0o700)? }
     child.tied([
-        "env", "-u", "DISPLAY", "-u", "WAYLAND_DISPLAY", "-u", "NIRI_SOCKET", "-u", "SWAYSOCK", "-u", "I3SOCK", "-u", "AT_SPI_BUS_ADDRESS"
+        "env", "-u", "DISPLAY", "-u", "WAYLAND_DISPLAY", "-u", "NIRI_SOCKET", "-u", "SWAYSOCK", "-u", "I3SOCK", "-u", "HYPRLAND_INSTANCE_SIGNATURE", "-u", "AT_SPI_BUS_ADDRESS"
         "-u", "XDG_CURRENT_DESKTOP", "-u", "XDG_SESSION_DESKTOP", "-u", "DESKTOP_SESSION"
         "XDG_RUNTIME_DIR=$runtime", "ATSPI_DBUS_IMPLEMENTATION=$BUS"
         BUS, "--config-file=$config", "--nofork", "--nopidfile"

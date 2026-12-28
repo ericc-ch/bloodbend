@@ -11,7 +11,7 @@ blood pkg fetch      # once, and after package.lock changes
 blood check          # types
 blood lint --dead app pkg/*  # style, names and functions nobody calls
 lint-comments        # refuses comments
-nix run .#e2e        # drives real apps on a private desktop, in about a minute
+nix run .#e2e        # drives real apps on a private desktop, in about a minute; needs a graphics card
 nix run .#desktop    # a niri that nobody sees, with its own bloodbend, for trying changes
 nix flake check      # everything; GitHub runs this on every push to main and pull request
 ```
@@ -24,17 +24,19 @@ There are no unit tests. Every test runs the real command against real programs:
 
 | Test | Covers |
 |---|---|
-| `nix/e2e/*.sh` | GTK apps and Chromium on a private niri and in started compositors: reading, refs, mouse, keyboard, screenshots, programs, stopping. Also the programs in `examples/` and in `bloodbend --help`. Four scripts, each on its own desktop: `flake.nix` joins the files in the order it lists them |
+| `nix/e2e/*.sh` | GTK apps and Chromium on a private niri and in started compositors: reading, refs, mouse, keyboard, screenshots, programs, stopping. Also the programs in `examples/` and in `bloodbend --help`. Six scripts, each on its own desktop: `flake.nix` joins the files in the order it lists them |
 | `pkg/dbus-test` | the D-Bus library against a private bus and a peer written with another library, and the examples in its README |
 | `pkg/wayland-test` | the Wayland library against a headless sway, and the examples in its README |
 | `test/distros.sh BINARY` | the released file on Debian and Fedora in containers, with their own apps, niri, sway and xwayland-satellite |
-| `nix/vm.nix` | a login session in a virtual machine: a real lock screen blocks the agent until the password is typed. Then runs the four e2e scripts there, one after another, because everything is drawn without a graphics card. Uses a build that stops at the first memory error. Needs KVM |
+| `nix/vm.nix` | a login session in a virtual machine: a real lock screen blocks the agent until the password is typed. Then runs the e2e scripts there, except the one for Hyprland, which needs a graphics card, one after another, because everything is drawn without a graphics card. Uses a build that stops at the first memory error. Needs KVM |
+| `nix/hyprland-vm.nix` | a login session with Hyprland as the desktop in a virtual machine: finding it, using an app, other workspaces, the lock screen. Needs KVM |
 
 ## Libraries
 
 Other Blood projects can use the packages under `pkg/` through a Git dependency with `path:`. Nothing is published
 elsewhere, and their APIs can change. The libraries are [`dbus`](pkg/dbus/README.md), [`fds`](pkg/fds/README.md),
-[`niri`](pkg/niri/README.md), [`sway`](pkg/sway/README.md), [`wayland`](pkg/wayland/README.md) and [`atspi`](pkg/atspi/README.md).
+[`niri`](pkg/niri/README.md), [`sway`](pkg/sway/README.md),
+[`hyprland`](pkg/hyprland/README.md), [`wayland`](pkg/wayland/README.md) and [`atspi`](pkg/atspi/README.md).
 
 ```text
 Dep { name: "fds", source: .Git { url: "https://github.com/ericc-ch/bloodbend.git", rev: "COMMIT", path: "pkg/fds" }, caps: [.Fs, .Net], allow_ffi: true }
