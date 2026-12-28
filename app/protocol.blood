@@ -1,8 +1,20 @@
 namespace bloodbend
 
-@derive(Copy, Eq, Show, std.Json, cli.Value)
+@derive(Copy, Eq, Show, std.Json)
 @std.Json(rename_all: "snake_case")
 pub enum CompositorType { Wland, Sway, Niri }
+
+@derive(Copy, Eq, Show, std.Json, cli.Value)
+@std.Json(rename_all: "snake_case")
+pub enum HeadlessType { Wland, Sway }
+
+@derive(Copy, Eq, Show, std.Json, cli.Value)
+@std.Json(rename_all: "snake_case")
+pub enum WindowedType { Sway, Niri }
+
+@derive(Copy, Eq, Show, std.Json)
+@std.Json(rename_all: "snake_case")
+pub enum Way { Headless, Windowed }
 
 @derive(Copy, Eq, Show, std.Json)
 @std.Json(deny_unknown_fields)
@@ -13,7 +25,8 @@ pub struct Size { pub w: i32, pub h: i32 }
 pub enum Request {
     Status {}
     ListCompositors {}
-    StartCompositor { name: str, r#type: CompositorType, size: Option<Size>, r#in: Option<str>, isolated_dbus: bool = false, stop_with_program: bool = false, program: Option<str> }
+    StartHeadless { name: str, r#type: HeadlessType, size: Size, isolated_dbus: bool = false, stop_with_program: bool = false, program: Option<str> }
+    StartWindowed { name: str, r#type: WindowedType, r#in: str, isolated_dbus: bool = false, stop_with_program: bool = false, program: Option<str> }
     StopCompositor { name: str }
     ListWindows {}
     ReadWindow { window: desktop.WindowId, containing: Option<str>, only_controls: bool = false }
@@ -63,7 +76,7 @@ pub struct Compositor {
 }
 
 @derive(Eq, Show, std.Json)
-pub struct Startable { pub r#type: CompositorType, pub version: str }
+pub struct Startable { pub r#type: CompositorType, pub version: str, pub start: Vec<Way> }
 
 @derive(Eq, Show, std.Json)
 @std.Json(rename_all: "camelCase")

@@ -1,17 +1,18 @@
-does compositor start --name pob --type wland --size 1000x700
+does compositor start headless --name pob --type wland --size 1000x700
 has "a compositor in the list" '"w":1000,"h":700,"startedByBloodbend":true' b compositor list
 has "its WAYLAND_DISPLAY" "\"waylandDisplay\":\"$XDG_RUNTIME_DIR/bloodbend/pob.wayland\"" b compositor list
 has "niri's WAYLAND_DISPLAY" "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" compositor niri
 has "niri is attached" '"startedByBloodbend":false' compositor niri
-has "what can be started" '{"type":"niri","version":"niri 26' b compositor list
+has "what can be started" '{"type":"sway","version":"sway 1.' b compositor list
+has "and how" '"start":["headless","windowed"]},{"type":"niri","version":"niri 26' b compositor list
 has "the cage around niri is found too" '"cannotControl":["cage"]' b compositor list
-no "a name that's taken" "there already is a compositor pob" b compositor start --name pob --type wland --size 1000x700
-no "niri's name is for niri" "for compositors that bloodbend finds running" b compositor start --name niri --type wland --size 1000x700
-no "a name with a space" "lowercase letters, digits and - only" b compositor start --name "a b" --type wland --size 1000x700
-no "a type that isn't one" "expected one of: wland, sway, niri" b compositor start --name other --type mutter --size 1000x700
-no "a wland without a size" "a wland needs the size of its screen" b compositor start --name other --type wland
-no "a wland is never a window" "leave \`in\` out" b compositor start --name other --type wland --size 1000x700 --in niri
-no "a screen of no width" "1 to 8192 pixels" b compositor start --name other --type wland --size 0x700
+no "a name that's taken" "there already is a compositor pob" b compositor start headless --name pob --type wland --size 1000x700
+no "niri's name is for niri" "for compositors that bloodbend finds running" b compositor start headless --name niri --type wland --size 1000x700
+no "a name with a space" "lowercase letters, digits and - only" b compositor start headless --name "a b" --type wland --size 1000x700
+no "a type that isn't one" "expected one of: wland, sway" b compositor start headless --name other --type mutter --size 1000x700
+no "a screen needs a size" "--size <WxH>" b compositor start headless --name other --type wland
+no "a wland is never a window" "expected one of: sway, niri" b compositor start windowed --name other --type wland --in niri
+no "a screen of no width" "1 to 8192 pixels" b compositor start headless --name other --type wland --size 0x700
 no "a launch says where" "--compositor <NAME>" b launch -- zenity
 no "a compositor that isn't there" "there is no compositor other" b launch --compositor other -- zenity
 no "a window of a compositor that isn't there" "there is no compositor other" b window focus --window other:1
@@ -87,7 +88,7 @@ no "an app that is open elsewhere" "it may have used an old window, also one of 
 
 has "two compositors at once" '["one:1","two:1"]' b execute --file - <<'X'
 const use = async (name) => {
-  await tools.compositor.start({ name, type: "wland", size: { w: 800, h: 600 } });
+  await tools.compositor.start.headless({ name, type: "wland", size: { w: 800, h: 600 } });
   const { window } = await tools.launch({ compositor: name, command: ["zenity", "--entry", "--title=Both", "--text=x"] });
   await tools.window.waitForText({ window, text: "Cancel" });
   await tools.keyboard.type({ window, text: name });
@@ -109,15 +110,15 @@ crash "$(pgrep -f '^[^ ]*wlandr .*two.wayland')"
 waits ended two
 no "a compositor that died says so" "compositor two is gone" b window focus --window two:1
 does compositor stop --name two
-has "and can be started again" "started two" b compositor start --name two --type wland --size 800x600
+has "and can be started again" "started two" b compositor start headless --name two --type wland --size 800x600
 does compositor stop --name two
 
-does compositor start --name busy --type wland --size 800x600
+does compositor start headless --name busy --type wland --size 800x600
 opened_on busy glxgears > /dev/null
 waits grep -q shipped "$XDG_RUNTIME_DIR/bloodbend/busy.log"
 has "stopping one whose app never stops drawing" "stopped busy" timeout 10 bloodbend compositor stop --name busy
 
-own='await tools.compositor.start({ name: "own", type: "wland", size: { w: 800, h: 600 }, stopWithProgram: true });'
+own='await tools.compositor.start.headless({ name: "own", type: "wland", size: { w: 800, h: 600 }, stopWithProgram: true });'
 gone() { ! compositor own > /dev/null; }
 has "a program with its own compositor" '"value":"own:1"' b execute --code "$own return (await tools.launch({ compositor: 'own', command: ['zenity', '--entry'] })).window"
 gone || fail "it stops when the program ends" "$(b compositor list)"

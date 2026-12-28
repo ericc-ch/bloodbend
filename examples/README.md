@@ -3,7 +3,7 @@
 Programs for `bloodbend execute`, one idea each. Copy one and change it. They work in a compositor called `work`:
 
 ```sh
-bloodbend compositor start --name work --type wland --size 1000x700
+bloodbend compositor start headless --name work --type wland --size 1000x700
 bloodbend execute --file examples/controls.js
 bloodbend compositor stop --name work
 ```

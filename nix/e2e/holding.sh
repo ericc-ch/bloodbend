@@ -74,7 +74,7 @@ holding_in() {
   waits closed "$window"
   no "nor in a window that closed" "x isn't held in window $window: the window closed" b keyboard up --window "$window" --keys x
 }
-does compositor start --name held --type wland --size 1000x700
+does compositor start headless --name held --type wland --size 1000x700
 holding_in held
 does compositor stop --name held
 holding_in niri

@@ -5,7 +5,7 @@ b --help | sed -n "/<<'JS'/,/^  JS$/p" | sed '1d;$d' > main.js
 has "the program in the main help" '"text":"Oslo"' b execute --file main.js
 no "stops its compositor" "demo" b compositor stop --name demo
 
-does compositor start --name work --type wland --size 1000x700
+does compositor start headless --name work --type wland --size 1000x700
 example controls '"text":"Oslo"'
 example waiting '{"saved":true,"error":false}'
 example compositors '"title":"Information"'

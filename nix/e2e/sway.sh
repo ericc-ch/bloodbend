@@ -1,10 +1,8 @@
 swaymsg_in() { local socket=$1; shift; SWAYSOCK=$socket swaymsg -q "$@"; }
 socket_of() { find "$XDG_RUNTIME_DIR" -name "sway-ipc.*.$1.sock"; }
 sway_of() { pgrep -f "^sway -c $work/.*/$1.sway"; }
-no "a sway without a place" "either the size of its screen" b compositor start --name fast --type sway
-no "a sway with two places" "either the size of its screen" b compositor start --name fast --type sway --size 1000x700 --in niri
-no "a sway in a compositor that isn't there" "there is no compositor other" b compositor start --name fast --type sway --in other
-does compositor start --name fast --type sway --size 1000x700
+no "a sway in a compositor that isn't there" "there is no compositor other" b compositor start windowed --name fast --type sway --in other
+does compositor start headless --name fast --type sway --size 1000x700
 has "a sway that bloodbend started" '"version":"sway 1.' compositor fast
 has "its size" '"w":1000,"h":700,"startedByBloodbend":true' compositor fast
 quoted=$(opened_on fast sh -c "echo \"\$1\" > '$work/words'; exec zenity --entry --title=\"\$1\" --text=x" sh "it's \$HOME; \"a, b\"
@@ -50,7 +48,7 @@ waits ended fast
 no "a started sway that died says so" "compositor fast is gone: sway ended" b window focus --window "$old"
 does compositor stop --name fast
 
-does compositor start --name shown --type sway --in niri
+does compositor start windowed --name shown --type sway --in niri
 b window list | grep '"id":"niri:' | grep -q '"title":"wlroots' || fail "a sway in niri is a window there" "$(b window list)"
 inside=$(opened_on shown zenity --entry --title=Inside --text=x)
 does window wait-for-text --window "$inside" --text Cancel

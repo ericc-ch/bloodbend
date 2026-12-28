@@ -47,21 +47,17 @@ priv fn answer_to(request: Request, desk: Desk, conn: std.os.Fd, caller: Caller)
             cannot_control: uncontrolled(desk.paths.runtime)?
         })
         .ListWindows {} => .Windows(every_window(desk, conn, caller)?)
-        .StartCompositor { name, r#type, size, r#in, isolated_dbus, stop_with_program, program } => {
+        .StartHeadless { name, r#type, size, isolated_dbus, stop_with_program, program } => {
             check_not_stopped(desk)?
-            let stops_with: Option<str> = if stop_with_program { program.clone() } else { .None }
-            if isolated_dbus && !is_installed(BUS) { fail desktop.Error.Unavailable("an isolated D-Bus needs $BUS, and that isn't installed") }
-            let bus: Option<str> = if isolated_dbus { .Some(isolated_bus(name, desk.paths)) } else { .None }
-            match r#type {
-                .Wland => desk.compositors.start_wland(name, size, r#in, stops_with, bus)?
-                .Niri => desk.compositors.start_niri(name, size, r#in, stops_with, bus, desk.paths)?
-                .Sway => desk.compositors.start_sway(name, size, r#in, stops_with, bus, desk.paths)?
-            }
-            if bus.is_some() { show_apps_of_bus_on(desk.bus_of(bus)?, desk.compositors.display_of(name, desk.paths)?)? }
-            let shown = if r#in is .Some(host) { ", a window in $host" } else { "" }
-            let what = "start compositor $name"
-            std.Log.info("done", [.Str("action", what)])
-            .Done(Done.of("started $name$shown"))
+            let bus = own_bus(name, isolated_dbus, desk.paths)?
+            desk.compositors.start_headless(name, r#type, size, if stop_with_program { program.clone() } else { .None }, bus)?
+            started(name, "started $name", bus, desk)?
+        }
+        .StartWindowed { name, r#type, r#in, isolated_dbus, stop_with_program, program } => {
+            check_not_stopped(desk)?
+            let bus = own_bus(name, isolated_dbus, desk.paths)?
+            desk.compositors.start_windowed(name, r#type, r#in, if stop_with_program { program.clone() } else { .None }, bus, desk.paths)?
+            started(name, "started $name, a window in ${r#in}", bus, desk)?
         }
         .StopCompositor { name } => {
             check_not_stopped(desk)?
@@ -80,6 +76,19 @@ priv fn answer_to(request: Request, desk: Desk, conn: std.os.Fd, caller: Caller)
             match where { .Ok(name) => answer_on(name, .Answer(request.clone()), desk, conn, caller)?, .Err(e) => fail e.clone() }
         }
     }
+}
+
+priv fn own_bus(name: str, isolated_dbus: bool, paths: Paths) -> Option<str> needs { std.sys.Env, std.sys.Fs } fails { desktop.Error } {
+    if !isolated_dbus { return .None }
+    if !is_installed(BUS) { fail .Unavailable("an isolated D-Bus needs $BUS, and that isn't installed") }
+    .Some(isolated_bus(name, paths))
+}
+
+priv fn started(name: str, text: str, bus: Option<str>, desk: Desk) -> Response needs { std.Log, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Unix } fails { desktop.Error, std.sys.IoError } {
+    if bus.is_some() { show_apps_of_bus_on(desk.bus_of(bus)?, desk.compositors.display_of(name, desk.paths)?)? }
+    let what = "start compositor $name"
+    std.Log.info("done", [.Str("action", what)])
+    .Done(Done.of(text))
 }
 
 priv fn unreadable(desk: Desk) -> Vec<Unreadable> needs { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Unix } fails { std.sys.IoError } {
@@ -183,6 +192,6 @@ priv fn respond(place: Place, request: Request, desk: Desk, conn: std.os.Fd, cal
             desk.holds.end_those_that_are_over(place.name, desk.paths)?
             .Done(act(step, desk.paths, desk.state, desk.holds, caller, program)?)
         }
-        .Status {} | .StartCompositor { .. } | .StopCompositor { .. } | .StopDaemon {} | .RunProgram { .. } => fail desktop.Error.Invalid("this isn't about one compositor")
+        .Status {} | .StartHeadless { .. } | .StartWindowed { .. } | .StopCompositor { .. } | .StopDaemon {} | .RunProgram { .. } => fail desktop.Error.Invalid("this isn't about one compositor")
     }
 }

@@ -95,10 +95,11 @@ pub fn uncontrolled_display(name: str, runtime: str) -> Option<str> needs { std.
 }
 
 pub fn startable(runtime: str, started_some: bool) -> Vec<Startable> needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Unix } fails { std.sys.IoError } {
-    let out: Vec<Startable> = [Startable { r#type: .Wland, version: wland.version() }]
-    if is_installed(SWAY) && sway.version() is .Some(version) { out.push(Startable { r#type: .Sway, version: version.clone() }) }
-    if !is_installed(NIRI) || !started_some && others_in(runtime)?.is_empty() { return out }
-    if niri.version() is .Some(version) { out.push(Startable { r#type: .Niri, version: version.clone() }) }
+    let can_be_windowed = started_some || !others_in(runtime)?.is_empty()
+    let out: Vec<Startable> = [Startable { r#type: .Wland, version: wland.version(), start: [.Headless] }]
+    if is_installed(SWAY) && sway.version() is .Some(version) { out.push(Startable { r#type: .Sway, version: version.clone(), start: if can_be_windowed { [.Headless, .Windowed] } else { [.Headless] } }) }
+    if !can_be_windowed { return out }
+    if is_installed(NIRI) && niri.version() is .Some(version) { out.push(Startable { r#type: .Niri, version: version.clone(), start: [.Windowed] }) }
     out
 }
 

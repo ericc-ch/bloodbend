@@ -7,7 +7,8 @@ priv fn find_tool(name: str) -> Option<Tool> {
         Tool { name: "status", request: "status", acts: false }
         Tool { name: "launch", request: "launch", acts: true }
         Tool { name: "compositor.list", request: "list_compositors", acts: false }
-        Tool { name: "compositor.start", request: "start_compositor", acts: false }
+        Tool { name: "compositor.start.headless", request: "start_headless", acts: false }
+        Tool { name: "compositor.start.windowed", request: "start_windowed", acts: false }
         Tool { name: "compositor.stop", request: "stop_compositor", acts: false }
         Tool { name: "window.list", request: "list_windows", acts: false }
         Tool { name: "window.read", request: "read_window", acts: false }
@@ -43,7 +44,7 @@ const ASYNC_CALL: str = "__tool"
 priv fn request_for(tool: Tool, input: str, program: str) -> Request needs { std.sys.Fs } fails { desktop.Error, std.json.Bad, std.sys.IoError } {
     let here = match tool.request {
         "launch" => ",\"directory\":${std.json.encode(std.path.resolve(".")?)}"
-        "start_compositor" => ",\"program\":${std.json.encode(program)}"
+        "start_headless" | "start_windowed" => ",\"program\":${std.json.encode(program)}"
         _ => ""
     }
     let named = "{\"do\":\"${tool.request}\"$here${if input == "{}" { "}" } else { ",${input[1..input.len()]}" }}"

@@ -10,7 +10,7 @@ has "Firefox paragraphs and status lines are read" '"text":"Submitted fine"' b w
 has "a table cell has a ref" '"role":"table cell","name":"Cell one","ref":' b window read --window "$fox"
 does window close --window "$fox"
 
-does compositor start --name web --type sway --size 1000x700
+does compositor start headless --name web --type sway --size 1000x700
 mkdir "$work/link"
 fox=$(opened_on web firefox --no-remote --profile "$work/link" "file://$work/prose.html")
 does window wait-for-text --window "$fox" --text "A link"

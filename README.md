@@ -116,13 +116,13 @@ const { exitCode, stdout, stderr } = await tools.run({ command: ["curl", "--fail
 Every window is in a compositor, and the window's id says which. Your desktop is one. An agent can start others:
 
 ```text
-$ bloodbend compositor start --name pob --type wland --size 1600x1000
+$ bloodbend compositor start headless --name pob --type wland --size 1600x1000
 {"text":"started pob"}
 $ bloodbend compositor list
 {"compositors":[
 {"name":"niri","version":"niri 26.04 (Nixpkgs)","w":1920,"h":1080,"startedByBloodbend":false,"waylandDisplay":"/run/user/1000/wayland-1","isolatedDbus":null,"gone":null},
 {"name":"pob","version":"wland 0.1.0-e72f4c9","w":1600,"h":1000,"startedByBloodbend":true,"waylandDisplay":"/run/user/1000/bloodbend/pob.wayland","isolatedDbus":null,"gone":null}
-],"canStart":[{"type":"wland","version":"wland 0.1.0-e72f4c9"},{"type":"sway","version":"sway 1.12"},{"type":"niri","version":"niri 26.04 (Nixpkgs)"}],"x11Apps":true,"cannotControl":["cage"]}
+],"canStart":[{"type":"wland","version":"wland 0.1.0-e72f4c9","start":["headless"]},{"type":"sway","version":"sway 1.12","start":["headless","windowed"]},{"type":"niri","version":"niri 26.04 (Nixpkgs)","start":["windowed"]}],"x11Apps":true,"cannotControl":["cage"]}
 $ bloodbend launch --compositor pob -- rusty-path-of-building poe2
 {"window":"pob:1","text":"opened window pob:1 (rusty-path-of-building-2)"}
 $ bloodbend mouse click --window pob:1 --x 70 --y 46
@@ -134,16 +134,17 @@ $ bloodbend compositor stop --name pob
 Each compositor has its own screen, mouse, keyboard, focus and clipboard, so an agent that works in its own doesn't disturb
 you or another agent.
 
+- `compositor start headless` starts one that you can't see. Its screen has the `--size` you give.
+- `compositor start windowed` starts one as a window in another compositor, and the window's size is its screen's size.
+  `--in` takes the name of that compositor, from `compositor list`. For example, `--in niri` opens it on a niri desktop.
+
 | | `--type wland` | `--type sway` | `--type niri` |
 |---|---|---|---|
-| You see it | no | with `--size` no, with `--in` as a window | as a window |
+| Start | headless | headless or windowed | windowed |
 | Needs | nothing, it's built in | sway | niri |
-| Screen | the `--size` you give | the `--size`, or as large as its window | as large as its window |
 | Windows | each fills the screen | side by side, in workspaces | side by side, in workspaces |
 | GPU | no | yes | yes |
 
-- `--in` takes the name of a compositor that runs, from `compositor list`. For example, `--in niri` opens a window on a niri
-  desktop.
 - wland has no GPU, so apps draw with the CPU. If an app stays blank, turn off its use of the GPU. Chromium and Electron
   apps have `--disable-gpu` for that.
 - Apps use your files, settings and logins in every compositor.

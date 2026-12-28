@@ -18,9 +18,9 @@ command -v xwayland-satellite > /dev/null || has '"x11Apps":false' compositor li
 
 for type in "$@"; do
   case $type in
-    wland | sway) place=(--size 1000x700) ;;
+    wland | sway) place=(headless --size 1000x700) ;;
     niri)
-      place=(--in cage)
+      place=(windowed --in cage)
       install -d -m 1777 /tmp/.X11-unix
       WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=pixman cage -- sleep infinity > "$XDG_RUNTIME_DIR/cage.log" 2>&1 & cage=$!
       trap 'bloodbend daemon stop > /dev/null 2>&1 || true; kill $cage' EXIT
@@ -28,7 +28,7 @@ for type in "$@"; do
       ;;
   esac
   has "\"type\":\"$type\"" compositor list
-  does compositor start --name "$type-one" --type "$type" "${place[@]}"
+  does compositor start "${place[@]}" --name "$type-one" --type "$type"
   [ "$type" = niri ] || has '"w":1000,"h":700,"startedByBloodbend":true' compositor list
   window=$(opened "$type-one" zenity --entry --title=Ask --text=Name)
   does window wait-for-text --window "$window" --text Cancel
@@ -46,7 +46,7 @@ for type in "$@"; do
   does compositor stop --name "$type-one"
 done
 
-does compositor start --name apart --type wland --size 1000x700 --isolated-dbus
+does compositor start headless --name apart --type wland --size 1000x700 --isolated-dbus
 window=$(opened apart zenity --entry --title=Ask --text=Name)
 does window wait-for-text --window "$window" --text Cancel
 has '"cannotRead":[]' status

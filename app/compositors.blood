@@ -145,32 +145,35 @@ priv fn check_new(all: Compositors, name: str) fails { desktop.Error } {
     if all.started.with({ mut started => started.any({ one => one.name == name }) }) { fail .Invalid("there already is a compositor $name") }
 }
 
-pub fn Compositors.start_wland(all: Compositors, name: str, size: Option<Size>, inside: Option<str>, stops_with: Option<str>, isolated_bus: Option<str>) needs { std.sys.Net } fails { desktop.Error } {
+pub fn Compositors.start_headless(all: Compositors, name: str, kind: HeadlessType, size: Size, stops_with: Option<str>, isolated_bus: Option<str>) needs { std.sys.Env, std.sys.Fs, std.sys.Net } fails { desktop.Error } {
     check_new(all, name)?
-    if inside.is_some() { fail .Invalid("a wland is never a window, so leave `in` out") }
-    let screen = checked(size ?? fail .Invalid("a wland needs the size of its screen, such as 1600x1000"))?
-    let life = desktop.Life.new()
-    let link = wland.Link.new(name, life, screen.w, screen.h)
-    all.start(move life, .Some(.Wland(move link)), stops_with, Plan { name: name.clone(), how: .Wland, isolated_bus: isolated_bus.clone() })?
-}
-
-pub fn Compositors.start_niri(all: Compositors, name: str, size: Option<Size>, inside: Option<str>, stops_with: Option<str>, isolated_bus: Option<str>, paths: Paths) needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Unix } fails { desktop.Error, std.sys.IoError } {
-    check_new(all, name)?
-    if size.is_some() { fail desktop.Error.Invalid("a niri is a window in another compositor and has that window's size, so leave the size out") }
-    if !is_installed(NIRI) { fail desktop.Error.Unavailable("niri isn't installed") }
-    let host = inside ?? fail desktop.Error.Invalid("a niri is a window in another compositor, so it needs `in`: the name of that compositor in `bloodbend compositor list`")
-    all.start(desktop.Life.new(), .None, stops_with, Plan { name: name.clone(), how: .Niri { inside: all.display_of(host, paths)? }, isolated_bus: isolated_bus.clone() })?
-}
-
-pub fn Compositors.start_sway(all: Compositors, name: str, size: Option<Size>, inside: Option<str>, stops_with: Option<str>, isolated_bus: Option<str>, paths: Paths) needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Unix } fails { desktop.Error, std.sys.IoError } {
-    check_new(all, name)?
-    if !is_installed(SWAY) { fail desktop.Error.Unavailable("sway isn't installed") }
-    let place: sway.Place = match (size, inside) {
-        (.Some(given), .None) => { let screen = checked(given)?; .NoScreen { w: screen.w, h: screen.h } }
-        (.None, .Some(host)) => .Inside { display: all.display_of(host, paths)? }
-        _ => fail desktop.Error.Invalid("a sway needs either the size of its screen, such as 1600x1000, or `in` to open as a window: the name of a compositor in `bloodbend compositor list`")
+    let screen = checked(size)?
+    match kind {
+        .Wland => {
+            let life = desktop.Life.new()
+            let link = wland.Link.new(name, life, screen.w, screen.h)
+            all.start(move life, .Some(.Wland(move link)), stops_with, Plan { name: name.clone(), how: .Wland, isolated_bus: isolated_bus.clone() })?
+        }
+        .Sway => {
+            check_installed(SWAY)?
+            all.start(desktop.Life.new(), .None, stops_with, Plan { name: name.clone(), how: .Sway { place: .NoScreen { w: screen.w, h: screen.h } }, isolated_bus: isolated_bus.clone() })?
+        }
     }
-    all.start(desktop.Life.new(), .None, stops_with, Plan { name: name.clone(), how: .Sway { place }, isolated_bus: isolated_bus.clone() })?
+}
+
+pub fn Compositors.start_windowed(all: Compositors, name: str, kind: WindowedType, inside: str, stops_with: Option<str>, isolated_bus: Option<str>, paths: Paths) needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Unix } fails { desktop.Error, std.sys.IoError } {
+    check_new(all, name)?
+    check_installed(match kind { .Sway => SWAY, .Niri => NIRI })?
+    let display = all.display_of(inside, paths)?
+    let how: How = match kind {
+        .Sway => .Sway { place: .Inside { display } }
+        .Niri => .Niri { inside: display }
+    }
+    all.start(desktop.Life.new(), .None, stops_with, Plan { name: name.clone(), how, isolated_bus: isolated_bus.clone() })?
+}
+
+priv fn check_installed(program: str) needs { std.sys.Env, std.sys.Fs } fails { desktop.Error } {
+    if !is_installed(program) { fail .Unavailable("$program isn't installed") }
 }
 
 priv fn checked(screen: Size) -> Size fails { desktop.Error } {
