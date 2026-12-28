@@ -31,15 +31,16 @@ pub enum Cmd {
         text?: string, textCutFrom?: number, states?: string[] }   // a field that would be empty is left out
       type Done = { text: string }
       type Compositor = { name: string, version: string, w: number, h: number, startedByBloodbend: boolean, waylandDisplay: string, isolatedDbus: string | null, gone: string | null }
-      type Startable = { type: "wland" | "sway" | "niri" | "hyprland", version: string, start: ("headless" | "windowed")[] }
+      type Startable = { type: "wland" | "sway" | "niri" | "hyprland", version: string, start: ("headless" | "windowed")[], x11Apps: boolean | null }
+      type Problem = { compositor: string, why: string }
 
-      tools.compositor.list(): Promise<{ compositors: Compositor[], canStart: Startable[], x11Apps: boolean, cannotControl: string[] }>
+      tools.compositor.list(): Promise<{ compositors: Compositor[], notAnswering: Problem[], canStart: Startable[], cannotControl: string[] }>
       tools.compositor.start.headless({ name: string, type: "wland" | "sway", size: { w: number, h: number }, isolatedDbus?: boolean, stopWithProgram?: boolean }): Promise<Done>
       tools.compositor.start.windowed({ name: string, type: "sway" | "niri" | "hyprland", in: string, isolatedDbus?: boolean, stopWithProgram?: boolean }): Promise<Done>
         // stopWithProgram: true stops the compositor and its apps when this program ends, fails, runs out of time or
         // is killed. By default, they keep running after the program
       tools.compositor.stop({ name: string }): Promise<Done>
-      tools.window.list(): Promise<Window[]>
+      tools.window.list({ compositor?: string }): Promise<{ windows: Window[], notAnswering: Problem[] }>
       tools.window.read({ window: string, containing?: string, onlyControls?: boolean }): Promise<{ controls: Control[], incomplete?: string }>
       tools.window.waitForText({ window: string, ref?: string, text: string, timeoutMs?: number }): Promise<{ waitedMs: number }>
       tools.window.waitForTextGone({ window: string, ref?: string, text: string, timeoutMs?: number }): Promise<{ waitedMs: number }>
@@ -69,7 +70,7 @@ pub enum Cmd {
         // arguments. Other exit codes than 0 don't throw. Throws if the program can't start, is killed, or runs
         // longer than timeoutMs: 10000 by default, at most 600000
       tools.sleep({ ms: number }): Promise<void>   // at most 60000. Only when there is no text to wait for
-      tools.status(): Promise<{ pid: number, daemonVersion: string, commandVersion: string, locked: boolean, stopped: boolean, cannotRead: { compositor: string, why: string }[] }>
+      tools.status(): Promise<{ pid: number, daemonVersion: string, commandVersion: string, locked: boolean, stopped: boolean, cannotRead: Problem[] }>
 
     The --help of each command says what its function does.
 
@@ -176,16 +177,19 @@ pub enum CompositorCmd {
       {"compositors":[
       {"name":"niri","version":"niri 26.04","w":1920,"h":1080,"startedByBloodbend":false,"waylandDisplay":"/run/user/1000/wayland-1","isolatedDbus":null,"gone":null},
       {"name":"work","version":"wland 0.1.0","w":1600,"h":1000,"startedByBloodbend":true,"waylandDisplay":"/run/user/1000/bloodbend/work.wayland","isolatedDbus":null,"gone":null}
-      ],"canStart":[{"type":"wland","version":"wland 0.1.0","start":["headless"]},{"type":"niri","version":"niri 26.04","start":["windowed"]}],"x11Apps":true,"cannotControl":["cage"]}
+      ],"notAnswering":[],"canStart":[{"type":"wland","version":"wland 0.1.0","start":["headless"],"x11Apps":true},{"type":"niri","version":"niri 26.04","start":["windowed"],"x11Apps":true}],"cannotControl":["cage"]}
 
     startedByBloodbend: true if you or another agent started it with `compositor start`. false if the compositor
       was already running, such as the user's desktop. bloodbend never stops those.
     isolatedDbus: the address of its own D-Bus, if it was started with --isolated-dbus. null otherwise.
     gone: why a compositor that bloodbend started has ended by itself, or null while it runs. It stays in the list
       until you run `compositor stop`.
+    notAnswering: compositors that run but gave no usable answer, each { "compositor", "why" }.
     canStart: the types that you can start here now. start says how: headless for `compositor start headless`, windowed
       for `compositor start windowed`.
-    x11Apps: whether X11 apps run in a compositor that you start. They need xwayland-satellite to be installed.
+      x11Apps says whether X11 apps can run in it. In wland and niri they need xwayland-satellite to be installed, in
+      hyprland they need Xwayland. For sway it's null: sway needs Xwayland too, but bloodbend can't tell whether sway
+      finds it.
     cannotControl: compositors that run or are installed here, but that bloodbend doesn't support.
 
     A compositor that was already running is named niri, sway or hyprland. A second one of the same type is named after
@@ -291,18 +295,26 @@ pub enum WindowCmd {
     @cli.Command(help: """
     List the open windows and their ids
 
-    Prints the windows of every compositor, one on each line. For example:
-      [
+    Prints the windows of every compositor, or of the one in --compositor, one on each line. For example:
+      {"windows":[
       {"id":"niri:12","appId":"zen","title":"Inbox","pid":812,"workspace":"1","focused":true,"floating":false,"visible":true},
       {"id":"work:1","appId":"gnome-calculator","title":"Calculator","pid":954,"workspace":null,"focused":true,"floating":false,"visible":true}
-      ]
+      ],"notAnswering":[]}
 
+    notAnswering: compositors whose windows are missing here, because they gave no usable answer. Each is
+      { "compositor", "why" }. bloodbend waits about two seconds for each of them. With --compositor, it only waits
+      for that one, and fails if that one doesn't answer.
     focused: each compositor has its own focused window.
     visible: false if the window is on another workspace or behind another window. You can still read it, and click
       and fill its controls by ref.
     pid: null if the compositor doesn't know it.
+
+    Example:
+      bloodbend window list --compositor work
     """)
-    List
+    List {
+        @cli.Command(help: "Only this compositor: a name from `bloodbend compositor list`", value_name: "NAME") compositor: Option<str>
+    }
     @cli.Command(help: """
     List the contents of a window, with a ref for each control
 

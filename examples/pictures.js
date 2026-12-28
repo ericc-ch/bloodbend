@@ -1,5 +1,5 @@
 const compositor = "work";
-const window = (await tools.window.list()).find((one) => one.focused && one.id.startsWith(`${compositor}:`)).id;
+const window = (await tools.window.list({ compositor })).windows.find((one) => one.focused).id;
 
 const picture = await tools.screen.screenshot({ compositor });
 const found = await tools.run({ command: ["./find-button", picture.path, "Import"], timeoutMs: 30000 });

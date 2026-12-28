@@ -33,20 +33,10 @@ pub fn handle(errand: Errand, desk: Desk, conn: std.os.Fd, caller: Caller) -> Re
 
 priv fn answer_to(request: Request, desk: Desk, conn: std.os.Fd, caller: Caller) -> Response needs { fds.Fds, std.Log, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, image.Error, std.sys.IoError } {
     match request {
-        .Status {} => .Status(Status {
-            pid: std.sys.Process.pid()
-            version: build()
-            locked: screen_is_locked(desk)?
-            stopped: std.sys.Fs.exists(desk.paths.stop_file())?
-            cannot_read: unreadable(desk)?
-        })
-        .ListCompositors {} => .Compositors(Overview {
-            compositors: every_compositor(desk, conn, caller)?
-            can_start: startable(desk.paths.runtime, !desk.compositors.running().is_empty())?
-            x11_apps: can_run_x11()
-            cannot_control: uncontrolled(desk.paths.runtime)?
-        })
-        .ListWindows {} => .Windows(every_window(desk, conn, caller)?)
+        .Status {} => .Status(status(desk)?)
+        .ListCompositors {} => .Compositors(every_compositor(desk, conn, caller)?)
+        .ListWindows { compositor: .Some(name) } => answer_on(name, .Answer(request.clone()), desk, conn, caller)?
+        .ListWindows { compositor: .None } => .Windows(every_window(desk, conn, caller)?)
         .StartHeadless { name, r#type, size, isolated_dbus, stop_with_program, program } => {
             check_not_stopped(desk)?
             let bus = own_bus(name, isolated_dbus, desk.paths)?
@@ -91,12 +81,14 @@ priv fn started(name: str, text: str, bus: Option<str>, desk: Desk) -> Response 
     .Done(Done.of(text))
 }
 
-priv fn unreadable(desk: Desk) -> Vec<Unreadable> needs { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Unix } fails { std.sys.IoError } {
-    let out: Vec<Unreadable> = []
+priv fn status(desk: Desk) -> Status needs { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Unix, std.tasks.Tasks } fails { std.sys.IoError } {
+    let locked = false
+    let cannot_read: Vec<Problem> = []
     for name in desk.running()? {
-        accessibility.check(desk.bus_of(desk.compositors.isolated_bus(name))?) catch { e => out.push(Unreadable { compositor: name.clone(), why: e.message() }) }
+        if user_has_locked(name, desk) catch { desktop.Error.Unavailable(why) | desktop.Error.Refused(why) | desktop.Error.Protocol(why) | desktop.Error.Invalid(why) | desktop.Error.Blocked(why) | desktop.Error.Undescribed(why) => { cannot_read.push(Problem { compositor: name.clone(), why: why.clone() }); continue }, e => fail e } { locked = true }
+        accessibility.check(desk.bus_of(desk.compositors.isolated_bus(name))?) catch { e => cannot_read.push(Problem { compositor: name.clone(), why: e.message() }) }
     }
-    out
+    Status { pid: std.sys.Process.pid(), version: build(), locked, stopped: std.sys.Fs.exists(desk.paths.stop_file())?, cannot_read }
 }
 
 priv fn Desk.bus_of(desk: Desk, isolated_bus: Option<str>) -> dbus.Address fails { desktop.Error } {
@@ -108,21 +100,38 @@ priv fn check_not_stopped(desk: Desk) needs { std.sys.Fs } fails { desktop.Error
     if std.sys.Fs.exists(desk.paths.stop_file())? { fail desktop.Error.Blocked(guard.STOPPED.clone()) }
 }
 
-priv fn every_compositor(desk: Desk, conn: std.os.Fd, caller: Caller) -> Vec<Compositor> needs { fds.Fds, std.Log, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, image.Error, std.sys.IoError } {
-    let out: Vec<Compositor> = []
-    for name in desk.running()? { if asked(name, .ListCompositors {}, desk, conn, caller)? is .Compositors(some) { for c in some.compositors { out.push(c.clone()) } } }
-    for (name, why) in desk.compositors.gone() { out.push(Compositor { name: name.clone(), version: "", w: 0, h: 0, started_by_bloodbend: true, wayland_display: "", isolated_dbus: .None, gone: .Some(why.clone()) }) }
-    out
+priv fn every_compositor(desk: Desk, conn: std.os.Fd, caller: Caller) -> Overview needs { fds.Fds, std.Log, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Unix, std.tasks.Tasks } fails { image.Error, std.sys.IoError } {
+    let compositors: Vec<Compositor> = []
+    let not_answering: Vec<Problem> = []
+    for name in desk.running()? {
+        match asked(name, .ListCompositors {}, desk, conn, caller)? {
+            .Ok(.Compositors(some)) => for one in some.compositors { compositors.push(one.clone()) }
+            .Ok(_) => {}
+            .Err(why) => not_answering.push(Problem { compositor: name.clone(), why: why.clone() })
+        }
+    }
+    for (name, why) in desk.compositors.gone() { compositors.push(Compositor { name: name.clone(), version: "", w: 0, h: 0, started_by_bloodbend: true, wayland_display: "", isolated_dbus: .None, gone: .Some(why.clone()) }) }
+    Overview { compositors, not_answering, can_start: startable(desk.paths.runtime, !desk.compositors.running().is_empty())?, cannot_control: uncontrolled(desk.paths.runtime)? }
 }
 
-priv fn every_window(desk: Desk, conn: std.os.Fd, caller: Caller) -> Vec<desktop.Window> needs { fds.Fds, std.Log, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, image.Error, std.sys.IoError } {
-    let out: Vec<desktop.Window> = []
-    for name in desk.running()? { if asked(name, .ListWindows {}, desk, conn, caller)? is .Windows(some) { for w in some { out.push(w.clone()) } } }
-    out
+priv fn every_window(desk: Desk, conn: std.os.Fd, caller: Caller) -> Listing needs { fds.Fds, std.Log, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Unix, std.tasks.Tasks } fails { image.Error, std.sys.IoError } {
+    let windows: Vec<desktop.Window> = []
+    let not_answering: Vec<Problem> = []
+    for name in desk.running()? {
+        match asked(name, .ListWindows { compositor: .Some(name.clone()) }, desk, conn, caller)? {
+            .Ok(.Windows(some)) => for one in some.windows { windows.push(one.clone()) }
+            .Ok(_) => {}
+            .Err(why) => not_answering.push(Problem { compositor: name.clone(), why: why.clone() })
+        }
+    }
+    Listing { windows, not_answering }
 }
 
-priv fn asked(name: str, request: Request, desk: Desk, conn: std.os.Fd, caller: Caller) -> Response needs { fds.Fds, std.Log, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, image.Error, std.sys.IoError } {
-    answer_on(name, .Answer(request.clone()), desk, conn, caller) catch { desktop.Error.Unavailable(why) => fail desktop.Error.Unavailable("compositor $name: $why"), e => fail e }
+priv fn asked(name: str, request: Request, desk: Desk, conn: std.os.Fd, caller: Caller) -> std.Result<Response, str> needs { fds.Fds, std.Log, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Unix, std.tasks.Tasks } fails { image.Error, std.sys.IoError } {
+    .Ok(answer_on(name, .Answer(request.clone()), desk, conn, caller) catch {
+        desktop.Error.Unavailable(why) | desktop.Error.Refused(why) | desktop.Error.Protocol(why) | desktop.Error.Invalid(why) | desktop.Error.Blocked(why) | desktop.Error.Undescribed(why) => return .Err(why.clone())
+        e => fail e
+    })
 }
 
 priv fn answer_on(name: str, errand: Errand, desk: Desk, conn: std.os.Fd, caller: Caller) -> Response needs { fds.Fds, std.Log, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, image.Error, std.sys.IoError } {
@@ -132,13 +141,10 @@ priv fn answer_on(name: str, errand: Errand, desk: Desk, conn: std.os.Fd, caller
     answer_through(reach, place, errand, desk, conn, caller)?
 }
 
-priv fn screen_is_locked(desk: Desk) -> bool needs { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, std.sys.IoError } {
-    for name in desk.compositors.attached(desk.paths.runtime)? {
-        let Connected { started: _, reach, isolated_bus: _ } = desk.compositors.connected(name, desk.paths.runtime)?
-        defer Reach.release(move reach)
-        if is_locked(reach, desk)? { return true }
-    }
-    false
+priv fn user_has_locked(name: str, desk: Desk) -> bool needs { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Process, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, std.sys.IoError } {
+    let Connected { started, reach, isolated_bus: _ } = desk.compositors.connected(name, desk.paths.runtime)?
+    defer Reach.release(move reach)
+    !started && is_locked(reach, desk)?
 }
 
 priv fn is_locked(reach: Reach, desk: Desk) -> bool needs { std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error } {
@@ -197,10 +203,10 @@ priv fn respond(place: Place, request: Request, desk: Desk, conn: std.os.Fd, cal
             let screen = desktop.Windows.focused_output()?
             .Compositors(Overview {
                 compositors: [Compositor { name: place.name.clone(), version: desktop.Windows.version()?, w: screen.w, h: screen.h, started_by_bloodbend: place.ours, wayland_display: place.wayland_display.clone(), isolated_dbus: place.isolated_bus.clone(), gone: .None }]
-                can_start: [], x11_apps: false, cannot_control: []
+                not_answering: [], can_start: [], cannot_control: []
             })
         }
-        .ListWindows {} => .Windows(desktop.Windows.list()?)
+        .ListWindows { .. } => .Windows(Listing { windows: desktop.Windows.list()?, not_answering: [] })
         .ReadWindow { window, containing, only_controls } => .Read(read_window(window, containing, only_controls, desk.state)?)
         .ReadControl { r#ref } => .Control(read_control(r#ref, desk.state)?)
         .Screenshot { save_to, r#region, .. } => .Screenshot(screenshot(save_to, r#region, desk.paths)?)

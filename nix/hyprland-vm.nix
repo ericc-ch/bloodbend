@@ -43,7 +43,7 @@ testers.runNixOSTest {
         assert why in out, out
 
     def window(name):
-        return next(w for w in json.loads(alice("bloodbend window list")) if w["id"] == name)
+        return next(w for w in json.loads(alice("bloodbend window list"))["windows"] if w["id"] == name)
 
     def opened(title):
         name = json.loads(alice(f"bloodbend launch --compositor hyprland -- zenity --entry --title={title} --text=x"))["window"]

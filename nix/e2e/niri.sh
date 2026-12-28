@@ -50,7 +50,8 @@ screen=$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY
 mkdir -m 700 "$work/bare"
 bare() { env -u NIRI_SOCKET -u WAYLAND_DISPLAY BLOODBEND_DESKTOP="$work/run" XDG_RUNTIME_DIR="$work/bare" XDG_STATE_HOME="$work/bare" "$@"; }
 does_bare() { local out; out=$(bare bloodbend "$@" 2>&1) || fail "without a desktop: $*" "$out"; }
-does_bare daemon start --background
+does_bare_without_xwayland() { PATH=$(tr : "\n" <<< "$PATH" | grep -v "/[^/]*-xwayland-[0-9][^/]*/bin$" | paste -sd:) does_bare "$@"; }
+does_bare_without_xwayland daemon start --background
 has "a computer without a desktop" '"compositors":[]' bare bloodbend compositor list
 no "no niri there" "there is no compositor niri" bare bloodbend launch --compositor niri -- zenity
 no "a niri without a desktop" "there is no compositor niri" bare bloodbend compositor start windowed --name tiles --type niri --in niri
@@ -66,6 +67,10 @@ crash "$other_niri"
 no "niri died" "there is no compositor niri" bare bloodbend launch --compositor niri -- zenity
 has "the rest goes on without it" '"id":"work:1","appId":"zenity"' bare sh -c "bloodbend launch --compositor work -- zenity --entry && bloodbend window list"
 desktop_appears
+for one in '"type":"niri".*"x11Apps":true},{"type":"hyprland"' '"type":"hyprland".*"start":\["windowed"\],"x11Apps":false'; do
+  bare bloodbend compositor list | grep -q "$one" || fail "Hyprland needs Xwayland for X11 apps, and niri doesn't: $one" "$(bare bloodbend compositor list)"
+done
+checks=$((checks + 1))
 does_bare compositor start windowed --name tiles --type niri --in niri
 kill -9 "$(bare bloodbend status | sed -n 's/.*"pid":\([0-9]*\).*/\1/p')"
 for _ in $(seq 100); do niri_of tiles > /dev/null || pgrep -f "^$work/bare/bloodbend/wlandr" > /dev/null || break; sleep 0.05; done

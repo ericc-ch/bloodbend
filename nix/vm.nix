@@ -75,7 +75,7 @@ testers.runNixOSTest {
     machine.wait_until_succeeds("test -S /run/user/1000/bloodbend/daemon.sock")
 
     alice("bloodbend launch --compositor niri -- zenity --entry --title=Ask --text=x")
-    ask = json.loads(alice("bloodbend window list"))[0]["id"]
+    ask = json.loads(alice("bloodbend window list"))["windows"][0]["id"]
     alice(f"bloodbend window wait-for-text --window {ask} --text Cancel")
     alice(f"bloodbend window focus --window {ask}")
 
@@ -94,7 +94,7 @@ testers.runNixOSTest {
     with subtest("a window without a process id is found by its title"):
         alice("systemd-run --user -E WAYLAND_DISPLAY without-pid zenity --entry --title=Share --text=x")
         machine.wait_until_succeeds("su alice -c 'NIRI_SOCKET=$(ls /run/user/1000/niri.*.sock) niri msg windows' | grep Share")
-        share = next(w for w in json.loads(alice("bloodbend window list")) if w["title"] == "Share")
+        share = next(w for w in json.loads(alice("bloodbend window list"))["windows"] if w["title"] == "Share")
         assert share["pid"] is None, share
         alice(f"bloodbend window wait-for-text --window {share['id']} --text Cancel")
         alice(f"bloodbend window close --window {share['id']}")

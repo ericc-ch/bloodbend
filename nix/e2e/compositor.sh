@@ -4,7 +4,7 @@ has "its WAYLAND_DISPLAY" "\"waylandDisplay\":\"$XDG_RUNTIME_DIR/bloodbend/pob.w
 has "niri's WAYLAND_DISPLAY" "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" compositor niri
 has "niri is attached" '"startedByBloodbend":false' compositor niri
 has "what can be started" '{"type":"sway","version":"sway 1.' b compositor list
-has "and how" '"start":["headless","windowed"]},{"type":"niri","version":"niri 26' b compositor list
+has "and how" '"start":["headless","windowed"],"x11Apps":null},{"type":"niri","version":"niri 26' b compositor list
 has "the cage around niri is found too" '"cannotControl":["cage"]' b compositor list
 no "a name that's taken" "there already is a compositor pob" b compositor start headless --name pob --type wland --size 1000x700
 no "niri's name is for niri" "for compositors that bloodbend finds running" b compositor start headless --name niri --type wland --size 1000x700
@@ -111,6 +111,10 @@ waits ended two
 no "a compositor that died says so" "compositor two is gone" b window focus --window two:1
 does compositor stop --name two
 has "and can be started again" "started two" b compositor start headless --name two --type wland --size 800x600
+opened_on two zenity --entry > /dev/null
+has "the windows of one compositor" '{"windows":[
+{"id":"two:1","appId":"zenity"' b window list --compositor two
+no "only of one that's there" "there is no compositor other" b window list --compositor other
 does compositor stop --name two
 
 does compositor start headless --name busy --type wland --size 800x600

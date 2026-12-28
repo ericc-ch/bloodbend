@@ -123,7 +123,7 @@ priv fn daemon(cmd: DaemonCmd) -> u8 needs { fds.Fds, std.sys.Clock, std.sys.Env
 
 priv fn window(cmd: WindowCmd) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Stdio, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, std.sys.IoError } {
     match cmd {
-        .List => send(.ListWindows {})?
+        .List { compositor } => send(.ListWindows { compositor: compositor.clone() })?
         .Read { window, containing, only_controls } => send(.ReadWindow { window: window.clone(), containing: containing.clone(), only_controls })?
         .WaitForText { window, r#ref, text, timeout_ms } => send(.WaitForText { window: window.clone(), r#ref: r#ref.clone(), text: text.clone(), timeout_ms })?
         .WaitForTextGone { window, r#ref, text, timeout_ms } => send(.WaitForTextGone { window: window.clone(), r#ref: r#ref.clone(), text: text.clone(), timeout_ms })?

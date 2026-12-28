@@ -1,4 +1,4 @@
-const window = (await tools.window.list()).find((one) => one.focused && one.id.startsWith("work:")).id;
+const window = (await tools.window.list({ compositor: "work" })).windows.find((one) => one.focused).id;
 
 await tools.keyboard.down({ window, keys: "shift", releaseAfterMs: 20000 });
 for (const x of [200, 300, 400]) {

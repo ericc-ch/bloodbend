@@ -14,7 +14,7 @@ has '{"pid":' daemon start --background
 trap 'bloodbend daemon stop > /dev/null 2>&1 || true' EXIT
 has '"compositors":[]' compositor list
 has '"canStart":[{"type":"wland"' compositor list
-command -v xwayland-satellite > /dev/null || has '"x11Apps":false' compositor list
+command -v xwayland-satellite > /dev/null || has '"start":["headless"],"x11Apps":false}' compositor list
 
 for type in "$@"; do
   case $type in

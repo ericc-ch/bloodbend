@@ -28,7 +28,7 @@ pub enum Request {
     StartHeadless { name: str, r#type: HeadlessType, size: Size, isolated_dbus: bool = false, stop_with_program: bool = false, program: Option<str> }
     StartWindowed { name: str, r#type: WindowedType, r#in: str, isolated_dbus: bool = false, stop_with_program: bool = false, program: Option<str> }
     StopCompositor { name: str }
-    ListWindows {}
+    ListWindows { compositor: Option<str> }
     ReadWindow { window: desktop.WindowId, containing: Option<str>, only_controls: bool = false }
     ReadControl { r#ref: str }
     Screenshot { compositor: str, save_to: Option<str>, r#region: Option<desktop.Rect> }
@@ -76,14 +76,15 @@ pub struct Compositor {
 }
 
 @derive(Eq, Show, std.Json)
-pub struct Startable { pub r#type: CompositorType, pub version: str, pub start: Vec<Way> }
+@std.Json(rename_all: "camelCase")
+pub struct Startable { pub r#type: CompositorType, pub version: str, pub start: Vec<Way>, pub x11_apps: Option<bool> }
 
 @derive(Eq, Show, std.Json)
 @std.Json(rename_all: "camelCase")
 pub struct Overview {
     pub compositors: Vec<Compositor>
+    pub not_answering: Vec<Problem>
     pub can_start: Vec<Startable>
-    pub x11_apps: bool
     pub cannot_control: Vec<str>
 }
 
@@ -93,11 +94,14 @@ pub struct Status {
     pub version: str
     pub locked: bool
     pub stopped: bool
-    pub cannot_read: Vec<Unreadable>
+    pub cannot_read: Vec<Problem>
 }
 
 @derive(Eq, Show, std.Json)
-pub struct Unreadable { pub compositor: str, pub why: str }
+pub struct Listing { pub windows: Vec<desktop.Window>, pub not_answering: Vec<Problem> }
+
+@derive(Eq, Show, std.Json)
+pub struct Problem { pub compositor: str, pub why: str }
 
 @derive(Eq, Show, std.Json)
 pub struct Shot {
@@ -158,7 +162,7 @@ pub fn Done.of(text: str) -> Done { Done { window: .None, text: text.clone() } }
 pub enum Response {
     Status(Status)
     Compositors(Overview)
-    Windows(Vec<desktop.Window>)
+    Windows(Listing)
     Read(Reading)
     Control(Control)
     Screenshot(Shot)

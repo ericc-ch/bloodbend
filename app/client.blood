@@ -65,14 +65,14 @@ priv struct ShownStatus {
     command_version: str
     locked: bool
     stopped: bool
-    cannot_read: Vec<Unreadable>
+    cannot_read: Vec<Problem>
 }
 
 pub fn Response.to_json(response: Response) -> str {
     match response {
         .Status(s) => std.json.encode(ShownStatus { pid: s.pid, daemon_version: s.version.clone(), command_version: build(), locked: s.locked, stopped: s.stopped, cannot_read: s.cannot_read.clone() })
-        .Compositors(c) => "{\"compositors\":${line_by_line(c.compositors.map { one => std.json.encode(one) })},\"canStart\":${std.json.encode(c.can_start)},\"x11Apps\":${c.x11_apps},\"cannotControl\":${std.json.encode(c.cannot_control)}}"
-        .Windows(w) => line_by_line(w.map { one => std.json.encode(one) })
+        .Compositors(c) => "{\"compositors\":${line_by_line(c.compositors.map { one => std.json.encode(one) })},\"notAnswering\":${std.json.encode(c.not_answering)},\"canStart\":${std.json.encode(c.can_start)},\"cannotControl\":${std.json.encode(c.cannot_control)}}"
+        .Windows(l) => "{\"windows\":${line_by_line(l.windows.map { one => std.json.encode(one) })},\"notAnswering\":${std.json.encode(l.not_answering)}}"
         .Read(r) => {
             let incomplete = if r.incomplete.is_empty() { "" } else { ",\"incomplete\":${std.json.encode(r.incomplete)}" }
             "{\"controls\":${line_by_line(r.controls.map { one => std.json.encode(one) })}$incomplete}"

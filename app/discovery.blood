@@ -10,6 +10,7 @@ const CONTROLLED: [(str, str, CompositorType); 3] = [(NIRI, "niri", .Niri), (SWA
 const DISPLAY: str = "wayland-"
 const WRAPPED: str = "-wrap"
 const SATELLITE: str = "xwayland-satellite"
+const XWAYLAND: str = "Xwayland"
 
 const PROGRAMS: [(str, str); 8] = [
     ("cage", "cage"), ("cosmic-comp", "cosmic"), ("gnome-shell", "gnome"), ("kwin_wayland", "plasma")
@@ -103,11 +104,12 @@ pub fn uncontrolled_display(name: str, runtime: str) -> Option<str> needs { std.
 
 pub fn startable(runtime: str, started_some: bool) -> Vec<Startable> needs { std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Unix } fails { std.sys.IoError } {
     let can_be_windowed = started_some || !others_in(runtime)?.is_empty()
-    let out: Vec<Startable> = [Startable { r#type: .Wland, version: wland.version(), start: [.Headless] }]
-    if is_installed(SWAY) && sway.version() is .Some(version) { out.push(Startable { r#type: .Sway, version: version.clone(), start: if can_be_windowed { [.Headless, .Windowed] } else { [.Headless] } }) }
+    let has_satellite = is_installed(SATELLITE)
+    let out: Vec<Startable> = [Startable { r#type: .Wland, version: wland.version(), start: [.Headless], x11_apps: .Some(has_satellite) }]
+    if is_installed(SWAY) && sway.version() is .Some(version) { out.push(Startable { r#type: .Sway, version: version.clone(), start: if can_be_windowed { [.Headless, .Windowed] } else { [.Headless] }, x11_apps: .None }) }
     if !can_be_windowed { return out }
-    if is_installed(NIRI) && niri.version() is .Some(version) { out.push(Startable { r#type: .Niri, version: version.clone(), start: [.Windowed] }) }
-    if is_installed(HYPRLAND) && hyprland.version() is .Some(version) { out.push(Startable { r#type: .Hyprland, version: version.clone(), start: [.Windowed] }) }
+    if is_installed(NIRI) && niri.version() is .Some(version) { out.push(Startable { r#type: .Niri, version: version.clone(), start: [.Windowed], x11_apps: .Some(has_satellite) }) }
+    if is_installed(HYPRLAND) && hyprland.version() is .Some(version) { out.push(Startable { r#type: .Hyprland, version: version.clone(), start: [.Windowed], x11_apps: .Some(is_installed(XWAYLAND)) }) }
     out
 }
 
@@ -128,7 +130,5 @@ priv fn known_as(running: str) -> str {
     for (program, name) in PROGRAMS { if running.starts_with(program) { return name.clone() } }
     running.clone()
 }
-
-pub fn can_run_x11() -> bool needs { std.sys.Env, std.sys.Fs } { is_installed(SATELLITE) }
 
 pub fn is_installed(program: str) -> bool needs { std.sys.Env, std.sys.Fs } { std.sys.which(program, .BinaryOnly).is_some() }

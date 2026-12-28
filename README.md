@@ -38,7 +38,7 @@ Every desktop has one. On a server, put `dbus-run-session` before your shell.
 
 - To read windows and click by control, apps need AT-SPI, the accessibility service. Most distributions install it with
   GTK, as `at-spi2-core`.
-- X11 apps need `xwayland-satellite`.
+- X11 apps need `xwayland-satellite` in niri and wland, and `Xwayland` in Hyprland and sway.
 - Restart the Chromium and Electron apps that were open before the daemon started. They only check for AT-SPI at startup.
 - If `bloodbend status` lists your desktop under `cannotRead`, AT-SPI isn't running. Restart it with
   `systemctl --user restart at-spi-dbus-bus`, then reopen the apps you want an agent to read.
@@ -123,7 +123,7 @@ $ bloodbend compositor list
 {"compositors":[
 {"name":"niri","version":"niri 26.04 (Nixpkgs)","w":1920,"h":1080,"startedByBloodbend":false,"waylandDisplay":"/run/user/1000/wayland-1","isolatedDbus":null,"gone":null},
 {"name":"pob","version":"wland 0.1.0-e72f4c9","w":1600,"h":1000,"startedByBloodbend":true,"waylandDisplay":"/run/user/1000/bloodbend/pob.wayland","isolatedDbus":null,"gone":null}
-],"canStart":[{"type":"wland","version":"wland 0.1.0-e72f4c9","start":["headless"]},{"type":"sway","version":"sway 1.12","start":["headless","windowed"]},{"type":"niri","version":"niri 26.04 (Nixpkgs)","start":["windowed"]}],"x11Apps":true,"cannotControl":["cage"]}
+],"notAnswering":[],"canStart":[{"type":"wland","version":"wland 0.1.0-e72f4c9","start":["headless"],"x11Apps":true},{"type":"sway","version":"sway 1.12","start":["headless","windowed"],"x11Apps":null},{"type":"niri","version":"niri 26.04 (Nixpkgs)","start":["windowed"],"x11Apps":true}],"cannotControl":["cage"]}
 $ bloodbend launch --compositor pob -- rusty-path-of-building poe2
 {"window":"pob:1","text":"opened window pob:1 (rusty-path-of-building-2)"}
 $ bloodbend mouse click --window pob:1 --x 70 --y 46

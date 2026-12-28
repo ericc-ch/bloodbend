@@ -1,4 +1,4 @@
-const window = (await tools.window.list()).find((one) => one.focused && one.id.startsWith("work:")).id;
+const window = (await tools.window.list({ compositor: "work" })).windows.find((one) => one.focused).id;
 const wave = Array.from({ length: 60 }, (_, i) => ({ x: 200 + i * 8, y: Math.round(350 + 100 * Math.sin(i / 8)) }));
 const frameMs = 16;
 

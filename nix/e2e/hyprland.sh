@@ -59,6 +59,10 @@ does window wait-for-text --window "$found" --text Cancel
 does keyboard type --window "$found" --text second
 does window wait-for-text --window "$found" --text second
 does control fill --ref "$(ref "$found" '"role":"text box"')" --text third
+kill -STOP "$theirs"
+has "the status works while it's frozen" '"cannotRead":[{"compositor":"hyprland","why":"Hyprland didn'"'"'t answer in time"}]' b status
+kill -CONT "$theirs"
+has "and once it goes on" '"cannotRead":[]' b status
 has "filling in it" '"text":"third"' b window read --window "$found"
 does mouse click --window "$found" --ref "$(ref "$found" '"name":"Cancel"')"
 waits closed "$found"

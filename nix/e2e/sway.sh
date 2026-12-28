@@ -43,6 +43,16 @@ does window focus --window "$old"
 has "typing in an X11 window" '"text":"plain"' b window read --window "$old"
 does mouse click --window "$old" --ref "$(ref "$old" '"name":"Cancel"')"
 waits closed "$old"
+frozen=$(sway_of fast)
+kill -STOP "$frozen"
+listing=$(b window list) || fail "one that's frozen leaves the rest" "$listing"
+has "the rest is listed" "\"id\":\"$calc\"" echo "$listing"
+has "with the frozen one's name" '"notAnswering":[{"compositor":"fast","why":"' echo "$listing"
+has "compositors too" '"notAnswering":[{"compositor":"fast","why":"' b compositor list
+has "asking another one doesn't wait" "\"id\":\"$calc\"" timeout 1 bloodbend window list --compositor niri
+no "asking the frozen one fails" "didn't answer in time" b window list --compositor fast
+kill -CONT "$frozen"
+has "it's back once it goes on" '"notAnswering":[]' b window list
 crash "$(sway_of fast)"
 waits ended fast
 no "a started sway that died says so" "compositor fast is gone: sway ended" b window focus --window "$old"
