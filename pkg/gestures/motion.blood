@@ -1,9 +1,8 @@
 namespace gestures
 
 const GLIDE_STEP_MS: u64 = 8
-const GLIDE_MIN_MS: f64 = 120.0
-const GLIDE_MAX_MS: f64 = 900.0
-const BEND_MAX: f64 = 80.0
+const GLIDE_MIN_MS: f64 = 90.0
+const GLIDE_MS_PER_DOUBLING: f64 = 75.0
 
 @derive(Copy, Eq, Show)
 pub enum Press { Pressed, Released }
@@ -96,21 +95,32 @@ priv fn glide(desk: desktop.Rect, from_at: desktop.Point, to_at: desktop.Point, 
     let distance = std.f64.hypot(dx, dy)
     let out: Vec<Timed> = []
     if distance >= 1.0 {
-        let lasts = std.num.min(GLIDE_MAX_MS, GLIDE_MIN_MS + 100.0 * std.f64.log2(distance / 20.0 + 1.0)) * rng.range_f64(0.85, 1.15)
+        let lasts = (GLIDE_MIN_MS + GLIDE_MS_PER_DOUBLING * std.f64.log2(distance / 20.0 + 1.0)) * rng.range_f64(0.8, 1.25)
         let steps = (lasts / GLIDE_STEP_MS.to_f64()).to_i64()
-        let bend = std.num.min(BEND_MAX, distance * 0.12) * rng.range_f64(0.3, 1.0) * (if rng.below(2) == 0 { -1.0 } else { 1.0 })
+        let reach_ends = rng.range_f64(0.35, 0.8)
+        let correction_starts = reach_ends * rng.range_f64(0.5, 0.8)
+        let reach = rng.range_f64(0.78, 1.03)
+        let miss = rng.range_f64(-0.1, 0.1)
+        let bend = rng.range_f64(-0.1, 0.1)
         for i in 1..steps {
             let t = i.to_f64() / steps.to_f64()
-            let along = t * t * t * (10.0 + t * (6.0 * t - 15.0))
-            let aside = bend * 4.0 * along * (1.0 - along) + rng.range_f64(-0.7, 0.7)
+            let reached = eased(t / reach_ends)
+            let corrected = eased((t - correction_starts) / (1.0 - correction_starts))
+            let along = reach * reached + (1.0 - reach) * corrected
+            let aside = miss * (reached - corrected) + bend * 4.0 * reached * (1.0 - reached)
             out.push(Timed { after_ms: GLIDE_STEP_MS, deed: .Move(desktop.Point {
-                x: within(from_at.x.to_f64() + dx * along - dy / distance * aside, desk.w)
-                y: within(from_at.y.to_f64() + dy * along + dx / distance * aside, desk.h)
+                x: within(from_at.x.to_f64() + dx * along - dy * aside, desk.w)
+                y: within(from_at.y.to_f64() + dy * along + dx * aside, desk.h)
             }) })
         }
     }
     out.push(Timed { after_ms: GLIDE_STEP_MS, deed: .Move(to_at) })
     out
+}
+
+priv fn eased(progress: f64) -> f64 {
+    let t = std.num.clamp(progress, 0.0, 1.0)
+    t * t * t * (10.0 + t * (6.0 * t - 15.0))
 }
 
 priv fn within(at: f64, size: i32) -> i32 { std.num.clamp(std.f64.round(at).to_i32(), 0, size - 1) }
