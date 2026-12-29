@@ -51,10 +51,10 @@ priv fn answer_to(request: Request, desk: Desk, conn: std.os.Fd, caller: Caller)
         }
         .StopCompositor { name } => {
             check_not_stopped(desk)?
-            desk.compositors.stop(name)?
-            let what = "stop compositor $name"
+            let nested = desk.compositors.stop(name)?
+            let what = "stop compositor ${with_nested(name, nested)}"
             std.Log.info("done", [.Str("action", what)])
-            .Done(Done.of("stopped $name"))
+            .Done(Done.of("stopped ${with_nested(name, nested)}"))
         }
         .StopDaemon {} => .Done(Done.of("stopped the daemon"))
         .RunProgram { program } => { desk.compositors.begin_program(program); .Done(Done.of("the program may begin")) }
@@ -67,6 +67,8 @@ priv fn answer_to(request: Request, desk: Desk, conn: std.os.Fd, caller: Caller)
         }
     }
 }
+
+pub fn with_nested(name: str, nested: Vec<str>) -> str { if nested.is_empty() { name.clone() } else { "$name, and ${std.text.join(nested, ", ")} inside it" } }
 
 priv fn own_bus(name: str, isolated_dbus: bool, paths: Paths) -> Option<str> needs { std.sys.Env, std.sys.Fs } fails { desktop.Error } {
     if !isolated_dbus { return .None }

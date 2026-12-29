@@ -117,6 +117,21 @@ has "the windows of one compositor" '{"windows":[
 no "only of one that's there" "there is no compositor other" b window list --compositor other
 does compositor stop --name two
 
+niri_of() { pgrep -f "^niri -c $work/.*/$1.kdl"; }
+does compositor start headless --name outer --type wland --size 1000x700
+does compositor start windowed --name inner --type niri --in outer
+has "stopping one stops those inside it" "stopped outer, and inner inside it" b compositor stop --name outer
+if compositor inner; then fail "and they leave the list" ""; fi
+if niri_of inner; then fail "and the computer" ""; fi
+does compositor start headless --name outer --type wland --size 1000x700
+does compositor start windowed --name inner --type niri --in outer
+crash "$(pgrep -f '^[^ ]*wlandr .*outer.wayland')"
+waits ended inner
+has "one whose outer one died says so" '"gone":"it was in outer, which ended"' compositor inner
+if niri_of inner; then fail "it ends then" ""; fi
+does compositor stop --name outer
+if compositor inner; then fail "both leave the list" ""; fi
+
 does compositor start headless --name busy --type wland --size 800x600
 opened_on busy glxgears > /dev/null
 waits grep -q shipped "$XDG_RUNTIME_DIR/bloodbend/busy.log"

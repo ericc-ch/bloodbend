@@ -187,7 +187,7 @@ priv fn run(cmd: Cmd) -> u8 needs { fds.Fds, std.sys.Clock, std.sys.Env, std.sys
                 .Up { window, keys } => send_step(.ReleaseKeys { window: window.clone(), keys: keys.clone() })?
             }
             .Screen(c) => screen(c)?
-            .Launch { command, compositor } => send_step(.Launch { compositor: compositor.clone(), command: command.clone(), directory: std.path.resolve(".")? })?
+            .Launch { command, compositor, timeout_ms } => send_step(.Launch { compositor: compositor.clone(), command: command.clone(), directory: std.path.resolve(".")?, timeout_ms })?
             .Execute { code, file, timeout_ms } => {
                 let program = match (code, file) {
                     (.Some(c), .None) => c.clone()

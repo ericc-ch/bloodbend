@@ -110,7 +110,7 @@ pub fn read_control(id: str, state: std.sync.Mutex<State>) -> Control needs { de
     Control { r#ref: id.clone(), role: node.role.clone(), name: node.name.clone(), text: node.text.clone(), states: node.states.clone() }
 }
 
-priv fn check_timeout(timeout_ms: u64) fails { desktop.Error } { if timeout_ms > MAX_WAIT_MS { fail .Invalid("wait at most $MAX_WAIT_MS milliseconds") } }
+pub fn check_timeout(timeout_ms: u64) fails { desktop.Error } { if timeout_ms > MAX_WAIT_MS { fail .Invalid("wait at most $MAX_WAIT_MS milliseconds") } }
 
 fn ref_in(window: desktop.WindowId, id: str, state: std.sync.Mutex<State>) -> Ref fails { desktop.Error } {
     let r = found(state, id)?

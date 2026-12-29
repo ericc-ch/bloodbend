@@ -153,7 +153,7 @@ you or another agent.
   browser its own `--user-data-dir`, and start a compositor with `--isolated-dbus` for other apps.
 - `--isolated-dbus` gives a compositor its own D-Bus. It needs `dbus-daemon`. Apps there can't reach your keyring, so never
   open your own Chromium profile in one: Chromium deletes the logins that it can't decrypt, for good.
-- `compositor stop` ends a compositor and its apps, and so does `daemon stop`. bloodbend never stops your desktop.
+- `compositor stop` ends a compositor, its apps and the compositors inside it, and so does `daemon stop`. bloodbend never stops your desktop.
 - Your own compositor settings and key bindings don't apply in one that an agent starts.
 
 ## Safety

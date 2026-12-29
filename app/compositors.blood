@@ -3,10 +3,10 @@ namespace bloodbend
 const MAX_NAME: u64 = 32
 const MAX_SIDE: i32 = 8192
 
-priv struct Started { name: str, stops_with: Option<str>, life: desktop.Life, reach: Option<Reach>, isolated_bus: Option<str> }
+priv struct Started { name: str, inside: Option<str>, stops_with: Option<str>, life: desktop.Life, reach: Option<Reach>, isolated_bus: Option<str> }
 
 priv fn Started.release(move one: Started) needs { std.sys.Net } {
-    let Started { name: _, stops_with: _, life, reach, isolated_bus: _ } = one
+    let Started { name: _, inside: _, stops_with: _, life, reach, isolated_bus: _ } = one
     desktop.Life.release(move life)
     drop_reach(move reach)
 }
@@ -145,11 +145,11 @@ pub fn Compositors.start_headless(all: Compositors, name: str, kind: HeadlessTyp
         .Wland => {
             let life = desktop.Life.new()
             let link = wland.Link.new(name, life, screen.w, screen.h)
-            all.start(move life, .Some(.Wland(move link)), stops_with, Plan { name: name.clone(), how: .Wland, isolated_bus: isolated_bus.clone() })?
+            all.start(move life, .Some(.Wland(move link)), stops_with, Plan { name: name.clone(), how: .Wland, inside: .None, isolated_bus: isolated_bus.clone() })?
         }
         .Sway => {
             check_installed(SWAY)?
-            all.start(desktop.Life.new(), .None, stops_with, Plan { name: name.clone(), how: .Sway { place: .NoScreen { w: screen.w, h: screen.h } }, isolated_bus: isolated_bus.clone() })?
+            all.start(desktop.Life.new(), .None, stops_with, Plan { name: name.clone(), how: .Sway { place: .NoScreen { w: screen.w, h: screen.h } }, inside: .None, isolated_bus: isolated_bus.clone() })?
         }
     }
 }
@@ -163,7 +163,7 @@ pub fn Compositors.start_windowed(all: Compositors, name: str, kind: WindowedTyp
         .Niri => .Niri { inside: display }
         .Hyprland => .Hyprland { inside: display }
     }
-    all.start(desktop.Life.new(), .None, stops_with, Plan { name: name.clone(), how, isolated_bus: isolated_bus.clone() })?
+    all.start(desktop.Life.new(), .None, stops_with, Plan { name: name.clone(), how, inside: .Some(inside.clone()), isolated_bus: isolated_bus.clone() })?
 }
 
 priv fn check_installed(program: str) needs { std.sys.Env, std.sys.Fs } fails { desktop.Error } {
@@ -184,7 +184,7 @@ pub fn Compositors.display_of(all: Compositors, name: str, paths: Paths) -> str 
 
 priv fn Compositors.start(all: Compositors, move life: desktop.Life, move reach: Option<Reach>, stops_with: Option<str>, plan: Plan) needs { std.sys.Net } fails { desktop.Error } {
     defer desktop.Life.release(move life)
-    let one = Started { name: plan.name.clone(), stops_with: stops_with.clone(), life: life.share(), reach: move reach, isolated_bus: plan.isolated_bus.clone() }
+    let one = Started { name: plan.name.clone(), inside: plan.inside.clone(), stops_with: stops_with.clone(), life: life.share(), reach: move reach, isolated_bus: plan.isolated_bus.clone() }
     let refused = all.started.with { mut started =>
         if all.is_over(stops_with) { return Option<Started>.Some(move one) }
         started.push_linear(move one)
@@ -202,14 +202,49 @@ priv fn Compositors.start(all: Compositors, move life: desktop.Life, move reach:
     }
 }
 
-pub fn Compositors.stop(all: Compositors, name: str) needs { std.sys.Net } fails { desktop.Error } {
+pub fn Compositors.stop(all: Compositors, name: str) -> Vec<str> needs { std.sys.Net } fails { desktop.Error } {
     if is_name_of_found(name) { fail .Refused("bloodbend didn't start $name, so it can't stop it") }
-    let .Some(life) = all.life(name) else { fail .Refused("there is no compositor $name; see `bloodbend compositor list`") }
+    let nested: Vec<str> = []
+    for one in all.nested_in(name) { if all.stop_one(one)? { nested.push(one.clone()) } }
+    if !all.stop_one(name)? { fail .Refused("there is no compositor $name; see `bloodbend compositor list`") }
+    nested
+}
+
+priv fn Compositors.stop_one(all: Compositors, name: str) -> bool needs { std.sys.Net } fails { desktop.Error } {
+    let .Some(life) = all.life(name) else { return false }
     defer desktop.Life.release(move life)
     life.stop()
     life.wait_until_ended()?
     all.remove(name)
+    true
 }
+
+priv fn Compositors.nested_in(all: Compositors, name: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for one in all.directly_in(name) {
+        for deeper in all.nested_in(one) { out.push(deeper.clone()) }
+        out.push(one.clone())
+    }
+    out
+}
+
+priv fn Compositors.directly_in(all: Compositors, name: str) -> Vec<str> {
+    all.started.with { mut started =>
+        let out: Vec<str> = []
+        for i in 0..started.len() { if started[i].inside == .Some(name.clone()) { out.push(started[i].name.clone()) } }
+        out
+    }
+}
+
+fn Compositors.end_those_in(all: Compositors, name: str) {
+    for one in all.directly_in(name) {
+        let .Some(life) = all.life(one) else { continue }
+        defer desktop.Life.release(move life)
+        life.stop()
+    }
+}
+
+fn Compositors.has_ended(all: Compositors, name: str) -> bool { all.gone().any({ one => one.0 == name }) }
 
 priv fn Compositors.remove(all: Compositors, name: str) needs { std.sys.Net } {
     all.started.with { mut started =>

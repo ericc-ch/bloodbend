@@ -55,8 +55,8 @@ priv fn perform(step: Step, paths: Paths, state: std.sync.Mutex<State>, holds: H
             guard.Hands.focus(window)?
             "focused window $window${if !desktop.Windows.focus_slides() || comes_to_rest(now_ms() + MOVING_MS)? { "" } else { MAY_MOVE }}"
         }
-        .Launch { command, directory, .. } => {
-            let w = launch(command, directory, paths)?
+        .Launch { command, directory, timeout_ms, .. } => {
+            let w = launch(command, directory, timeout_ms, paths)?
             opened = .Some(w.id.clone())
             "opened window ${w.id} (${w.app_id})${bring_forward(w)}"
         }

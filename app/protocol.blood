@@ -43,7 +43,7 @@ pub enum Request {
 @derive(Eq, Show, std.Json)
 @std.Json(tag: "do", rename_all: "snake_case", rename_all_fields: "camelCase", deny_unknown_fields)
 pub enum Step {
-    Launch { compositor: str, command: Vec<str>, directory: str }
+    Launch { compositor: str, command: Vec<str>, directory: str, timeout_ms: u64 = 10000 }
     FocusWindow { window: desktop.WindowId }
     CloseWindow { window: desktop.WindowId }
     ClickControl { r#ref: str }

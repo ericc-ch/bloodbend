@@ -64,7 +64,7 @@ pub enum Cmd {
       tools.keyboard.down({ window: string, keys: string, releaseAfterMs: number }): Promise<Done>
       tools.keyboard.up({ window: string, keys: string }): Promise<Done>
       tools.screen.screenshot({ compositor: string, region?: Rect, saveTo?: string }): Promise<{ monitor: string, path: string, w: number, h: number }>
-      tools.launch({ compositor: string, command: string[] }): Promise<{ window: string, text: string }>   // window is the id of the new window
+      tools.launch({ compositor: string, command: string[], timeoutMs?: number }): Promise<{ window: string, text: string }>   // window is the id of the new window
       tools.run({ command: string[], stdin?: string, timeoutMs?: number }): Promise<{ exitCode: number, stdout: string, stderr: string }>
         // Runs a program in your directory, with your environment and without a shell. command is the program and its
         // arguments. Other exit codes than 0 don't throw. Throws if the program can't start, is killed, or runs
@@ -103,19 +103,22 @@ pub enum Cmd {
 
     Fails when:
     - the program can't run, or exits with an error before it opens a window
-    - no window opens within 10 seconds
+    - no window opens before the time runs out. The program keeps running, so a slow one can still open its window:
+      look in `window list` before you launch it again
     - the app was already running and didn't open a new window here. Browsers and many GNOME apps do that: they
       use an old window, or open the new one in the compositor where they already run. Give a browser a new
       profile with --user-data-dir. For other apps, use a compositor started with --isolated-dbus.
     The error says which windows are new in this compositor and which window has the focus.
     X11 windows can't be matched to a program: if exactly one new X11 window opens, it counts as the program's.
 
-    Example:
+    Examples:
       bloodbend launch --compositor work -- gnome-calculator --mode=basic
+      bloodbend launch --compositor work --timeout-ms 60000 -- krita
     """)
     Launch {
         @cli.Command(positional: true, help: "The program and its arguments, after --", trailing_var_arg: true) command: Vec<str>
         @cli.Command(help: "The compositor to open it in: a name from `bloodbend compositor list`", value_name: "NAME") compositor: str
+        @cli.Command(help: "Fail after this many milliseconds without a window, at most 60000", value_name: "MS", default: "10000") timeout_ms: u64
     }
     @cli.Command(help: """
     Show whether bloodbend works right now
@@ -227,7 +230,8 @@ pub enum CompositorCmd {
     @cli.Command(help: """
     Stop a compositor that bloodbend started
 
-    The apps in it end at once, without asking to save.
+    The apps in it end at once, without asking to save. Compositors that run as a window in it end too, and the output
+    names them.
 
     Example:
       bloodbend compositor stop --name work
@@ -602,8 +606,8 @@ pub enum MouseCmd {
     """)
     Drag {
         @cli.Command(help: "The window you mean. Fails if this window doesn't have the focus", value_name: "ID") window: desktop.WindowId
-        @cli.Command(help: "Where to press", value_name: "X,Y") from: Position
-        @cli.Command(help: "Where to let go", value_name: "X,Y") to: Position
+        @cli.Command(help: "Where to press, in pixels from the top left of the screen", value_name: "X,Y") from: Position
+        @cli.Command(help: "Where to let go, in pixels from the top left of the screen", value_name: "X,Y") to: Position
         @cli.Command(help: "Jump to the position, without human-like movement and pauses. Some apps, such as games, miss input that fast") instant: bool
     }
 }

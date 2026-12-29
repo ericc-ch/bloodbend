@@ -145,8 +145,8 @@ priv fn Desk.end_program(desk: Desk, program: str) needs { std.Log, std.sys.Net,
     let own = desk.compositors.end_program(program)
     desk.holds.end_program(program)?
     for name in own {
-        desk.compositors.stop(name) catch { desktop.Error.Refused(_) => continue, e => fail e }
-        let what = "stop compositor $name, because the program that started it ended"
+        let nested = desk.compositors.stop(name) catch { desktop.Error.Refused(_) => continue, e => fail e }
+        let what = "stop compositor ${with_nested(name, nested)}, because the program that started it ended"
         std.Log.info("done", [.Str("action", what)])
     }
 }

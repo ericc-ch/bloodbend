@@ -1,6 +1,5 @@
 namespace bloodbend
 
-const LAUNCH_MS: u64 = 10_000
 const LAUNCH_STEP_MS: i64 = 10
 const OTHERS_MS: u64 = 1500
 
@@ -30,7 +29,8 @@ priv enum Progress {
     Unreachable
 }
 
-priv fn launch(command: Vec<str>, directory: str, paths: Paths) -> desktop.Window needs { desktop.Windows, guard.Hands, std.Log, std.sys.Clock, std.sys.Fs, std.tasks.Tasks } fails { desktop.Error } {
+priv fn launch(command: Vec<str>, directory: str, timeout_ms: u64, paths: Paths) -> desktop.Window needs { desktop.Windows, guard.Hands, std.Log, std.sys.Clock, std.sys.Fs, std.tasks.Tasks } fails { desktop.Error } {
+    check_timeout(timeout_ms)?
     if command.is_empty() { fail .Invalid("launch needs a command") }
     let program = command[0].clone()
     let open = desktop.Windows.list()?
@@ -46,7 +46,7 @@ priv fn launch(command: Vec<str>, directory: str, paths: Paths) -> desktop.Windo
     let failed = false
     let unclear = false
     let shell: Option<i64> = .None
-    let deadline = now_ms() + LAUNCH_MS
+    let deadline = now_ms() + timeout_ms
     while now_ms() < deadline {
         let all = desktop.Windows.list()?
         let new = all.filter { w => !before.contains(w.id) }
@@ -74,7 +74,7 @@ priv fn launch(command: Vec<str>, directory: str, paths: Paths) -> desktop.Windo
         pause(LAUNCH_STEP_MS)?
     }
     if !failed && others.len() == 1 && is_untraceable(others[0]) { return others[0].clone() }
-    if others.is_empty() { fail .Refused("started $program$exited, but no window opened here in 10 seconds; if it was already running, it may have used an old window, also one of another compositor. ${focus_now(desktop.Windows.list()?)}") }
+    if others.is_empty() { fail .Refused("started $program$exited, but no window opened here in $timeout_ms ms. If it is slow, its window can still open: look in `window list` before you launch it again. If it was already running, it may have used an old window, also one of another compositor. ${focus_now(desktop.Windows.list()?)}") }
     let list = std.text.join(others.map { w => described(w) }, ", ")
     fail .Refused("started $program$exited, but can't tell which window it opened, probably because the app was already running. New windows: $list. ${focus_now(desktop.Windows.list()?)}")
 }
