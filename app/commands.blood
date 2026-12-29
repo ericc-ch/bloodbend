@@ -48,6 +48,7 @@ pub enum Cmd {
       tools.window.focus({ window: string }): Promise<Done>
       tools.window.close({ window: string }): Promise<Done>
       tools.control.read({ ref: string }): Promise<{ ref: string, role: string, name: string, text: string, states: string[] }>
+      tools.control.find({ window: string, role: string, name: string }): Promise<{ ref: string, role: string, name: string, text: string, states: string[], incomplete?: string }>
       tools.control.click({ ref: string }): Promise<Done>
       tools.control.fill({ ref: string, text: string }): Promise<Done>
       tools.control.focus({ ref: string }): Promise<Done>
@@ -59,6 +60,7 @@ pub enum Cmd {
       tools.mouse.scroll({ window: string, ref?: string, x?: number, y?: number, down?: number, right?: number, instant?: boolean }): Promise<Done>
       tools.mouse.drag({ window: string, from: Point, to: Point, instant?: boolean }): Promise<Done>
       tools.keyboard.type({ window: string, text: string, instant?: boolean }): Promise<Done>
+      tools.keyboard.fill({ window: string, ref: string, text: string, instant?: boolean }): Promise<Done>
       tools.keyboard.insert({ window: string, text: string }): Promise<Done>
       tools.keyboard.press({ window: string, keys: string, instant?: boolean }): Promise<Done>
       tools.keyboard.down({ window: string, keys: string, releaseAfterMs: number }): Promise<Done>
@@ -85,11 +87,11 @@ pub enum Cmd {
     Compositor(CompositorCmd)
     @cli.Command(help: "List, read, focus, close and screenshot windows, and wait for text in them")
     Window(WindowCmd)
-    @cli.Command(help: "Read, click, fill and focus buttons, fields and other controls by ref")
+    @cli.Command(help: "Find buttons, fields and other controls, and read, click, fill and focus them by ref")
     Control(ControlCmd)
     @cli.Command(help: "Click, move, scroll, drag and hold a button, on a control or at a position")
     Mouse(MouseCmd)
-    @cli.Command(help: "Type or insert text, press and hold keys")
+    @cli.Command(help: "Type or insert text, fill a field, press and hold keys")
     Keyboard(KeyboardCmd)
     @cli.Command(help: "Save a picture of the screen, for apps that `window read` can't describe")
     Screen(ScreenCmd)
@@ -437,6 +439,24 @@ pub enum ControlCmd {
         @cli.Command(help: "The ref, from `bloodbend window read`", value_name: "REF") r#ref: str
     }
     @cli.Command(help: """
+    Find the one control with this role and name
+
+    Role and name must match exactly, upper and lower case too. Prints the same as `control read`. For example:
+      {"ref":"e1-7","role":"button","name":"Save","text":"","states":[]}
+    If the window holds more than can be read, the output also has "incomplete", as in `window read`.
+
+    Fails if the window has no such control, or more than one. The error lists the similar ones with their refs.
+
+    Examples:
+      bloodbend control find --window work:1 --role button --name Save
+      bloodbend control find --window work:1 --role "text box" --name ""
+    """)
+    Find {
+        @cli.Command(help: "The window's id, from `bloodbend window list`", value_name: "ID") window: desktop.WindowId
+        @cli.Command(help: "The role, as `bloodbend window read` prints it", value_name: "ROLE") role: str
+        @cli.Command(help: "The whole name. An empty one for a control without a name", value_name: "NAME") name: str
+    }
+    @cli.Command(help: """
     Click a control in the background
 
     Works like a plain left click. The user's mouse doesn't move, and the focus doesn't change.
@@ -452,11 +472,8 @@ pub enum ControlCmd {
     @cli.Command(help: """
     Replace the text in a text field, in the background
 
-    Some apps don't allow this, such as Chromium and Electron apps. The command then fails. Use the keyboard there:
-      bloodbend window focus --window work:1
-      bloodbend control focus --ref e1-8
-      bloodbend keyboard press --window work:1 --keys ctrl+a
-      bloodbend keyboard type --window work:1 --text "Zoe"
+    Some apps don't allow this, such as Chromium and Electron apps. The command then fails. Use `window focus` and
+    `keyboard fill` there.
 
     Example:
       bloodbend control fill --ref e1-8 --text "Zoe"
@@ -638,6 +655,26 @@ pub enum KeyboardCmd {
         @cli.Command(help: "Type without pauses, up to 10000 characters in a call") instant: bool
     }
     @cli.Command(help: """
+    Replace the text in a text field, with the keyboard
+
+    For apps that refuse `control fill`, such as Chromium and Electron apps. Gives the field the focus, presses ctrl+a
+    and types the text over the old one. An empty text clears the field.
+    Types as `keyboard type` does, with the same limits, also for line breaks, tabs and emoji.
+    The app may still be reacting afterwards. Use `window wait-for-text` with --ref to wait for the result.
+
+    Fails without typing if the control isn't a text field that can be edited, or if the app doesn't let bloodbend move
+    the focus. GTK 4 apps don't, but `control fill` works there.
+
+    Example:
+      bloodbend keyboard fill --window work:1 --ref e1-8 --text "Zoe"
+    """)
+    Fill {
+        @cli.Command(help: "The window you mean. Fails if this window doesn't have the focus", value_name: "ID") window: desktop.WindowId
+        @cli.Command(help: "The field's ref, from `bloodbend window read`", value_name: "REF") r#ref: str
+        @cli.Command(help: "The new text. It replaces the old text", value_name: "TEXT") text: str
+        @cli.Command(help: "Type without pauses, up to 10000 characters in a call") instant: bool
+    }
+    @cli.Command(help: """
     Put text into the focused text field in one piece, as a paste does
 
     Inserts every character, including emoji, line breaks and tabs, however long the text is. The clipboard doesn't
@@ -743,9 +780,8 @@ You act, wait and check in one call, and get back only what the program returns:
   await tools.keyboard.type({ window, text: "Zoe" });
   await tools.window.waitForText({ window, text: "Zoe" });
 
-  const { controls } = await tools.window.read({ window, onlyControls: true });
-  const city = controls.find((one) => one.role === "text box" && one.name === "City");
-  const ok = controls.find((one) => one.role === "button" && one.name === "OK");
+  const city = await tools.control.find({ window, role: "text box", name: "City" });
+  const ok = await tools.control.find({ window, role: "button", name: "OK" });
   await tools.control.fill({ ref: city.ref, text: "Oslo" });
   await tools.window.waitForText({ window, ref: city.ref, text: "Oslo" });
   const filled = await tools.window.read({ window, containing: "text box" });
@@ -780,7 +816,7 @@ HOW TO WORK
   3. Act: do the steps you're sure of, then wait for a text that proves they worked.
   4. Look again before you decide the next steps. Never guess a ref or a position.
 
-BACKGROUND: window (except focus and close), control click and control fill don't change the focus. Prefer these
+BACKGROUND: window (except focus and close) and control (except focus) don't change the focus. Prefer these
   commands on the user's desktop. `launch` does change it: the new window gets the focus.
 FOREGROUND: mouse, keyboard and control focus only work on the focused window. Run `window focus` first. On the
   user's desktop, these commands use the user's own mouse and keyboard, so your input mixes with the user's.

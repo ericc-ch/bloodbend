@@ -47,10 +47,12 @@ pub fn Client.set_text(mut c: Client, at: Object, text: str) -> bool needs { std
     c.ask(set)? == .Some(.Bool(true))
 }
 
-fn Client.focused(mut c: Client, at: Object) -> bool needs { std.sys.Clock, std.sys.Net, std.sys.Poll } fails { Error } {
+pub fn Client.states(mut c: Client, at: Object) -> States needs { std.sys.Clock, std.sys.Net, std.sys.Poll } fails { Error } {
     let state = c.call(at, c.names.state, [], [.Array(.Uint32)])
-    states_in(c.ask(state)?).has(.Focused)
+    states_in(c.ask(state)?)
 }
+
+fn Client.focused(mut c: Client, at: Object) -> bool needs { std.sys.Clock, std.sys.Net, std.sys.Poll } fails { Error } { c.states(at)?.has(.Focused) }
 
 pub fn Client.focus(mut c: Client, at: Object) needs { std.sys.Clock, std.sys.Net, std.sys.Poll } fails { Error } {
     if c.focused(at)? { return }

@@ -18,6 +18,7 @@ priv fn find_tool(name: str) -> Option<Tool> {
         Tool { name: "window.focus", request: "focus_window", acts: true }
         Tool { name: "window.close", request: "close_window", acts: true }
         Tool { name: "control.read", request: "read_control", acts: false }
+        Tool { name: "control.find", request: "find_control", acts: false }
         Tool { name: "control.click", request: "click_control", acts: true }
         Tool { name: "control.fill", request: "fill_control", acts: true }
         Tool { name: "control.focus", request: "focus_control", acts: true }
@@ -28,6 +29,7 @@ priv fn find_tool(name: str) -> Option<Tool> {
         Tool { name: "mouse.scroll", request: "scroll_mouse", acts: true }
         Tool { name: "mouse.drag", request: "drag_mouse", acts: true }
         Tool { name: "keyboard.type", request: "type_text", acts: true }
+        Tool { name: "keyboard.fill", request: "fill_with_keys", acts: true }
         Tool { name: "keyboard.insert", request: "insert_text", acts: true }
         Tool { name: "keyboard.press", request: "press_keys", acts: true }
         Tool { name: "keyboard.down", request: "hold_keys", acts: true }

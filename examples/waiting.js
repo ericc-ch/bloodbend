@@ -20,8 +20,7 @@ await tools.window.close({ window });
 
 const form = await tools.launch({ compositor: "work", command: ["zenity", "--forms", "--add-entry=From", "--add-entry=To"] });
 await tools.window.waitForText({ window: form.window, text: "To" });
-const { controls } = await tools.window.read({ window: form.window, onlyControls: true });
-const to = controls.find((one) => one.role === "text box" && one.name === "To");
+const to = await tools.control.find({ window: form.window, role: "text box", name: "To" });
 await tools.control.fill({ ref: to.ref, text: "Oslo" });
 await tools.window.waitForText({ window: form.window, ref: to.ref, text: "Oslo" });
 await tools.window.close({ window: form.window });

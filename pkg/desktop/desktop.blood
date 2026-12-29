@@ -174,5 +174,6 @@ pub service Tree {
     fn press(at: Handle) fails { Error };
     fn fill(at: Handle, text: str) -> bool fails { Error };
     fn grab(at: Handle) fails { Error };
+    fn is_editable(at: Handle) -> bool fails { Error };
     fn spot(at: Handle) -> Spot fails { Error };
 }

@@ -7,6 +7,7 @@ const STILL_FRAMES: u64 = 3
 const TOLERANCE: u8 = 8
 const TREE_STEP_MS: i64 = 250
 pub const MAX_WAIT_MS: u64 = 60_000
+const LISTED_REFS: u64 = 20
 
 pub fn now_ms() -> u64 needs { std.sys.Clock } { std.sys.Clock.now() / 1_000_000 }
 
@@ -108,6 +109,31 @@ pub fn read_control(id: str, state: std.sync.Mutex<State>) -> Control needs { de
     let _ = same_control(r)?
     let node = read_tree(target)?.find({ n => n.handle == r.handle }) ?? fail .Refused("$id still exists, but window ${r.window} doesn't show it now")
     Control { r#ref: id.clone(), role: node.role.clone(), name: node.name.clone(), text: node.text.clone(), states: node.states.clone() }
+}
+
+pub fn find_control(window: desktop.WindowId, role: str, name: str, state: std.sync.Mutex<State>) -> Control needs { desktop.Tree, desktop.Windows, guard.Gate } fails { desktop.Error } {
+    let target = guard.Gate.admit(window)?
+    let nodes = read_tree(target)?
+    let incomplete = state.with({ mut s => s.outlines.write(window, nodes.clone(), "", true).incomplete })
+    let controls = nodes.filter { n => n.control }
+    let matching = controls.filter { n => n.role == role && n.name == name }
+    if matching.len() == 1 {
+        let n = matching[0]
+        return Control { r#ref: state.with({ mut s => s.outlines.id_of(window, n.handle) }), role: role.clone(), name: name.clone(), text: n.text.clone(), states: n.states.clone(), incomplete }
+    }
+    let wanted = "$role ${std.json.encode(name)}"
+    if matching.len() > 1 { fail .Refused("window $window has ${matching.len()} times $wanted: ${listed_refs(window, matching, state)}. See `window read` for what is around them, and use the ref of the one you mean") }
+    let similar = controls.filter { n => n.role == role || std.text.lower(n.name) == std.text.lower(name) }
+    let rest = if incomplete.is_empty() { "" } else { " ($incomplete)" }
+    if similar.is_empty() { fail .Refused("window $window has no $wanted, and no control with that role or that name$rest; see `window read`") }
+    fail .Refused("window $window has no $wanted$rest. It has: ${listed_refs(window, similar, state)}")
+}
+
+priv fn listed_refs(window: desktop.WindowId, nodes: Vec<desktop.Node>, state: std.sync.Mutex<State>) -> str {
+    let shown: Vec<str> = []
+    for i in 0..std.num.min(nodes.len(), LISTED_REFS) { shown.push(state.with({ mut s => s.outlines.describe(s.outlines.id_of(window, nodes[i].handle)) })) }
+    let more = nodes.len() - shown.len()
+    "${std.text.join(shown, ", ")}${if more == 0 { "" } else { " and $more more" }}"
 }
 
 pub fn check_timeout(timeout_ms: u64) fails { desktop.Error } { if timeout_ms > MAX_WAIT_MS { fail .Invalid("wait at most $MAX_WAIT_MS milliseconds") } }

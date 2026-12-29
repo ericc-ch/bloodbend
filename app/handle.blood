@@ -59,7 +59,7 @@ priv fn answer_to(request: Request, desk: Desk, conn: std.os.Fd, caller: Caller)
         .StopDaemon {} => .Done(Done.of("stopped the daemon"))
         .RunProgram { program } => { desk.compositors.begin_program(program); .Done(Done.of("the program may begin")) }
         .Screenshot { compositor, .. } => answer_on(compositor, .Answer(request.clone()), desk, conn, caller)?
-        .ReadWindow { window, .. } | .ScreenshotWindow { window, .. } | .WaitForText { window, .. } | .WaitForTextGone { window, .. } => answer_on(window.compositor, .Answer(request.clone()), desk, conn, caller)?
+        .ReadWindow { window, .. } | .FindControl { window, .. } | .ScreenshotWindow { window, .. } | .WaitForText { window, .. } | .WaitForTextGone { window, .. } => answer_on(window.compositor, .Answer(request.clone()), desk, conn, caller)?
         .ReadControl { r#ref } => answer_on(found(desk.state, r#ref)?.window.compositor, .Answer(request.clone()), desk, conn, caller)?
         .Act { step, .. } => {
             let where: std.Result<str, desktop.Error> = desk.state.with({ mut s => try step.compositor(s.outlines) })
@@ -211,6 +211,7 @@ priv fn respond(place: Place, request: Request, desk: Desk, conn: std.os.Fd, cal
         .ListWindows { .. } => .Windows(Listing { windows: desktop.Windows.list()?, not_answering: [] })
         .ReadWindow { window, containing, only_controls } => .Read(read_window(window, containing, only_controls, desk.state)?)
         .ReadControl { r#ref } => .Control(read_control(r#ref, desk.state)?)
+        .FindControl { window, role, name } => .Control(find_control(window, role, name, desk.state)?)
         .Screenshot { save_to, r#region, .. } => .Screenshot(screenshot(save_to, r#region, desk.paths)?)
         .ScreenshotWindow { window, save_to } => {
             let line = "${place.name} camera"

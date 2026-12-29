@@ -24,6 +24,7 @@ pub fn Step.describe(s: Step, known: Outlines) -> str {
         .FocusControl { r#ref } => "focus ${known.describe(r#ref)}"
         .FillControl { r#ref, text } => "fill ${known.describe(r#ref)} with ${text.char_count()} characters"
         .TypeText { window, text, instant: _ } => "type ${text.char_count()} characters in window $window"
+        .FillWithKeys { window, r#ref, text, instant: _ } => "fill ${known.describe(r#ref)} with ${text.char_count()} characters from the keyboard in window $window"
         .InsertText { window, text } => "insert ${text.char_count()} characters in window $window"
         .PressKeys { window, keys, instant: _ } => "press ${named_in_log(keys)} in window $window"
         .HoldKeys { window, keys, release_after_ms } => "hold ${named_in_log(keys)} for at most $release_after_ms ms in window $window"
@@ -42,7 +43,7 @@ pub fn Step.compositor(s: Step, known: Outlines) -> str fails { desktop.Error } 
         .Launch { compositor, .. } => compositor.clone()
         .FocusWindow { window } | .CloseWindow { window } | .InsertText { window, .. } => window.compositor.clone()
         .ClickMouse { window, .. } | .MoveMouse { window, .. } | .ScrollMouse { window, .. } | .DragMouse { window, .. } => window.compositor.clone()
-        .TypeText { window, .. } | .PressKeys { window, .. } => window.compositor.clone()
+        .TypeText { window, .. } | .FillWithKeys { window, .. } | .PressKeys { window, .. } => window.compositor.clone()
         .HoldKeys { window, .. } | .ReleaseKeys { window, .. } | .HoldButton { window, .. } | .ReleaseButton { window, .. } => window.compositor.clone()
         .ClickControl { r#ref } | .FillControl { r#ref, .. } | .FocusControl { r#ref } => known.find(r#ref)?.window.compositor.clone()
     }
@@ -90,8 +91,13 @@ priv fn perform(step: Step, paths: Paths, state: std.sync.Mutex<State>, holds: H
         .TypeText { window, text, instant } => {
             holds.check_no_keys(window.compositor)?
             guard.Hands.type_text(window, text, instant)?
-            let warning = if past_bmp(text) { "; Chromium and Electron apps corrupt emoji and other characters above U+FFFF, so use `keyboard insert` there" } else { "" }
-            "typed ${counted(text)}$warning"
+            "typed ${counted(text)}${warning_about(text)}"
+        }
+        .FillWithKeys { window, r#ref, text, instant } => {
+            holds.check_no_keys(window.compositor)?
+            let r = same_control(ref_in(window, r#ref, state)?)?
+            guard.Hands.fill_with_keys(window, r.handle, text, instant)?
+            "filled ${r.id} with the keyboard${warning_about(text)}"
         }
         .InsertText { window, text } => { guard.Hands.insert_text(window, text)?; "inserted ${counted(text)}" }
         .PressKeys { window, keys, instant } => {
@@ -168,6 +174,8 @@ priv fn pace(state: std.sync.Mutex<State>, window: desktop.WindowId, instant: bo
 }
 
 priv fn left_at(state: std.sync.Mutex<State>, window: desktop.WindowId, at: desktop.Point) { state.with({ mut s => s.mouse_at.insert(window.compositor.clone(), at) }) }
+
+priv fn warning_about(text: str) -> str { if past_bmp(text) { "; Chromium and Electron apps corrupt emoji and other characters above U+FFFF, so use `keyboard insert` there" } else { "" } }
 
 priv fn past_bmp(text: str) -> bool {
     for c in text.chars() {

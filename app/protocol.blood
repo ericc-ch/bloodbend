@@ -31,6 +31,7 @@ pub enum Request {
     ListWindows { compositor: Option<str> }
     ReadWindow { window: desktop.WindowId, containing: Option<str>, only_controls: bool = false }
     ReadControl { r#ref: str }
+    FindControl { window: desktop.WindowId, role: str, name: str }
     Screenshot { compositor: str, save_to: Option<str>, r#region: Option<desktop.Rect> }
     ScreenshotWindow { window: desktop.WindowId, save_to: Option<str> }
     WaitForText { window: desktop.WindowId, r#ref: Option<str>, text: str, timeout_ms: u64 = 10000 }
@@ -54,6 +55,7 @@ pub enum Step {
     ScrollMouse { window: desktop.WindowId, r#ref: Option<str>, x: Option<i32>, y: Option<i32>, down: i32 = 0, right: i32 = 0, instant: bool = false }
     DragMouse { window: desktop.WindowId, from: desktop.Point, to: desktop.Point, instant: bool = false }
     TypeText { window: desktop.WindowId, text: str, instant: bool = false }
+    FillWithKeys { window: desktop.WindowId, r#ref: str, text: str, instant: bool = false }
     InsertText { window: desktop.WindowId, text: str }
     PressKeys { window: desktop.WindowId, keys: str, instant: bool = false }
     HoldKeys { window: desktop.WindowId, keys: str, release_after_ms: u64 }
@@ -125,6 +127,7 @@ pub struct Control {
     pub name: str
     pub text: str
     pub states: Vec<str>
+    @std.Json(omit_empty: true) pub incomplete: str = ""
 }
 
 @derive(Eq, Show, std.Json)

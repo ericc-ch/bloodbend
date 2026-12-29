@@ -4,6 +4,14 @@ no "Chromium fields can't be filled in the background" "in the background" b con
 does control focus --ref "$field"
 does keyboard type --window "$page" --text Zoe
 has "typing into a Chromium field" '"text":"Zoe"' b window read --window "$page" --containing "Your name"
+has "filling it with the keyboard" "filled $field with the keyboard" b keyboard fill --window "$page" --ref "$field" --text "Ana B."
+has "replaces the old text" waitedMs b window wait-for-text --window "$page" --ref "$field" --text "Ana B."
+[ "$(b control read --ref "$field" | grep -o '"text":"[^"]*"')" = '"text":"Ana B."' ] || fail "and nothing else stays" "$(b control read --ref "$field")"
+does control focus --ref "$(ref "$page" '"name":"Long"')"
+does keyboard fill --window "$page" --ref "$field" --text ""
+has "an empty text clears it, wherever the focus was" waitedMs b window wait-for-text-gone --window "$page" --ref "$field" --text Ana
+no "a button isn't filled" "isn't a text field" b keyboard fill --window "$page" --ref "$(ref "$page" "Spin")" --text x
+does control focus --ref "$field"
 does keyboard press --window "$page" --keys ctrl+a
 has "typing an emoji says where it breaks" "so use \`keyboard insert\` there" b keyboard type --window "$page" --text '😀'
 does keyboard press --window "$page" --keys ctrl+a

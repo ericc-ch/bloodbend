@@ -22,6 +22,10 @@ pub fn Outlines.describe(o: Outlines, id: str) -> str {
     if o.refs.find({ r => r.id == id }) is .Some(r) { "$id (${r.role} ${std.json.encode(shortened(r.name))})" } else { id.clone() }
 }
 
+pub fn Outlines.id_of(o: Outlines, window: desktop.WindowId, handle: desktop.Handle) -> str {
+    if o.refs.find({ r => r.window == window && r.handle == handle }) is .Some(r) { r.id.clone() } else { "" }
+}
+
 pub fn Outlines.write(mut o: Outlines, window: desktop.WindowId, nodes: Vec<desktop.Node>, containing: str, only_controls: bool) -> Reading {
     let known: Map<str, u64> = Map.new()
     for i in 0..o.refs.len() { known.insert(key_of(o.refs[i].window, o.refs[i].handle), i) }

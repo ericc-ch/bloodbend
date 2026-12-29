@@ -48,6 +48,7 @@ pub service Hands {
     fn drag(window: desktop.WindowId, from_at: desktop.Point, to_at: desktop.Point, pace: desktop.Pace) -> desktop.Point fails { desktop.Error };
     fn scroll(window: desktop.WindowId, at: desktop.Point, down: i32, right: i32, pace: desktop.Pace) -> desktop.Point fails { desktop.Error };
     fn type_text(window: desktop.WindowId, text: str, instant: bool) fails { desktop.Error };
+    fn fill_with_keys(window: desktop.WindowId, at: desktop.Handle, text: str, instant: bool) fails { desktop.Error };
     fn insert_text(window: desktop.WindowId, text: str) fails { desktop.Error };
     fn press(window: desktop.WindowId, keys: str, already_held: u32, instant: bool) fails { desktop.Error };
     fn hold_keys(window: desktop.WindowId, chord: desktop.Chord, already_held: u32) fails { desktop.Error };
@@ -112,8 +113,19 @@ pub layer Hands.Guarded: Hands needs { Gate, desktop.Input, desktop.Tree, deskto
         desktop.Input.scroll(desktop.Windows.bounds()?, there, down, right, pace)?
         there
     }
-    fn type_text(window: desktop.WindowId, text: str, instant: bool) fails { desktop.Error } { type_into(window, text, instant)? }
+    fn type_text(window: desktop.WindowId, text: str, instant: bool) fails { desktop.Error } {
+        check_typed("keyboard type", text, instant)?
+        type_into(window, text, instant)?
+    }
     fn insert_text(window: desktop.WindowId, text: str) fails { desktop.Error } { insert_into(window, text)? }
+    fn fill_with_keys(window: desktop.WindowId, at: desktop.Handle, text: str, instant: bool) fails { desktop.Error } {
+        if !text.is_empty() { check_typed("keyboard fill", text, instant)? }
+        Gate.admit_focused(window)?
+        if !desktop.Tree.is_editable(at)? { fail .Refused("this control isn't a text field that can be edited, so nothing was typed") }
+        desktop.Tree.grab(at)?
+        press_in(window, "ctrl+a", 0, instant)?
+        if text.is_empty() { press_in(window, "Backspace", 0, instant)? } else { type_into(window, text, instant)? }
+    }
     fn press(window: desktop.WindowId, keys: str, already_held: u32, instant: bool) fails { desktop.Error } { press_in(window, keys, already_held, instant)? }
     fn hold_keys(window: desktop.WindowId, chord: desktop.Chord, already_held: u32) fails { desktop.Error } {
         Gate.admit_focused(window)?
@@ -132,7 +144,7 @@ pub layer Hands.Guarded: Hands needs { Gate, desktop.Input, desktop.Tree, deskto
     fn press_control(window: desktop.WindowId, at: desktop.Handle) fails { desktop.Error } { let _ = Gate.admit(window)?; desktop.Tree.press(at)? }
     fn fill_control(window: desktop.WindowId, at: desktop.Handle, text: str) fails { desktop.Error } {
         let _ = Gate.admit(window)?
-        if !desktop.Tree.fill(at, text)? { fail .Refused("this control wasn't filled in the background: it may not be a text field, it may be read-only, or the app may not allow it, as Chromium and Electron apps don't. To write into a text field there, use `window focus`, `control focus` or `mouse click` on it, `keyboard press --keys ctrl+a` and `keyboard insert`") }
+        if !desktop.Tree.fill(at, text)? { fail .Refused("this control wasn't filled in the background: it may not be a text field, it may be read-only, or the app may not allow it, as Chromium and Electron apps don't. To write into a text field there, use `window focus`, then `keyboard fill`") }
     }
     fn focus_control(window: desktop.WindowId, at: desktop.Handle) fails { desktop.Error } {
         Gate.admit_focused(window)?
@@ -156,11 +168,15 @@ priv fn check_text(text: str) fails { desktop.Error } {
     }
 }
 
-priv fn type_into(window: desktop.WindowId, text: str, instant: bool) needs { Gate, desktop.Input } fails { desktop.Error } {
+priv fn check_typed(command: str, text: str, instant: bool) fails { desktop.Error } {
     check_text(text)?
     let total = text.char_count()
-    if !instant && total > HUMAN_KEY_TEXT_MAX { fail .Invalid("`keyboard type` takes at most $HUMAN_KEY_TEXT_MAX characters a call at a person's pace, so nothing was typed; use `keyboard insert`, or instant typing, which takes $KEY_TEXT_MAX") }
-    if total > KEY_TEXT_MAX { fail .Invalid("`keyboard type` takes at most $KEY_TEXT_MAX characters a call, so nothing was typed; use `keyboard insert`, or type it in parts") }
+    if !instant && total > HUMAN_KEY_TEXT_MAX { fail .Invalid("`$command` takes at most $HUMAN_KEY_TEXT_MAX characters a call at a person's pace, so nothing was typed; use `keyboard insert`, or instant typing, which takes $KEY_TEXT_MAX") }
+    if total > KEY_TEXT_MAX { fail .Invalid("`$command` takes at most $KEY_TEXT_MAX characters a call, so nothing was typed; use `keyboard insert`, or type it in parts") }
+}
+
+priv fn type_into(window: desktop.WindowId, text: str, instant: bool) needs { Gate, desktop.Input } fails { desktop.Error } {
+    let total = text.char_count()
     let typed: u64 = 0
     for part in chunks(text, if instant { KEY_CHUNK } else { HUMAN_KEY_CHUNK }) {
         try { Gate.admit_focused(window)?; desktop.Input.type_text(part, instant)? } catch { e => fail with_progress(e, "typed", typed, total) }

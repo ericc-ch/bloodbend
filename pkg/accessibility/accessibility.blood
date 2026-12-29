@@ -54,6 +54,13 @@ pub layer Tree.Live(session: dbus.Address, display: Option<str>): desktop.Tree n
             e => fail failed(e)
         }
     }
+    fn is_editable(at: desktop.Handle) -> bool fails { desktop.Error } {
+        let client = open(session, ACT_TIMEOUT_MS)?
+        defer client.close()
+        let target = object(at)?
+        let states = client.states(target) catch { e => fail failed(e) }
+        states.has(.Editable)
+    }
     fn spot(at: desktop.Handle) -> desktop.Spot fails { desktop.Error } {
         let client = open(session, ACT_TIMEOUT_MS)?
         defer client.close()

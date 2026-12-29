@@ -4,12 +4,12 @@ const { window } = await tools.launch({
 });
 await tools.window.waitForText({ window, text: "City" });
 
-const { controls } = await tools.window.read({ window, onlyControls: true });
-const refOf = (role, name) => controls.find((one) => one.role === role && one.name === name).ref;
-
-await tools.control.fill({ ref: refOf("text box", "Name"), text: "Zoe" });
-await tools.control.fill({ ref: refOf("text box", "City"), text: "Oslo" });
+const name = await tools.control.find({ window, role: "text box", name: "Name" });
+const city = await tools.control.find({ window, role: "text box", name: "City" });
+await tools.control.fill({ ref: name.ref, text: "Zoe" });
+await tools.control.fill({ ref: city.ref, text: "Oslo" });
 const filled = await tools.window.read({ window, containing: "text box" });
 
-await tools.control.click({ ref: refOf("button", "OK") });
+const ok = await tools.control.find({ window, role: "button", name: "OK" });
+await tools.control.click({ ref: ok.ref });
 return filled.controls;

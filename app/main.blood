@@ -139,6 +139,7 @@ priv fn window(cmd: WindowCmd) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Ne
 priv fn control(cmd: ControlCmd) -> u8 needs { std.sys.Env, std.sys.Net, std.sys.Stdio, std.sys.Unix, std.tasks.Tasks } fails { desktop.Error, std.sys.IoError } {
     match cmd {
         .Read { r#ref } => send(.ReadControl { r#ref: r#ref.clone() })?
+        .Find { window, role, name } => send(.FindControl { window: window.clone(), role: role.clone(), name: name.clone() })?
         .Click { r#ref } => send_step(.ClickControl { r#ref: r#ref.clone() })?
         .Fill { r#ref, text } => send_step(.FillControl { r#ref: r#ref.clone(), text: text.clone() })?
         .Focus { r#ref } => send_step(.FocusControl { r#ref: r#ref.clone() })?
@@ -181,6 +182,7 @@ priv fn run(cmd: Cmd) -> u8 needs { fds.Fds, std.sys.Clock, std.sys.Env, std.sys
             .Mouse(c) => mouse(c)?
             .Keyboard(c) => match c {
                 .Type { window, text, instant } => send_step(.TypeText { window: window.clone(), text: text.clone(), instant })?
+                .Fill { window, r#ref, text, instant } => send_step(.FillWithKeys { window: window.clone(), r#ref: r#ref.clone(), text: text.clone(), instant })?
                 .Insert { window, text } => send_step(.InsertText { window: window.clone(), text: text.clone() })?
                 .Press { window, keys, instant } => send_step(.PressKeys { window: window.clone(), keys: keys.clone(), instant })?
                 .Down { window, keys, release_after_ms } => send_step(.HoldKeys { window: window.clone(), keys: keys.clone(), release_after_ms })?

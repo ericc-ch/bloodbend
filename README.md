@@ -85,9 +85,9 @@ bindsym --locked --inhibited Mod4+Shift+Escape exec bloodbend stop
 |---|---|---|
 | `compositor` | `list`, `start`, `stop` | |
 | `window` | `list`, `read`, `wait-for-text`, `wait-for-text-gone`, `screenshot`, `focus`, `close` | in the background, apart from `focus`. `screenshot` replaces your clipboard on niri |
-| `control` | `read`, `click`, `fill`, `focus`, by the refs that `window read` prints | in the background, apart from `focus` |
+| `control` | `find` by role and name, `read`, `click`, `fill`, `focus` by the refs that `window read` prints | in the background, apart from `focus` |
 | `mouse` | `click`, `move`, `scroll`, `drag`, `down`, `up` | in the focused window, on a control by ref or at a position, with the compositor's mouse: yours on your desktop |
-| `keyboard` | `type`, `insert`, `press`, `down`, `up` | in the focused window, with the compositor's keyboard: yours on your desktop |
+| `keyboard` | `type`, `fill`, `insert`, `press`, `down`, `up` | in the focused window, with the compositor's keyboard: yours on your desktop |
 | `screen` | `screenshot` | on the compositor's screen: the focused monitor if there are several |
 | | `execute`, `launch`, `status` | |
 | for you | `stop`, `resume`, `daemon start [--background]`, `daemon stop` | |
