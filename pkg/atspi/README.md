@@ -47,6 +47,8 @@ blood pkg add github:ericc-ch/bloodbend@COMMIT --path pkg/dbus --caps .Clock,.En
   window's own controls and no page. They also don't say which of their windows is focused, and their fields
   don't take `set_text`.
 - GTK 4 doesn't let another program move the keyboard: `focus` fails with `CannotFocus`.
+- GTK 4 also names things on hidden tabs when asked what is at a position. `spot` skips what GTK doesn't list as a child
+  of the window. GTK can also miss an open popup there, and `spot` then takes the control below it.
 - A Flatpak application reaches the bus through a proxy, so `Application.pid` is the proxy's process and not
   the one its window belongs to.
 - There are no events: nothing tells you that a window changed. There is no matching of AT-SPI windows to

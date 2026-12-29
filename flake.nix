@@ -93,6 +93,7 @@
                 pkgs.glib
                 pkgs.gnome-calculator
                 pkgs.gnome-text-editor
+                pkgs.gtk4.dev
                 pkgs.hyprland
                 pkgs.mesa-demos
                 pkgs.niri
@@ -122,6 +123,7 @@
           compositors = [
             "compositor"
             "examples"
+            "tabs"
           ];
           input = [
             "typing"

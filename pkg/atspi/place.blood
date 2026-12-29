@@ -11,6 +11,8 @@ pub struct Spot { pub x: i32, pub y: i32, pub window_w: i32, pub window_h: i32 }
 @derive(Copy, Eq, Show)
 struct Extents { x: i32, y: i32, w: i32, h: i32 }
 
+priv fn Extents.contains(e: Extents, x: i32, y: i32) -> bool { x >= e.x && y >= e.y && x < e.x + e.w && y < e.y + e.h }
+
 pub fn Client.spot(mut c: Client, at: Object) -> Spot needs { std.sys.Clock, std.sys.Net, std.sys.Poll } fails { Error } {
     let window = c.window_around(at)?
     for _ in 0..SPOT_TRIES {
@@ -26,9 +28,8 @@ priv fn Client.spot_now(mut c: Client, window: Object, at: Object) -> Spot needs
     let frame = c.extents(window)? ?? fail .NoPosition
     let own = c.extents(at)? ?? fail .NoPosition
     let (x, y) = (own.x + own.w / 2, own.y + own.h / 2)
-    if x < frame.x || y < frame.y || x >= frame.x + frame.w || y >= frame.y + frame.h { fail .OutOfView }
-    let there = c.object_at(window, x, y)? ?? fail .Covered(.None)
-    if !c.is_within(there, at)? { fail .Covered(c.identify(there)?) }
+    if !frame.contains(x, y) { fail .OutOfView }
+    if c.top_at(window, x, y)? is .Some(there) && !c.is_within(there, at)? { fail .Covered(c.identify(there)?) }
     Spot { x: x - frame.x, y: y - frame.y, window_w: frame.w, window_h: frame.h }
 }
 
@@ -54,6 +55,30 @@ priv fn Client.window_around(mut c: Client, at: Object) -> Object needs { std.sy
         one = above
     }
     fail .NoPosition
+}
+
+// WORKAROUND: GTK 4 also answers with things on hidden tabs, which it doesn't list as children; until it skips them, ask again about the children that it lists. https://github.com/ericc-ch/bloodbend/issues/26
+priv fn Client.top_at(mut c: Client, outer: Object, x: i32, y: i32) -> Option<Object> needs { std.sys.Clock, std.sys.Net, std.sys.Poll } fails { Error } {
+    let found = c.object_at(outer, x, y)? ?? return .Some(outer.clone())
+    if c.is_listed(found, outer)? { return .Some(found.clone()) }
+    let children = c.children(outer)?
+    children.reverse()
+    for child in children {
+        let place = c.extents(child)? ?? continue
+        if place.contains(x, y) && c.top_at(child, x, y)? is .Some(one) { return .Some(one.clone()) }
+    }
+    .None
+}
+
+priv fn Client.is_listed(mut c: Client, inner: Object, outer: Object) -> bool needs { std.sys.Clock, std.sys.Net, std.sys.Poll } fails { Error } {
+    let one = inner.clone()
+    for _ in 0..LEVELS {
+        if one == outer { return true }
+        let above = c.parent(one)? ?? return false
+        if !c.children(above)?.contains(one) { return false }
+        one = above
+    }
+    false
 }
 
 priv fn Client.object_at(mut c: Client, window: Object, x: i32, y: i32) -> Option<Object> needs { std.sys.Clock, std.sys.Net, std.sys.Poll } fails { Error } {
