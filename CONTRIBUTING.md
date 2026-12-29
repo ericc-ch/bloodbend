@@ -24,11 +24,11 @@ There are no unit tests. Every test runs the real command against real programs:
 
 | Test | Covers |
 |---|---|
-| `nix/e2e/*.sh` | GTK apps and Chromium on a private niri and in started compositors: reading, refs, mouse, keyboard, screenshots, programs, stopping. Also the programs in `examples/` and in `bloodbend --help`. Six scripts, each on its own desktop: `flake.nix` joins the files in the order it lists them |
+| `nix/e2e/*.sh` | GTK apps and Chromium on a private niri and in started compositors: reading, refs, mouse, keyboard, screenshots, programs, stopping. Also the programs in `examples/` and in `bloodbend --help`. Seven scripts, each on its own desktop: `flake.nix` joins the files in the order it lists them. GitHub runs each one, except the one for Hyprland, which needs a graphics card, in a virtual machine of its own (`vm-apps`, `vm-input` and so on), with a build that stops at the first memory error. Needs KVM |
 | `pkg/dbus-test` | the D-Bus library against a private bus and a peer written with another library, and the examples in its README |
 | `pkg/wayland-test` | the Wayland library against a headless sway, and the examples in its README |
 | `test/distros.sh BINARY` | the released file on Debian and Fedora in containers, with their own apps, niri, sway and xwayland-satellite |
-| `nix/vm.nix` | a login session in a virtual machine: a real lock screen blocks the agent until the password is typed. Then runs the e2e scripts there, except the one for Hyprland, which needs a graphics card, one after another, because everything is drawn without a graphics card. Uses a build that stops at the first memory error. Needs KVM |
+| `nix/vm.nix` | a login session in a virtual machine: a real lock screen blocks the agent until the password is typed. Needs KVM |
 | `nix/hyprland-vm.nix` | a login session with Hyprland as the desktop in a virtual machine: finding it, using an app, other workspaces, the lock screen. Needs KVM |
 
 ## Libraries
@@ -48,8 +48,10 @@ for every package you take from here. A package that brings another with it, as 
 
 ## Release
 
-1. Raise `VERSION` in `app/main.blood` and push.
-2. Push a tag such as `v0.0.7`. GitHub runs every test and publishes the file.
+1. Raise `VERSION` in `app/main.blood` and push to `main`.
+2. Wait until every test on GitHub has passed.
+3. Push a tag such as `v0.0.7`. GitHub publishes the file that the tests on `main` built. It refuses if they haven't passed
+   for that commit.
 
 ## Upgrade Blood
 

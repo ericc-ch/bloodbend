@@ -3,7 +3,6 @@ name: check
 on:
   push:
     branches: [main]
-    tags: ["v*"]
   pull_request:
 
 permissions:
@@ -18,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        job: [build, vm, vm-hyprland]
+        job: [build, lint, vm, vm-apps, vm-browsers, vm-compositors, vm-hyprland, vm-input, vm-niri, vm-sway]
     name: ${{ matrix.job }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -30,15 +29,13 @@ jobs:
       - uses: nix-community/cache-nix-action@7df957e333c1e5da7721f60227dbba6d06080569
         with:
           primary-key: nix-${{ runner.os }}-${{ hashFiles('flake.nix', 'flake.lock', 'nix/blood.nix', 'nix/wlandr.nix', 'nix/lint-comments.*') }}
+          restore-prefixes-first-match: nix-${{ runner.os }}-
           gc-max-store-size-linux: 0
           save: ${{ github.ref == 'refs/heads/main' && matrix.job == 'build' }}
       - run: nix build --out-link "$RUNNER_TEMP/ci-cache" --print-build-logs .#ci-cache
       - if: matrix.job == 'build'
         run: |
-          nix flake check --no-build
-          checks=$(nix eval --raw .#checks.x86_64-linux --apply 'checks: toString (map (name: ".#checks.x86_64-linux.${name}") (builtins.attrNames (removeAttrs checks [ "vm" "vm-hyprland" ])))')
-          nix build --no-link --print-build-logs $checks
-          nix build --out-link "$RUNNER_TEMP/bloodbend" .#bloodbend
+          nix build --out-link "$RUNNER_TEMP/bloodbend" --print-build-logs .#bloodbend
           nix build --out-link "$RUNNER_TEMP/release" .#release
           bash test/distros.sh "$RUNNER_TEMP/bloodbend/bin/bloodbend"
       - if: matrix.job == 'build'
@@ -46,23 +43,17 @@ jobs:
         with:
           name: release
           path: ${{ runner.temp }}/release/bloodbend-linux-x86_64.tar.gz
-      - if: matrix.job != 'build'
+      - if: matrix.job == 'lint'
+        run: |
+          nix flake check --no-build
+          checks=()
+          for name in $(nix eval --raw .#checks.x86_64-linux --apply 'checks: toString (builtins.attrNames checks)'); do
+            case $name in
+              bloodbend) ;;
+              vm*) grep -qE "^ +job: .*[ [,]${name}[],]" .github/workflows/check.yml || { echo "check.yml has no job $name"; exit 1; } ;;
+              *) checks+=(".#checks.x86_64-linux.$name") ;;
+            esac
+          done
+          nix build --no-link --print-build-logs "${checks[@]}"
+      - if: startsWith(matrix.job, 'vm')
         run: nix build --no-link --print-build-logs .#checks.x86_64-linux.${{ matrix.job }}
-
-  release:
-    if: startsWith(github.ref, 'refs/tags/')
-    needs: check
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
-        with:
-          name: release
-      - run: |
-          tar -xzf bloodbend-linux-x86_64.tar.gz
-          [ "v$(bloodbend/bloodbend --version | cut -d + -f 1)" = "$TAG" ]
-          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes bloodbend-linux-x86_64.tar.gz
-        env:
-          TAG: ${{ github.ref_name }}
-          GH_TOKEN: ${{ github.token }}

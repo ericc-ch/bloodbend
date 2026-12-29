@@ -77,13 +77,6 @@ stdenvNoCC.mkDerivation {
     };
   };
 
-  preBuildPhases = [ "lintPhase" ];
-  lintPhase = ''
-    blood check
-    blood lint --dead app pkg/* | tee lint.txt
-    grep -qx "ok: 0 lint findings" lint.txt
-  '';
-
   buildPhase = ''
     blood build bloodbend.main --target x86_64-unknown-linux-musl -o bloodbend
   '';

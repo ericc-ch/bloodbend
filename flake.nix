@@ -40,7 +40,6 @@
       lint-comments = pkgs.callPackage ./nix/lint-comments.nix { inherit blood blood-src; };
       sanitized = bloodbend.overrideAttrs {
         pname = "bloodbend-asan";
-        preBuildPhases = [ ];
         buildPhase = "blood build bloodbend.main --dev --asan -o bloodbend";
       };
       desktopWith =
@@ -114,11 +113,13 @@
           apps = [
             "help"
             "calculator"
-            "background"
             "launch"
+            "x11"
+          ];
+          browsers = [
+            "background"
             "chromium"
             "firefox"
-            "x11"
           ];
           compositors = [
             "compositor"
@@ -168,44 +169,62 @@
         };
       };
 
-      checks.${system} = {
-        inherit bloodbend;
-        dbus = pkgs.callPackage ./nix/dbus-test.nix { inherit blood; };
-        wayland = pkgs.callPackage ./nix/wayland-test.nix { inherit bloodbend; };
-        comments = pkgs.runCommand "bloodbend-lint-comments" { nativeBuildInputs = [ lint-comments ]; } ''
-          lint-comments ${./.}
-          touch $out
-        '';
-        vm = pkgs.callPackage ./nix/vm.nix {
-          bloodbend = sanitized;
-          e2eParts = builtins.attrValues (removeAttrs (e2ePartsWith sanitized) [ "hyprland" ]);
-        };
-        vm-hyprland = pkgs.callPackage ./nix/hyprland-vm.nix { bloodbend = sanitized; };
-        nix =
-          pkgs.runCommand "bloodbend-nix-lint"
-            {
-              nativeBuildInputs = [
-                pkgs.deadnix
-                pkgs.nixfmt
-                pkgs.statix
-              ];
-            }
-            ''
-              cd ${
-                pkgs.lib.fileset.toSource {
-                  root = ./.;
-                  fileset = pkgs.lib.fileset.unions [
-                    ./flake.nix
-                    ./nix
-                  ];
-                }
-              }
-              nixfmt --check flake.nix nix/*.nix
-              statix check .
-              deadnix --fail .
-              touch $out
+      checks.${system} =
+        pkgs.lib.mapAttrs' (part: script: {
+          name = "vm-${part}";
+          value = pkgs.callPackage ./nix/niri-vm.nix {
+            bloodbend = sanitized;
+            name = "bloodbend-${part}";
+            packages = [ ];
+            script = ''
+              print(alice("systemd-run --user --wait --pipe -E WLR_RENDERER=pixman ${pkgs.lib.getExe script}"))
             '';
-      };
+          };
+        }) (removeAttrs (e2ePartsWith sanitized) [ "hyprland" ])
+        // {
+          inherit bloodbend;
+          lint = bloodbend.overrideAttrs {
+            pname = "bloodbend-lint";
+            buildPhase = ''
+              blood check
+              blood lint --dead app pkg/* | tee lint.txt
+              grep -qx "ok: 0 lint findings" lint.txt
+            '';
+            installPhase = "touch $out";
+          };
+          dbus = pkgs.callPackage ./nix/dbus-test.nix { inherit blood; };
+          wayland = pkgs.callPackage ./nix/wayland-test.nix { inherit bloodbend; };
+          comments = pkgs.runCommand "bloodbend-lint-comments" { nativeBuildInputs = [ lint-comments ]; } ''
+            lint-comments ${./.}
+            touch $out
+          '';
+          vm = pkgs.callPackage ./nix/vm.nix { bloodbend = sanitized; };
+          vm-hyprland = pkgs.callPackage ./nix/hyprland-vm.nix { bloodbend = sanitized; };
+          nix =
+            pkgs.runCommand "bloodbend-nix-lint"
+              {
+                nativeBuildInputs = [
+                  pkgs.deadnix
+                  pkgs.nixfmt
+                  pkgs.statix
+                ];
+              }
+              ''
+                cd ${
+                  pkgs.lib.fileset.toSource {
+                    root = ./.;
+                    fileset = pkgs.lib.fileset.unions [
+                      ./flake.nix
+                      ./nix
+                    ];
+                  }
+                }
+                nixfmt --check flake.nix nix/*.nix
+                statix check .
+                deadnix --fail .
+                touch $out
+              '';
+        };
 
       devShells.${system}.default = pkgs.mkShell {
         packages = [

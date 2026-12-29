@@ -1,10 +1,6 @@
 {
-  lib,
-  testers,
+  callPackage,
   bloodbend,
-  e2eParts,
-  cage,
-  niri,
   swaylock,
   zenity,
   writers,
@@ -28,51 +24,20 @@ let
     os.execvp(sys.argv[1], sys.argv[1:])
   '';
 in
-testers.runNixOSTest {
+callPackage ./niri-vm.nix {
+  inherit bloodbend;
   name = "bloodbend";
-
-  nodes.machine = {
-    imports = [ ./machine.nix ];
-    services.greetd = {
-      enable = true;
-      settings = rec {
-        initial_session = {
-          user = "alice";
-          command = "env WLR_RENDERER=pixman WSL_DISTRO_NAME=vm ${cage}/bin/cage -- ${niri}/bin/niri --session";
-        };
-        default_session = initial_session;
-      };
-    };
-    environment.etc."niri/config.kdl".text = ''
-      hotkey-overlay { skip-at-startup; }
-      animations { off; }
-    '';
-    environment.systemPackages = [
-      bloodbend
-      niri
-      swaylock
-      without-pid
-      zenity
-    ];
-  };
-
-  testScript = ''
-    import json, shlex
-
-    def alice(command, ok=True):
-        full = "export XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus; "
-        full += "export NIRI_SOCKET=$(ls /run/user/1000/niri.*.sock) WAYLAND_DISPLAY=wayland-1; "
-        run = machine.succeed if ok else machine.fail
-        return run(f"su alice -c {shlex.quote(full + '{ ' + command + '; } 2>&1')}")
+  packages = [
+    swaylock
+    without-pid
+    zenity
+  ];
+  script = ''
+    import json
 
     def refused(command, why):
         out = alice(command, ok=False)
         assert why in out, out
-
-    machine.wait_for_file("/run/user/1000/bus")
-    machine.wait_until_succeeds("ls /run/user/1000/niri.*.sock /run/user/1000/wayland-1")
-    alice("systemd-run --user -E PATH bloodbend daemon start")
-    machine.wait_until_succeeds("test -S /run/user/1000/bloodbend/daemon.sock")
 
     alice("bloodbend launch --compositor niri -- zenity --entry --title=Ask --text=x")
     ask = json.loads(alice("bloodbend window list"))["windows"][0]["id"]
@@ -100,9 +65,5 @@ testers.runNixOSTest {
         alice(f"bloodbend window close --window {share['id']}")
 
     alice(f"bloodbend window close --window {ask}")
-
-    for part in ${builtins.toJSON (map lib.getExe e2eParts)}:
-        with subtest(f"real apps on a private desktop: {part}"):
-            print(alice(f"systemd-run --user --wait --pipe -E WLR_RENDERER=pixman {part}"))
   '';
 }

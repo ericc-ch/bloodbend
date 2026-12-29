@@ -1,0 +1,28 @@
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - run: |
+          run=$(gh run list --workflow check.yml --branch main --commit "$GITHUB_SHA" --status success --json databaseId --jq '.[0].databaseId // empty')
+          [ -n "$run" ] || { echo "the tests on main haven't passed for $GITHUB_SHA"; exit 1; }
+          gh run download "$run" --name release
+          tar -xzf bloodbend-linux-x86_64.tar.gz
+          version=$(bloodbend/bloodbend --version)
+          [ "$version" = "${GITHUB_REF_NAME#v}+${GITHUB_SHA:0:7}" ] || { echo "the file is $version, not $GITHUB_REF_NAME"; exit 1; }
+          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes bloodbend-linux-x86_64.tar.gz
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}

@@ -27,8 +27,6 @@ bloodbend.overrideAttrs (previous: {
     grim
   ];
 
-  preBuildPhases = [ ];
-
   buildPhase = ''
     awk -v dir=pkg/wayland-test '
       /^```blood$/ { n++; on = 1; next }
