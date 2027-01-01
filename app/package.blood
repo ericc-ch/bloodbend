@@ -2,9 +2,12 @@ Package {
     name: "bloodbend"
     entry: "bloodbend.main"
     caps: [.Clock, .Env, .Fs, .Net, .Process, .Scheduler, .Stdio]
+    ffi: Ffi {}
     deps: [
         Dep { name: "accessibility", caps: [.Clock, .Env, .Fs, .Net] }
+        Dep { name: "child", caps: [.Process] }
         Dep { name: "dbus", caps: [.Clock, .Env, .Net] }
+        Dep { name: "dbus.protocol", caps: [] }
         Dep { name: "desktop" }
         Dep { name: "fds", caps: [.Fs, .Net], allow_ffi: true }
         Dep { name: "gestures", caps: [] }

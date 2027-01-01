@@ -55,7 +55,7 @@ pub layer Windows.Hyprland(at: Instance, origin: desktop.Origin, launch_file: st
     fn close(id: desktop.WindowId) fails { desktop.Error } { dispatch(at, "hl.dsp.window.close({ window = ${selector(client(at, id)?)} })")? }
     fn launch(words: Vec<str>) fails { desktop.Error } {
         std.sys.write_text(launch_file, child.script(words)) catch { std.sys.IoError { kind, .. } => fail .Unavailable("$launch_file: $kind") }
-        dispatch(at, "hl.dsp.exec_cmd(${lua_text("sh ${child.quoted(launch_file)}")})")?
+        dispatch(at, "hl.dsp.exec_cmd(${lua_text("sh ${std.os.shell_quote(launch_file)}")})")?
     }
     fn is_from_launch(_id: desktop.WindowId) -> bool { false }
 }

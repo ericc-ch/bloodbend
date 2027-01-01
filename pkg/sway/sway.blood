@@ -41,7 +41,7 @@ pub layer Windows.Sway(at: Instance, launch_file: str): desktop.Windows needs { 
     fn close(id: desktop.WindowId) fails { desktop.Error } { command(at, "[con_id=${id.number()?}] kill")? }
     fn launch(words: Vec<str>) fails { desktop.Error } {
         std.sys.write_text(launch_file, child.script(words)) catch { std.sys.IoError { kind, .. } => fail .Unavailable("$launch_file: $kind") }
-        command(at, "exec sh ${child.quoted(launch_file)}")?
+        command(at, "exec sh ${std.os.shell_quote(launch_file)}")?
     }
     fn is_from_launch(_id: desktop.WindowId) -> bool { false }
 }

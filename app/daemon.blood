@@ -57,7 +57,7 @@ pub fn serve(paths: Paths, sockets: Sockets, state_dir: str) needs { fds.Fds, st
         paths: paths.clone(), sockets: sockets.clone()
         state: std.sync.Mutex.new<State>(State.new(next_start(state_dir)?)), lines: Lines.new(), compositors: Compositors.new(), holds: Holds.new()
     }
-    std.sys.Stdio.eprintln("bloodbend: listening on ${paths.socket()}")
+    std.sys.Stdio.eprintln("bloodbend ${build()}: listening on ${paths.socket()}")
     scope {
         let hosting = fork { host(desk) }
         staff(WORKERS, listener, desk, signals, std.tasks.scope_token())

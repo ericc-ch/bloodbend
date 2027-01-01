@@ -62,7 +62,7 @@ priv fn config_for(place: Place, told: str) -> str {
     }
     """
     ${size}focus_follows_mouse no
-    exec echo "$$WAYLAND_DISPLAY" > ${child.quoted(told)}
+    exec echo "$$WAYLAND_DISPLAY" > ${std.os.shell_quote(told)}
     """
 }
 

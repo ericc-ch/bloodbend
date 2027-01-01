@@ -68,7 +68,7 @@ priv fn act(mut c: wayland.Connection, args: Vec<str>) needs { fds.Fds, std.sys.
     let _ = c.sync()?
 }
 
-priv fn run(args: Vec<str>) needs { fds.Fds, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Stdio, std.sys.Unix } fails { wayland.Error, std.sys.IoError } {
+priv fn run(args: Vec<str>) needs { fds.Fds, std.os.Libc, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Net, std.sys.Stdio, std.sys.Unix } fails { wayland.Error, std.sys.IoError } {
     let c = wayland.Connection.new(wayland.connect_env()?)
     defer c.close()
     if args[0] == "globals" {
@@ -87,7 +87,7 @@ priv fn run(args: Vec<str>) needs { fds.Fds, std.sys.Clock, std.sys.Env, std.sys
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, fds.Sys, fds.Fds.Live } {
+    provide { std.os.Libc, std.sys.Host, fds.Sys, fds.Fds.Live } {
         let args: Vec<str> = []
         for a in std.os.args() { args.push(a.clone()) }
         try { run(args)?; 0 } catch {

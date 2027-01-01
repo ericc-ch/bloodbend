@@ -97,7 +97,8 @@ priv fn run_daemon() needs { fds.Fds, std.sys.Clock, std.sys.Env, std.sys.Fs, st
     let system_bus = dbus.Address.system() catch { e => fail .Invalid(e.message()) }
     let session_bus = dbus.Address.session() catch { e => fail .Invalid(e.message()) }
     let sockets = Sockets { session_bus, system_bus }
-    provide { std.Log.Null } { provide { log.File(log.File.Config { path: log_path, max_bytes: 5_000_000, keep: 2, create_parent_dir: true }), std.sys.Env.Snapshot } { serve(paths, sockets, state)? } }
+    let version_field: Vec<std.log.OwnedField> = [std.log.OwnedField.str("version", build())]
+    provide { std.Log.Null } { provide { log.File(log.File.Config { path: log_path, max_bytes: 5_000_000, keep: 2, create_parent_dir: true }) } { provide { log.With(move version_field) } { provide { std.sys.Env.Snapshot } { serve(paths, sockets, state)? } } } }
 }
 
 @derive(Copy, std.Json)
@@ -220,7 +221,7 @@ priv fn run(cmd: Cmd) -> u8 needs { fds.Fds, std.sys.Clock, std.sys.Env, std.sys
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, std.tasks.PoolTasks, fds.Sys, fds.Fds.Live } {
+    provide { std.os.Libc, std.sys.Host, std.tasks.PoolTasks, fds.Sys, fds.Fds.Live } {
         try { run(cli.Command.decode<Cmd>(cli.match_env_bytes(command_line())?, cli.ROOT_CMD)?) } catch { u => {
             if u.kind is .Help { .. } { return cli.report(cli.Usage { message: help_page(u), ..u }) }
             if u.code == 0 { return cli.report(u) }

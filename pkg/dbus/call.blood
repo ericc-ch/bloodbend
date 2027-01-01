@@ -43,8 +43,7 @@ pub struct Match {
 }
 
 priv fn add_key(mut rule: str, key: str, value: str) {
-    let escaped = value.replace("'", "'\\''")
-    rule.push(",$key='$escaped'")
+    rule.push(",$key=${std.os.shell_quote(value)}")
 }
 
 pub fn Match.rule(m: Match) -> str {

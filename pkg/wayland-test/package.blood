@@ -2,6 +2,7 @@ Package {
     name: "wayland_check"
     entry: "wayland_check.main"
     caps: [.Clock, .Env, .Fs, .Net, .Process, .Stdio]
+    ffi: Ffi {}
     deps: [
         Dep { name: "fds", caps: [.Fs, .Net], allow_ffi: true }
         Dep { name: "image", source: .Blood, caps: [] }

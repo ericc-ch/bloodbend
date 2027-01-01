@@ -59,4 +59,4 @@ priv fn ask(path: str, request: str) -> str needs { std.sys.Net, std.sys.Unix, s
     }
 }
 
-fn lua_text(text: str) -> str { "\"${text.replace("\\", "\\\\").replace("\"", "\\\"")}\"" }
+fn lua_text(text: str) -> str { std.text.fmt_quoted(text) }

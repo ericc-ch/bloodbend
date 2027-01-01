@@ -27,7 +27,7 @@ pub shareable service Fds {
     fn send(socket: std.os.Fd, body: [u8], passed: std.os.Fd) fails { std.sys.IoError };
 }
 
-pub layer Fds.Live: Fds needs { Sys, std.sys.Fs, std.sys.Net } {
+pub layer Fds.Live: Fds needs { Sys, std.os.Libc, std.sys.Fs, std.sys.Net } {
     fn memory(bytes: u64) -> std.os.Fd fails { std.sys.IoError } {
         let raw = try { Sys.memfd_create(c"blood-fds", MFD_CLOEXEC)? }
             catch { std.os.Errno { code } => fail std.sys.io_of(code, "memfd_create") }
